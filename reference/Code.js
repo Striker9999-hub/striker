@@ -166,7 +166,7 @@ var Striker = (() => {
     const fresh = bounces.filter((b) => b.date > ackAtMs).map((b) => b.text.toLowerCase());
     let count = 0;
     for (const r of new Set(recipients)) {
-      const re = new RegExp(`(^|[^a-z0-9._%+-])${escapeRegExp(r)}($|[^a-z0-9-]|\\.(?![a-z0-9]))`);
+      const re = new RegExp(`(^|[^a-z0-9._%+-])${escapeRegExp(r)}($|[^a-z0-9.-]|\\.(?![a-z0-9]))`);
       if (fresh.some((t) => re.test(t))) count++;
     }
     return count;
@@ -534,6 +534,15 @@ var Striker = (() => {
     if (next === null) return { ...plan, idle: "nothing_sendable" };
     if (!gapPassed(input.now.getTime(), input.nextSendAtMs)) return { ...plan, scheduled: next, idle: "gap" };
     return { ...plan, send: next };
+  }
+  function idleReason(input) {
+    const plan = planTick(input);
+    if (plan.idle === null) return null;
+    if (plan.idle === "paused") return "paused";
+    if (plan.idle === "cap") return "cap reached";
+    if (plan.idle === "gap") return "waiting for gap";
+    const skipped = new Set(plan.skips.map((s) => s.index));
+    return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
   }
 
   // apps-script/src/logic/settings.ts
@@ -945,8 +954,9 @@ var Striker = (() => {
     return count;
   }
   function cancel(payload, now) {
-    const campaignId = isRecord3(payload) && typeof payload.campaignId === "string" ? payload.campaignId : null;
-    const cancelled = skipPending((r) => campaignId === null || r.campaignId === campaignId, STATUS_REASONS.cancelled, now);
+    const campaignId = isRecord3(payload) ? payload.campaignId : void 0;
+    if (typeof campaignId !== "string" || campaignId.trim() === "") return { ok: false, error: "invalid_campaign_id" };
+    const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);
     return { ok: true, data: { cancelled } };
   }
   function addExclusion(payload, now) {
@@ -962,14 +972,35 @@ var Striker = (() => {
     const settings = parseSettings(readSettings());
     const next = getNextSendAt();
     const paused = isPaused();
+    const rows = readQueue();
+    const log2 = readLog();
+    const timeZone = userTimeZone();
+    const { sendWindow } = settings.send;
     return {
-      counts: countByStatus(readQueue()),
-      sentToday: countSendsToday(readLog(), now, userTimeZone()),
+      counts: countByStatus(rows),
+      sentToday: countSendsToday(log2, now, timeZone),
       dailyCap: settings.send.dailySends,
       paused,
       pauseReason: paused ? getPauseReason() : null,
       nextSendAt: next === null ? null : new Date(next).toISOString(),
-      devMode: settings.devMode
+      devMode: settings.devMode,
+      idleReason: idleReason({
+        now,
+        paused,
+        settings,
+        userTimeZone: timeZone,
+        nextSendAtMs: next,
+        log: log2,
+        rows,
+        exclusions: readExclusions(),
+        digest: sha256Hex
+      }),
+      window: {
+        days: [...sendWindow.days],
+        start: sendWindow.start,
+        end: sendWindow.end,
+        timeZone: sendWindow.fallbackTimeZone ?? timeZone
+      }
     };
   }
 

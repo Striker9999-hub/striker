@@ -7,8 +7,8 @@
  * fake Apps Script runtimes and are driven through the same steps; every
  * return value and the full state (sheets, properties, sent mail, UI,
  * triggers, logs, Gmail queries) must match after every step. Any other
- * difference fails. A separate block runs the unpatched reference to show
- * each fix changes behaviour where intended.
+ * difference fails. Tests for intended fixes also run the unpatched
+ * reference (REFERENCE_RAW) to show each fix changes behaviour where intended.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,86 +20,12 @@ import { GasRuntime, type SendBehaviour, prng } from "./harness";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-/** M2.1 and M2.2 fixes: the only intended differences from the deployed bundle. */
-const INTENDED_FIXES = [
-  {
-    name: "bounce regex: bob@x.com must not match bob@x.com.au",
-    from: "($|[^a-z0-9-]|\\\\.(?![a-z0-9]))",
-    to: "($|[^a-z0-9.-]|\\\\.(?![a-z0-9]))",
-  },
-  {
-    name: "cancel: missing or non-string campaignId is rejected, never cancels everything",
-    from: `    const campaignId = isRecord3(payload) && typeof payload.campaignId === "string" ? payload.campaignId : null;
-    const cancelled = skipPending((r) => campaignId === null || r.campaignId === campaignId, STATUS_REASONS.cancelled, now);`,
-    to: `    const campaignId = isRecord3(payload) ? payload.campaignId : void 0;
-    if (typeof campaignId !== "string" || campaignId.trim() === "") return { ok: false, error: "invalid_campaign_id" };
-    const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);`,
-  },
-  {
-    name: "status: idleReason helper (M2.2)",
-    from: `    return { ...plan, send: next };
-  }
-
-  // apps-script/src/logic/settings.ts`,
-    to: `    return { ...plan, send: next };
-  }
-  function idleReason(input) {
-    const plan = planTick(input);
-    if (plan.idle === null) return null;
-    if (plan.idle === "paused") return "paused";
-    if (plan.idle === "cap") return "cap reached";
-    if (plan.idle === "gap") return "waiting for gap";
-    const skipped = new Set(plan.skips.map((s) => s.index));
-    return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
-  }
-
-  // apps-script/src/logic/settings.ts`,
-  },
-  {
-    name: "status: getStatus reports idleReason and the effective window (M2.2)",
-    from: `    const paused = isPaused();
-    return {
-      counts: countByStatus(readQueue()),
-      sentToday: countSendsToday(readLog(), now, userTimeZone()),
-      dailyCap: settings.send.dailySends,
-      paused,
-      pauseReason: paused ? getPauseReason() : null,
-      nextSendAt: next === null ? null : new Date(next).toISOString(),
-      devMode: settings.devMode
-    };`,
-    to: `    const paused = isPaused();
-    const rows = readQueue();
-    const log2 = readLog();
-    const timeZone = userTimeZone();
-    const { sendWindow } = settings.send;
-    return {
-      counts: countByStatus(rows),
-      sentToday: countSendsToday(log2, now, timeZone),
-      dailyCap: settings.send.dailySends,
-      paused,
-      pauseReason: paused ? getPauseReason() : null,
-      nextSendAt: next === null ? null : new Date(next).toISOString(),
-      devMode: settings.devMode,
-      idleReason: idleReason({
-        now,
-        paused,
-        settings,
-        userTimeZone: timeZone,
-        nextSendAtMs: next,
-        log: log2,
-        rows,
-        exclusions: readExclusions(),
-        digest: sha256Hex
-      }),
-      window: {
-        days: [...sendWindow.days],
-        start: sendWindow.start,
-        end: sendWindow.end,
-        timeZone: sendWindow.fallbackTimeZone ?? timeZone
-      }
-    };`,
-  },
-] as const;
+/**
+ * Intended differences from the deployed bundle (reference/Code.js = version
+ * @5, M2.2). Each is a find/replace that must match exactly once. When you add
+ * one, also add a test that runs REFERENCE_RAW to show the old behaviour.
+ */
+const INTENDED_FIXES: readonly { name: string; from: string; to: string }[] = [];
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -580,7 +506,8 @@ describe("rebuilt Apps Script bundle", () => {
   });
 
   it("applies each intended fix exactly once", () => {
-    expect(REFERENCE).not.toBe(REFERENCE_RAW);
+    if (INTENDED_FIXES.length === 0) expect(REFERENCE).toBe(REFERENCE_RAW);
+    else expect(REFERENCE).not.toBe(REFERENCE_RAW);
     for (const fix of INTENDED_FIXES) expect(REFERENCE).toContain(fix.to);
   });
 
@@ -633,7 +560,7 @@ describe("rebuilt Apps Script bundle", () => {
   });
 });
 
-describe("intended differences from the deployed bundle (M2.1)", () => {
+describe("M2.1 fixes (deployed since @4, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
 
   function ready(code: string): GasRuntime {
@@ -684,13 +611,6 @@ describe("intended differences from the deployed bundle (M2.1)", () => {
       expect(api(rt, "cancel", { campaignId: "A" })).toMatchObject({ response: { ok: true, data: { cancelled: 2 } } });
       expect(statuses(rt)).toEqual(["a1:skipped", "a2:skipped", "b1:queued"]);
     });
-
-    it("used to cancel every campaign in the deployed bundle", () => {
-      const rt = ready(REFERENCE_RAW);
-      queue(rt, items);
-      expect(api(rt, "cancel", { campaignId: 7 })).toMatchObject({ response: { ok: true, data: { cancelled: 3 } } });
-      expect(statuses(rt)).toEqual(["a1:skipped", "a2:skipped", "b1:skipped"]);
-    });
   });
 
   describe("bounce matching", () => {
@@ -721,14 +641,10 @@ describe("intended differences from the deployed bundle (M2.1)", () => {
       expect(bounceRun(rebuilt, (to) => `Your message to <${to}> wasn't delivered.`)).toEqual({ paused: "bounces", sent: 3 });
       expect(bounceRun(rebuilt, (to) => `Address not found: ${to}.`)).toEqual({ paused: "bounces", sent: 3 });
     });
-
-    it("used to count bob@x.com.au as bob@x.com in the deployed bundle", () => {
-      expect(bounceRun(REFERENCE_RAW, suffixed)).toEqual({ paused: "bounces", sent: 3 });
-    });
   });
 });
 
-describe("getStatus idle reason and window (M2.2)", () => {
+describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   /** Mon 16 Nov 2026 10:00 New York; WINDOW_END 11:00; 20 rows, more than fit before 11:00. */
   function narrowDay(code: string): GasRuntime {
     const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 3 });
@@ -810,11 +726,5 @@ describe("getStatus idle reason and window (M2.2)", () => {
     expect(status(rt)).toMatchObject({
       window: { days: [3], start: "09:00", end: "11:00", timeZone: "Europe/London" },
     });
-  });
-
-  it("was missing from the deployed bundle", () => {
-    const data = status(narrowDay(REFERENCE_RAW));
-    expect(data).not.toHaveProperty("idleReason");
-    expect(data).not.toHaveProperty("window");
   });
 });
