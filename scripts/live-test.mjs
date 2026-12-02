@@ -48,9 +48,26 @@ const TZ_LABEL = TZ.split("/").pop().replace(/_/g, " ");
 
 // ---------- web app ----------
 
+/**
+ * Retries only failures to connect: the request never reached Google, so
+ * resending it cannot repeat an action. Any other error is thrown as is.
+ */
+const CONNECT_ERRORS = new Set(["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH"]);
+async function fetchRetryingConnect(url, init, attempts = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      if (i >= attempts || !CONNECT_ERRORS.has(e.cause?.code)) throw e;
+      console.log(`connect failed (${e.cause.code}), retry ${i}/${attempts - 1}`);
+      await sleep(5000 * i);
+    }
+  }
+}
+
 async function call(action, payload, secret = env.STRIKER_SECRET) {
   const body = JSON.stringify(payload === undefined ? { secret, action } : { secret, action, payload });
-  const res = await fetch(env.STRIKER_WEBAPP_URL, {
+  const res = await fetchRetryingConnect(env.STRIKER_WEBAPP_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body,
@@ -92,7 +109,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- helpers ----------
 
-const runId = Date.now().toString(36);
+// Optional flags: --run=<id> fixes the run code (so a Gmail subject can be
+// sent ahead of interrupt-setup) and --updated-at=<ISO> fixes the time the
+// interrupt rows claim to have started sending. The hand-sent email must be
+// newer than updatedAt minus 2 minutes, or recovery won't count it.
+const flags = Object.fromEntries(
+  process.argv.slice(3).map((a) => /^--([a-z-]+)=(.*)$/.exec(a)).filter(Boolean).map((m) => [m[1], m[2]]),
+);
+if (flags.run !== undefined && !/^[0-9a-z]{6,12}$/.test(flags.run)) fail("--run must be 6–12 lowercase letters/digits");
+const runId = flags.run ?? Date.now().toString(36);
 
 function item(id, to, campaignId, label) {
   return {
@@ -289,7 +314,9 @@ async function interruptSetup() {
   const lostItem = item("i2", to, I, "interrupted, not sent");
   const added = await addToQueue([sentItem, lostItem]);
   check("queued 2 interrupt rows (sender paused, so they stay queued)", added.added === 2, JSON.stringify(added));
-  const updatedAt = new Date(Date.now() - 15 * MIN).toISOString();
+  const updatedAt = flags["updated-at"] ?? new Date(Date.now() - 15 * MIN).toISOString();
+  const age = Date.now() - Date.parse(updatedAt);
+  if (!(age >= 11 * MIN && age <= 6 * 60 * MIN)) fail("--updated-at must be an ISO time 11 min to 6 h ago (rows are stuck after 10 min)");
   const base = await status();
   saveState({ kind: "interrupt", runId, campaignId: I, wasPaused: s0.paused, base, updatedAt });
   console.log(`

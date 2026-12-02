@@ -30,7 +30,7 @@ the originals were lost. `npm run build:gas` reproduces it byte for byte, and
 runtime (scripted walkthrough + seeded random walks) and requires identical
 results and state after every step.
 
-### M2.1 – Fixes · done (needs redeploy)
+### M2.1 – Fixes · done (deployed 19 Nov 2026 as version @4)
 
 The only intended differences from `reference/Code.js`; the equivalence test
 compares against the reference with exactly these two fixes applied:
