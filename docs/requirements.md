@@ -18,7 +18,7 @@ Functional requirements define what the user can do and what Striker must do, fr
 
 | ID | Requirement | Status | Description |
 | --- | --- | --- | --- |
-| FR01 | Setup wizard | Proposed | Guides the user to copy the Google Sheet + Apps Script template into their account, authorize it, connect its web-app link with a secret key, add an AI key or local model, and send a test email to themselves. |
+| FR01 | Setup wizard | Proposed | Guides the user to copy the Google Sheet + Apps Script template into their account, authorize it, connect its web-app link with a secret key, add a Gemini API key (FR02; no local model in v1), and send a test email to themselves. |
 | FR02 | Bring your own AI key | Proposed | User enters their own Gemini API key (v1 supports the Gemini free tier only), stored only in their browser. Free-tier rate limits are shown and handled. |
 | FR03 | Import contacts | Confirmed | Accept a CSV with email addresses and, where available, names, companies, job titles, company websites and profile URLs. |
 | FR04 | Validate and map columns | Proposed | Map columns, preview records, flag invalid formats, missing fields and duplicates with reasons. Format validity is not proof the mailbox exists. Never guess or generate email addresses. |
@@ -55,7 +55,7 @@ Functional requirements define what the user can do and what Striker must do, fr
 | FR20 | Continue without the browser | Confirmed | Sending runs in the user's own Google Apps Script with a Google Sheet as queue and history. Continues when the browser is closed. No central server. |
 | FR21 | Campaign controls | Proposed | Start, pause, resume, cancel. After a pause is confirmed no new sends begin; an in-flight submission may finish. Sent emails appear in Gmail's Sent folder. |
 | FR22 | Randomized send interval | Confirmed | Random wait between sends, 5–6 minutes by default and never less than 5 minutes, checked by a 1-minute timer. Applies per account across all campaigns; restarts after a resume. |
-| FR23 | Daily cap and sending window | Proposed | Configurable daily limit (default 40/day, which is also the hard max, below the Apps Script quota of about 100/day). Weekday working hours in the recipient's time zone when known. Remainder carries over. |
+| FR23 | Daily cap and sending window | Proposed | Configurable daily limit (default 40/day, which is also the hard max, below the Apps Script quota of about 100/day). Weekday working hours in the recipient's time zone when known. Remainder carries over. **Exception:** the setup test email may be sent outside the window, because it goes only to the account owner (the recipient is fixed by the sender, not the request), has fixed content, and counts toward the daily cap (at most 3 a day). No other email is exempt. |
 | FR24 | Automatic protective pause | Proposed | Pause and alert on rate-limit or quota errors, revoked authorization, or a bounce threshold (e.g. 3+ bounces in the last 20 sends). |
 | FR25 | Track status and recover failures | Proposed | Statuses: queued, scheduled, sending, sent, failed, skipped, uncertain. Failure reasons and retry controls. Sent means accepted by Google, not delivered to the inbox. |
 | FR26 | Manage exclusions | Proposed | Do-not-contact list, prior-contact detection across imported lists, and flags for multiple contacts at one company. |
@@ -79,9 +79,9 @@ Non-functional requirements set the quality, safety and operating limits Striker
 
 | ID | Requirement | Description | Acceptance |
 | --- | --- | --- | --- |
-| NFR05 | Account-safe sending | Pacing, daily cap and sending window adjust only within safe limits (hard max 40/day, minimum 5-minute gap) and can't be turned off. | A pilot campaign never exceeds the cap or sends outside the window. |
+| NFR05 | Account-safe sending | Pacing, daily cap and sending window adjust only within safe limits (hard max 40/day, minimum 5-minute gap) and can't be turned off. | A pilot campaign never exceeds the cap or sends outside the window (the FR23 test-email exception is not a campaign email). |
 | NFR06 | Email format | Plain text, no tracking pixels, no link shorteners, at most one or two links, resume attachments off by default. | Pilot emails pass a format check. |
-| NFR07 | Gradual ramp-up | Default is 40/day. The setup wizard suggests a lower starting cap for new or rarely used Gmail accounts, raised only while bounce and opt-out rates stay low. | Cap increases follow the rule. |
+| NFR07 | Gradual ramp-up | Default is 40/day. The setup wizard suggests a lower starting cap for new or rarely used Gmail accounts (10/day, adjustable up to 40) and records the date it was set. The cap is raised only while bounce and opt-out rates stay low; that rule is specified and built later (roadmap M8). | Cap increases follow the rule. |
 
 ### 2.3 Reliability
 
@@ -126,3 +126,12 @@ Decided on 17 November 2026:
 - **AI provider in v1:** Gemini free tier only.
 - **Opportunity type:** both advertised jobs and speculative outreach.
 - **Fixed safety maximums:** 40 emails a day (also the default) and a random 5–6 minute gap between sends, never under 5 minutes. These replace the earlier 50/day and 4-minute values.
+
+Decided on 2 December 2026 (M3 design review):
+
+- **Test email outside the window:** allowed, as the only exception to the sending window (FR23). Owner only, fixed content, counts toward the daily cap.
+- **Owner address:** the sender adds the `userinfo.email` scope to read the account owner's address for the test email.
+- **Starting cap:** the wizard suggests 10/day for new or rarely used Gmail accounts (max 40) and records the date. The ramp-up rule (NFR07) moves to M8.
+- **AI in v1:** Gemini only; "local model" removed from FR01.
+- **Connection:** one connection code (URL + secret) with a two-field fallback. The Settings tab is the source of truth for send settings; the extension pushes on Save and asks when the two differ.
+- **Template owner and release process:** deferred to the release stage.

@@ -1,8 +1,9 @@
 # M3 design: setup wizard and sender connection
 
-Status: **draft, for review**. Design only, no code yet.
+Status: **reviewed 2 Dec 2026, decisions recorded** (see "Decisions" at the
+end and `docs/requirements.md` §4). Next: spikes S2 and S1.
 Covers FR01 (setup wizard) and the extension ↔ Apps Script connection; touches
-FR02, FR23, NFR07, NFR12, NFR14, NFR19, NFR20.
+FR02, FR23, NFR07, NFR09, NFR12, NFR14, NFR19, NFR20.
 
 ## Goals
 
@@ -15,7 +16,8 @@ FR02, FR23, NFR07, NFR12, NFR14, NFR19, NFR20.
 - No new extension permissions are declared. No developer server.
 
 Not in M3: campaigns, queue UI, pause/resume/cancel controls (M7); turning
-DEV_MODE off from the extension (see "Safety" below).
+DEV_MODE off from the extension (see "Safety" below); raising the cap over
+time (NFR07 ramp-up, M8).
 
 ## 1. Connection
 
@@ -26,6 +28,7 @@ In `chrome.storage.local`, next to the Gemini key (`utils/settings.ts`):
     sender: { url: string, secret: string, connectedAt: string,
               lastCheck?: { at: string, ok: boolean, version?: string } }
     setupProgress: { step: StepId, completed: StepId[] }
+    startingCap: { dailySends: number, setAt: string }   // NFR07, used by M8
 
 Rules:
 
@@ -34,7 +37,8 @@ Rules:
   request, so the secret can never be posted to the wrong place.
 - `secret` must be 64 hex characters. It is only ever sent in a POST body,
   never in a URL, never logged, and shown masked (`••••••••3fa1`) in the UI.
-- Delete-all already clears `storage.local`, so it covers both keys (NFR14).
+- Delete-all already clears `storage.local`, so it covers all three keys
+  (NFR14).
 
 ### 1.2 Connection code
 
@@ -48,6 +52,11 @@ The extension parses it strictly (prefix, base64url, exactly the keys `u` and
 code produces an error message and nothing else. An "Enter URL and secret
 separately" link stays available as a fallback.
 
+The code contains the secret, so the Sheet shows it **once** (§2.4). The
+extension's help text says so wherever a code is asked for: "Lost the code?
+In the Sheet, use Striker → Generate new secret. That shows a new code; the
+old one stops working."
+
 ### 1.3 Transport
 
 `utils/sender.ts`, used by the options page, wizard and side panel:
@@ -59,7 +68,7 @@ separately" link stays available as a fallback.
   answers through a redirect to `script.googleusercontent.com` with
   `Access-Control-Allow-Origin: *`, so an extension page should be able to read
   the response **without host permissions**.
-  **Spike first (S1):** confirm this from a real extension page. If it fails,
+  **Spike S1:** confirm this from a real extension page. If it fails,
   add `optional_host_permissions` for `https://script.google.com/*` and
   `https://script.googleusercontent.com/*` and request them on the "Connect"
   click with `permissions.request`, which still keeps the declared
@@ -72,11 +81,19 @@ separately" link stays available as a fallback.
 
 ### 1.4 Error mapping
 
+Google answers some failures with an HTML page and HTTP 200, not JSON. The
+extension tells the pages apart by fixed markers in the body. S1 collects the
+real pages (sign-in, access denied, authorization required, script error) and
+the markers are pinned in unit tests from those samples. The body is only
+matched against markers, never shown or logged.
+
 | What happens | Shown to the user |
 | --- | --- |
 | URL/secret fails format check | "That isn't a Striker connection code." |
 | Network/connect failure after retries | "Couldn't reach Google. Check your connection and try again." |
-| HTTP 200 but HTML, not JSON (Google sign-in or "access denied" page) | "The web app isn't open to the extension. In Deploy → Manage deployments, set **Who has access** to **Anyone**." |
+| HTML: **authorization required** (the sender's scopes changed and the owner hasn't re-authorized, e.g. after an update) | "Your sender needs permission again. In the Sheet, choose Striker → Set up / repair and allow access, then try again." |
+| HTML: Google sign-in or **access denied** page | "The web app isn't open to the extension. In Deploy → Manage deployments, set **Who has access** to **Anyone**." |
+| HTML: anything else | "Google returned an error page instead of the sender's answer. Open the Sheet → Striker → Show status." |
 | HTTP 404 | "This web app link doesn't exist any more. Copy a new connection code from the Sheet." |
 | `unauthorized` | "The secret doesn't match. If you generated a new one, paste the new connection code." |
 | `busy` | Retry once after 3 s, then "The sender is busy, try again in a minute." |
@@ -88,15 +105,30 @@ separately" link stays available as a fallback.
 All changes keep the "every action checks the secret" rule in
 `handleRequest`.
 
-### 2.1 `getStatus` gains fields
+### 2.1 `getStatus` fields
 
-    version: string          // sender version, e.g. "1.1.0"
-    timeZone: string         // the Sheet's time zone (userTimeZone())
-    settings: SendSettings   // effective, already clamped
+Already returned since M2.2 (version @5):
+
+    counts, sentToday, dailyCap, paused, pauseReason, nextSendAt, devMode
+    idleReason: IdleReason | null   // paused | cap reached | nothing queued |
+                                    // outside window | waiting for gap
+    window: { days, start, end, timeZone }   // effective; timeZone =
+                                             // FALLBACK_TZ, else the Sheet's
+
+M3 adds:
+
+    version: string          // SENDER_VERSION, e.g. "1.1.0"
+    sheetTimeZone: string    // the Sheet's own zone (userTimeZone())
+    settings: SendSettings   // effective, already clamped; includes the window
     allowlistCount: number   // number of DEV_ALLOWLIST entries, not the addresses
 
-The extension uses `getStatus` as its connection test. Older senders without
-`version` are reported as "needs update".
+`sheetTimeZone` is not redundant with `window.timeZone`: when FALLBACK_TZ is
+set they differ, and the wizard shows both. `settings` is what the "Sheet
+differs" prompt (§2.2) compares against; `window` stays as the short form the
+status line uses.
+
+The extension uses `getStatus` as its connection test. Senders without
+`version` (M2.2 and older) are reported as "needs update".
 
 ### 2.2 New action `pushSettings`
 
@@ -122,36 +154,65 @@ No payload. The sender:
    the recipient, subject or body, so the secret can't turn the web app into a
    relay.
 2. Includes the standard opt-out line, like every email (NFR16).
-3. Counts toward `sentToday` (SendLog code `test_email`) and is refused once
-   the daily cap is reached. At most 3 test emails a day.
-4. Ignores DEV_MODE and the send window, because it only goes to the owner.
-   It does not change `nextSendAt`.
-5. Returns `{ sentAt, to: "g•••@gmail.com" }` (masked).
+3. Counts toward `sentToday` and is refused once the daily cap is reached.
+   At most 3 test emails a day. Logged in SendLog as status `sent`, code
+   `test_email`, with a queue id of `test-<ISO time>` (so each one counts once
+   toward the cap).
+4. **Ignores the send window**, the one exception recorded in FR23: it goes
+   only to the owner, has fixed content and counts toward the cap. It also
+   ignores DEV_MODE and the gap, and does not change `nextSendAt`.
+5. **Is left out of the bounce check.** `recentSentRecipients` skips log
+   entries with code `test_email`, so owner emails never take places in the
+   "last 20 sends" window that FR24 counts bounces over.
+6. Returns `{ sentAt, to: "g•••@gmail.com" }` (masked).
 
-**Needs a new OAuth scope:** `https://www.googleapis.com/auth/userinfo.email`
-for `getEffectiveUser().getEmail()`. It is non-sensitive, but every existing
-copy has to re-authorize once (Striker → Set up / repair). See open question 2.
+**New OAuth scope (decided):** `https://www.googleapis.com/auth/userinfo.email`,
+added to `oauthScopes` in `appsscript.json`. Time-driven triggers run the
+latest pushed code, so after a push with the new scope the 1-minute tick
+fails until the owner re-authorizes. Rollout: pause the sender → `clasp push`
+→ owner runs Striker → Set up / repair and allows access → redeploy the web
+app as a new version → resume.
 
 ### 2.4 Sheet menu: connection code
 
 `strikerSetup` already makes the tabs, installs the trigger and shows a new
-secret once. Changes:
+secret once (and only when none exists yet). Changes:
 
 - It reads `ScriptApp.getService().getUrl()`. If the web app isn't deployed
   yet, it says "Deploy the web app first (step 3 in the extension)" and stops
   before creating the secret.
 - Otherwise it shows the **connection code** (§1.2) instead of the bare
-  secret, with a Copy hint. It is still shown once. "Generate new secret"
-  shows a new code the same way.
+  secret. It is still shown once.
+- **When a secret already exists**, setup does not show the code again
+  (repairing must never rotate the secret). It says: "Striker is set up. The
+  connection code was shown when the secret was created and isn't stored
+  anywhere you can see. If you lost it, use Striker → Generate new secret.
+  That shows a new code; paste it into the extension, because the old one
+  stops working."
+- "Generate new secret" shows a new code the same way, after its existing
+  confirmation.
 - **Spike S2:** confirm that `getService().getUrl()` returns the `/exec` URL
   of the active deployment in a copied, container-bound project.
 
-### 2.5 Equivalence test
+### 2.5 Sheet menu: Show status
 
-Adding fields and actions changes deployed behaviour. Per CLAUDE.md, when M3
-is deployed, replace `reference/Code.js` with the M2.1 bundle that is actually
-deployed (version @4), clear `INTENDED_FIXES`, and add the M3 changes as new
-entries. That stops the fix list from growing across milestones.
+The "Show status" dialog adds the idle reason and the window, in the same
+words the side panel uses (§5), for example:
+
+    Running. Not sending now: outside the sending window
+    (Mon–Fri 09:00–17:00, Europe/London for recipients without a time zone).
+
+It also adds a line when `uncertain` > 0: "N emails may or may not have gone
+out. Check Gmail Sent, then mark them in the Queue tab." The next-send time
+is shown only when the reason is "waiting for gap", so a past time is never
+shown as if it were due.
+
+### 2.6 Equivalence test (decided)
+
+The **first M3 commit**, before any M3 code, replaces `reference/Code.js`
+with the bundle deployed as version @5 (M2.2) and empties `INTENDED_FIXES`.
+The M3 sender changes are then added as new entries, so the list only ever
+describes the difference from what is deployed now.
 
 ## 3. Setup wizard
 
@@ -166,18 +227,19 @@ closing the tab never loses work (NFR08). Opening Google pages uses
 | 1 | Welcome | Reads what Striker will set up (Sheet + script in **their** account, nothing sent to the developer) and that it takes about 10–15 minutes. | — |
 | 2 | Copy the template | Clicks **Make my copy**, which opens `docs.google.com/spreadsheets/d/<TEMPLATE_ID>/copy`. Copying the Sheet copies its bound script. | — (asks "Done?") |
 | 3 | Deploy the web app | Follows numbered steps with screenshots: Extensions → Apps Script → Deploy → New deployment → Web app; **Execute as: Me**, **Who has access: Anyone** → Deploy → Authorize. Explains the "Google hasn't verified this app" screen (it is their own copy: Advanced → Go to …). | — |
-| 4 | Set up and copy the code | In the Sheet, Striker → Set up. Copies the connection code. | — |
+| 4 | Set up and copy the code | In the Sheet, Striker → Set up. Copies the connection code. If the Sheet says a secret already exists (setup was run before), uses Striker → Generate new secret to get a code. | — |
 | 5 | Connect | Pastes the code → **Connect**. | Parses the code, calls `getStatus`, shows version, Sheet time zone, DEV_MODE and paused state. Maps errors per §1.4. |
-| 6 | Sending pace | Answers "Is this Gmail account new, or rarely used for sending?" Yes → suggested cap 10/day (NFR07), otherwise 40. Can adjust within limits. | `pushSettings`, shows the effective values. |
-| 7 | AI key (optional) | Reuses the Gemini key form and free-tier notice from the options page. Can skip. | Format warning only. |
-| 8 | Test email | Clicks **Send test email**, then confirms "I got it" or "It didn't arrive". | `sendTestEmail`. "Didn't arrive" leads to a checklist: Spam folder, Sent folder, Show status in the Sheet. |
+| 6 | Sending pace | Answers "Is this Gmail account new, or rarely used for sending?" Yes → suggested cap 10/day (NFR07), otherwise 40. Can adjust within 1–40. | `pushSettings`, shows the effective values. Records `startingCap` with today's date. |
+| 7 | AI key (optional) | Reuses the Gemini key form and free-tier notice from the options page (Gemini only in v1). Can skip. | Format warning only. |
+| 8 | Test email | Clicks **Send test email**, then confirms "I got it" or "It didn't arrive". Works at any time of day (FR23 exception). | `sendTestEmail`. "Didn't arrive" leads to a checklist: Spam folder, Sent folder, Show status in the Sheet. |
 | 9 | Done | Explains DEV_MODE: while it is on, only allowlisted addresses receive mail, and the user turns it off by hand in the Settings tab when ready. | Marks setup complete. |
 
-The **template** is a Sheet owned by a Striker project account, shared "anyone
-with the link can view", with the bound script at a tagged release
-(`apps-script/dist` from a git tag). The template holds no user data and is
-not a server, so it fits the "developer runs no server" principle. Its ID
-lives in one constant, `TEMPLATE_SHEET_ID`.
+The **template** is a Sheet shared "anyone with the link can view", with the
+bound script at a tagged release (`apps-script/dist` from a git tag). It holds
+no user data and is not a server, so it fits the "developer runs no server"
+principle. Its ID lives in one constant, `TEMPLATE_SHEET_ID`. Who owns it and
+how releases are published is decided at the release stage; until then the
+wizard is tested against a developer-owned copy.
 
 **Rejected: deploying automatically through the Apps Script API.** It would
 need the user to enable the API in their Apps Script settings, plus the
@@ -191,29 +253,52 @@ more permissions than three guided clicks.
 - If the sender is too old, the options page and side panel show "Update your
   sender". In M3 that means copying the new `Code.js` into the project and
   creating a **new version** of the existing deployment (Deploy → Manage
-  deployments → Edit → New version), which keeps the URL and secret. A guided
+  deployments → Edit → New version), which keeps the URL and secret. When an
+  update adds a scope, the instructions include re-authorizing (§2.3), and the
+  "authorization required" error (§1.4) catches it if skipped. A guided
   updater can come later.
 
 ## 5. Options page and side panel
 
 - New **Connection** section in options: masked URL id, last check, version,
-  **Test connection**, **Replace connection code**, **Disconnect** (removes URL
-  and secret from this browser only, and says the Sheet keeps running).
+  **Test connection**, **Replace connection code** (with the "lost the code"
+  help from §1.2), **Disconnect** (removes URL and secret from this browser
+  only, and says the Sheet keeps running).
 - Saving send settings calls `pushSettings` when connected. When it isn't,
   settings are saved locally and marked "not yet sent to your sender".
-- Side panel: "Finish setup" if incomplete, otherwise a one-line status
-  (running/paused + reason, sent today/cap, next send). Read-only in M3.
+- Side panel: "Finish setup" if incomplete, otherwise a status block,
+  read-only in M3:
+  - One line from `paused`/`pauseReason` and `idleReason`:
+
+    | `idleReason` | Shown |
+    | --- | --- |
+    | `null` | "Sending: next email within a minute." |
+    | `waiting for gap` | "Sending: next email at 14:32." (from `nextSendAt`) |
+    | `outside window` | "Waiting for the sending window (Mon–Fri 09:00–17:00)." |
+    | `cap reached` | "Daily limit reached (40/40). Continues tomorrow." |
+    | `nothing queued` | "Nothing to send." |
+    | `paused` | the pause reason's help text, as in Show status |
+
+    `nextSendAt` is only shown for `waiting for gap`; in every other state it
+    may be in the past and would read as overdue.
+  - "Sent today: N of cap".
+  - When `counts.uncertain` > 0, a warning (NFR09): "N emails may or may not
+    have gone out. Striker won't retry them. Check Gmail Sent, then mark them
+    in the Queue tab."
 
 ## 6. Safety checklist
 
 - No setting can raise the cap, shorten the gap or widen the window: the
   extension and the sender both clamp (NFR05, NFR17).
+- The only email allowed outside the window is the owner-only test email
+  (FR23 exception); it still counts toward the cap.
 - The extension can't turn DEV_MODE off or edit the allowlist in M3, so a
   mistake in the wizard can never mail real contacts.
 - The secret goes only to a validated `script.google.com/macros/s/…/exec` URL,
-  only in POST bodies, and is never logged (NFR12).
+  only in POST bodies, and is never logged (NFR12). Repairing never rotates it.
 - `sendTestEmail` has a fixed recipient and fixed content.
-- Pasted codes and Sheet responses are data, never instructions (NFR15).
+- Pasted codes, HTML error pages and Sheet responses are data, never
+  instructions (NFR15).
 - Still no declared permissions beyond `storage` + `sidePanel`. The only
   possible addition is the optional host permission, and only if spike S1
   fails.
@@ -221,40 +306,45 @@ more permissions than three guided clicks.
 ## 7. Tests
 
 - **Unit:** connection-code parse/format (valid, wrong prefix, extra keys,
-  bad URL, `/dev`, query string, short secret); error mapping (HTML body,
-  404, each API error); settings diff for the "Sheet differs" prompt;
-  `pushSettings` key whitelist and clamping; `sendTestEmail` cap, 3-per-day
-  limit and masking.
-- **Equivalence:** the new actions run in the mocked runtime harness.
+  bad URL, `/dev`, query string, short secret); error mapping (each HTML page
+  sample from S1, 404, each API error); settings diff for the "Sheet differs"
+  prompt; `pushSettings` key whitelist and clamping; `sendTestEmail` cap,
+  3-per-day limit, outside-window sending and masking; bounce window ignores
+  `test_email` entries; idle-reason → text mapping.
+- **Equivalence:** against the @5 reference; the new actions, setup and Show
+  status texts run in the mocked runtime harness.
 - **Live** (`scripts/live-test.mjs`): `test-email`, `push-settings` (including
   out-of-range values and an attempt to send `DEV_MODE`), `status` shows
-  `version`.
+  `version`; after the scope change, the authorization-required page before
+  re-authorizing.
 - **Manual:** wizard run on a fresh Google account; then NFR20 with 3–5 people
   (can follow M3, but before store submission).
 
 ## 8. Plan
 
-1. Spikes S1 (CORS from an extension page) and S2 (`getService().getUrl()`
-   in a copied project).
-2. Sender: `getStatus` fields, `pushSettings`, `sendTestEmail`, connection
-   code in the menu, `userinfo.email` scope; equivalence update; deploy as a
-   new version.
-3. Extension: `utils/sender.ts` + connection storage + options Connection
+1. Reset the equivalence reference to the @5 bundle, empty `INTENDED_FIXES`
+   (first M3 commit).
+2. Spikes S2 (`getService().getUrl()` in a copied project) and S1 (CORS from
+   an extension page, plus samples of Google's HTML error pages).
+3. Sender: `getStatus` fields, `pushSettings`, `sendTestEmail` (bounce-check
+   exclusion), connection code and lost-code text in the menu, Show status
+   idle reason, `userinfo.email` scope; equivalence entries; rollout per §2.3.
+4. Extension: `utils/sender.ts` + connection storage + options Connection
    section.
-4. Wizard page and side-panel status.
-5. Template Sheet, live tests, fresh-account run-through.
+5. Wizard page and side-panel status.
+6. Live tests, fresh-account run-through.
 
-## Open questions
+## Decisions (2 Dec 2026)
 
-1. **Connection code vs two fields.** Recommended: code, with the two-field
+1. **Connection code vs two fields:** connection code, with the two-field
    fallback.
-2. **`userinfo.email` scope** for the test email's recipient. The alternative
-   is sending to the first DEV_ALLOWLIST entry, which avoids the scope but
-   doesn't prove the email lands in the owner's own inbox. Recommended: add the
-   scope.
-3. **Settings ownership.** Recommended: Sheet is the truth, the extension
-   pushes on Save and asks when they differ.
-4. **Lower starting cap.** 10/day for new or rarely used accounts is a
-   placeholder; the requirements don't fix a number.
-5. **Template owner account.** Needs a dedicated Google account for the
-   public template and a release process.
+2. **`userinfo.email` scope:** added; the owner re-authorizes during rollout.
+3. **Settings ownership:** the Sheet is the truth; the extension pushes on
+   Save and asks when they differ.
+4. **Starting cap:** the wizard suggests 10/day for new or rarely used Gmail
+   accounts (max 40) and records the date. The ramp-up rule is M8.
+5. **Template owner and release process:** deferred to the release stage.
+6. **Test email outside the window:** allowed, written into FR23 as the only
+   exception.
+7. **AI in v1:** Gemini only; "local model" removed from FR01.
+8. **Equivalence:** reset to the @5 bundle as the first M3 commit.

@@ -77,7 +77,7 @@ now reads the sender's real window and won't start a live-send test that
 
 - **M3 – Setup wizard (FR01):** copy Sheet + script, authorize, paste web-app
   URL and secret, send a test email to self. Push extension send settings to
-  the Settings tab.
+  the Settings tab. Design and decisions: `docs/m3-design.md`.
 - **M4 – Inputs (FR03–FR08):** CSV import, column mapping and validation;
   in-browser resume extraction (PDF/DOCX) with confirmation; sample-email
   structure; preferences.
@@ -88,4 +88,7 @@ now reads the sender's real window and won't start a live-send test that
 - **M7 – Campaign controls and outcomes (FR21, FR25–FR27, NFR21):** side-panel
   progress, pause/resume/cancel, retries, outcome tracking, opt-outs to
   exclusions.
+- **M8 – Cap ramp-up (NFR07):** raise the daily cap from the starting value
+  recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
+  outcome data; the exact rule is still to be decided.
 - **Deferred (v2):** reply detection and follow-ups (FR28).
