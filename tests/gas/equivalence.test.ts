@@ -20,7 +20,7 @@ import { GasRuntime, type SendBehaviour, prng } from "./harness";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-/** M2.1 fixes: the only intended differences from the deployed bundle. */
+/** M2.1 and M2.2 fixes: the only intended differences from the deployed bundle. */
 const INTENDED_FIXES = [
   {
     name: "bounce regex: bob@x.com must not match bob@x.com.au",
@@ -34,6 +34,70 @@ const INTENDED_FIXES = [
     to: `    const campaignId = isRecord3(payload) ? payload.campaignId : void 0;
     if (typeof campaignId !== "string" || campaignId.trim() === "") return { ok: false, error: "invalid_campaign_id" };
     const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);`,
+  },
+  {
+    name: "status: idleReason helper (M2.2)",
+    from: `    return { ...plan, send: next };
+  }
+
+  // apps-script/src/logic/settings.ts`,
+    to: `    return { ...plan, send: next };
+  }
+  function idleReason(input) {
+    const plan = planTick(input);
+    if (plan.idle === null) return null;
+    if (plan.idle === "paused") return "paused";
+    if (plan.idle === "cap") return "cap reached";
+    if (plan.idle === "gap") return "waiting for gap";
+    const skipped = new Set(plan.skips.map((s) => s.index));
+    return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
+  }
+
+  // apps-script/src/logic/settings.ts`,
+  },
+  {
+    name: "status: getStatus reports idleReason and the effective window (M2.2)",
+    from: `    const paused = isPaused();
+    return {
+      counts: countByStatus(readQueue()),
+      sentToday: countSendsToday(readLog(), now, userTimeZone()),
+      dailyCap: settings.send.dailySends,
+      paused,
+      pauseReason: paused ? getPauseReason() : null,
+      nextSendAt: next === null ? null : new Date(next).toISOString(),
+      devMode: settings.devMode
+    };`,
+    to: `    const paused = isPaused();
+    const rows = readQueue();
+    const log2 = readLog();
+    const timeZone = userTimeZone();
+    const { sendWindow } = settings.send;
+    return {
+      counts: countByStatus(rows),
+      sentToday: countSendsToday(log2, now, timeZone),
+      dailyCap: settings.send.dailySends,
+      paused,
+      pauseReason: paused ? getPauseReason() : null,
+      nextSendAt: next === null ? null : new Date(next).toISOString(),
+      devMode: settings.devMode,
+      idleReason: idleReason({
+        now,
+        paused,
+        settings,
+        userTimeZone: timeZone,
+        nextSendAtMs: next,
+        log: log2,
+        rows,
+        exclusions: readExclusions(),
+        digest: sha256Hex
+      }),
+      window: {
+        days: [...sendWindow.days],
+        start: sendWindow.start,
+        end: sendWindow.end,
+        timeZone: sendWindow.fallbackTimeZone ?? timeZone
+      }
+    };`,
   },
 ] as const;
 
@@ -661,5 +725,96 @@ describe("intended differences from the deployed bundle (M2.1)", () => {
     it("used to count bob@x.com.au as bob@x.com in the deployed bundle", () => {
       expect(bounceRun(REFERENCE_RAW, suffixed)).toEqual({ paused: "bounces", sent: 3 });
     });
+  });
+});
+
+describe("getStatus idle reason and window (M2.2)", () => {
+  /** Mon 16 Nov 2026 10:00 New York; WINDOW_END 11:00; 20 rows, more than fit before 11:00. */
+  function narrowDay(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 3 });
+    rt.call("strikerSetup");
+    rt.setSetting("DEV_MODE", "FALSE");
+    rt.setSetting("WINDOW_END", "11:00");
+    const items = Array.from({ length: 20 }, (_, i) => item(`w${i}`, `w${i}@window.example`));
+    expect(api(rt, "addToQueue", { batchId: "w", approvedAt: new Date(rt.now).toISOString(), items })).toMatchObject({
+      response: { ok: true },
+    });
+    return rt;
+  }
+
+  function status(rt: GasRuntime) {
+    return (api(rt, "getStatus") as { response: { data: Record<string, unknown> } }).response.data;
+  }
+
+  function tickUntil(rt: GasRuntime, ms: number): void {
+    while (rt.now < ms) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+  }
+
+  const NY = (day: number, h: number, m: number) => Date.UTC(2026, 10, day, h + 5, m);
+
+  // WINDOW_END stall: after the window closes the next row drops back to
+  // "queued" and nextSendAt is left in the past, so the old status looked
+  // stuck (running, rows pending, overdue next send) with no reason given.
+  it("says 'outside window' after WINDOW_END and resumes at the next WINDOW_START", { timeout: 30_000 }, () => {
+    const rt = narrowDay(rebuilt);
+    expect(status(rt)).toMatchObject({
+      idleReason: null,
+      window: { days: [1, 2, 3, 4, 5], start: "09:00", end: "11:00", timeZone: "America/New_York" },
+    });
+
+    tickUntil(rt, NY(16, 10, 59));
+    const sentBeforeEnd = rt.sent.length;
+    expect(sentBeforeEnd).toBeGreaterThanOrEqual(9);
+    expect(sentBeforeEnd).toBeLessThan(20);
+
+    tickUntil(rt, NY(16, 11, 30));
+    rt.now = NY(16, 16, 58); // jump ahead; the window stays closed
+    tickUntil(rt, NY(16, 17, 0));
+    expect(rt.sent.length).toBe(sentBeforeEnd);
+    const closed = status(rt);
+    expect(closed).toMatchObject({ paused: false, idleReason: "outside window" });
+    expect((closed.counts as Record<string, number>).scheduled).toBe(0);
+    expect((closed.counts as Record<string, number>).queued).toBe(20 - sentBeforeEnd);
+    expect(Date.parse(closed.nextSendAt as string)).toBeLessThan(rt.now);
+
+    rt.now = NY(17, 8, 55); // overnight
+    tickUntil(rt, NY(17, 8, 59));
+    expect(rt.sent.length).toBe(sentBeforeEnd);
+    tickUntil(rt, NY(17, 9, 0));
+    expect(rt.sent.length).toBe(sentBeforeEnd + 1);
+    expect(status(rt)).toMatchObject({ idleReason: "waiting for gap" });
+  });
+
+  it("reports paused, cap reached and nothing queued", () => {
+    const rt = narrowDay(rebuilt);
+    rt.setSetting("DAILY_SENDS", "2");
+    api(rt, "pause");
+    expect(status(rt)).toMatchObject({ idleReason: "paused" });
+    api(rt, "resume");
+    tickUntil(rt, NY(16, 10, 30));
+    expect(rt.sent.length).toBe(2);
+    expect(status(rt)).toMatchObject({ idleReason: "cap reached" });
+    api(rt, "cancel", { campaignId: "c1" });
+    rt.setSetting("DAILY_SENDS", "40");
+    expect(status(rt)).toMatchObject({ idleReason: "nothing queued" });
+  });
+
+  it("reports the fallback zone and a clamped window", () => {
+    const rt = narrowDay(rebuilt);
+    rt.setSetting("FALLBACK_TZ", "Europe/London");
+    rt.setSetting("WINDOW_START", "07:00");
+    rt.setSetting("WINDOW_DAYS", "3,6");
+    expect(status(rt)).toMatchObject({
+      window: { days: [3], start: "09:00", end: "11:00", timeZone: "Europe/London" },
+    });
+  });
+
+  it("was missing from the deployed bundle", () => {
+    const data = status(narrowDay(REFERENCE_RAW));
+    expect(data).not.toHaveProperty("idleReason");
+    expect(data).not.toHaveProperty("window");
   });
 });

@@ -42,7 +42,7 @@ function loadEnv() {
 }
 
 const env = loadEnv();
-/** Recipient time zone for every test item; its Mon–Fri 09:00–17:00 window applies. */
+/** Recipient time zone for every test item; the sender's window is applied in it (FR23). */
 const TZ = env.STRIKER_TEST_TZ || "Europe/London";
 const TZ_LABEL = TZ.split("/").pop().replace(/_/g, " ");
 
@@ -136,11 +136,42 @@ async function addToQueue(items) {
   return r.data;
 }
 
-function insideTestWindow(now = new Date()) {
+const DEFAULT_WINDOW = { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** The window the sender really applies (getStatus, M2.2+); older senders get the default. */
+function senderWindow(s) {
+  if (s.window) return s.window;
+  console.log("sender reports no window (older than M2.2): assuming Mon–Fri 09:00–17:00");
+  return DEFAULT_WINDOW;
+}
+
+function describeWindow(w) {
+  return `${w.days.map((d) => DAY_NAMES[d]).join(",")} ${w.start}–${w.end} ${TZ}`;
+}
+
+/** Minutes left in the sender's window for a TZ recipient; 0 when it is closed. */
+function minutesLeftInWindow(w, now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
   const get = (t) => parts.find((p) => p.type === t).value;
-  const minutes = Number(get("hour")) * 60 + Number(get("minute"));
-  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(get("weekday")) && minutes >= 9 * 60 && minutes < 17 * 60;
+  const minutes = (Number(get("hour")) % 24) * 60 + Number(get("minute"));
+  const hm = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+  if (!w.days.includes(DAY_NAMES.indexOf(get("weekday")))) return 0;
+  if (minutes < hm(w.start) || minutes >= hm(w.end)) return 0;
+  return hm(w.end) - minutes;
+}
+
+/**
+ * Live sends need the window open for the whole test, or WINDOW_END stops
+ * the sender mid-run and the waits time out. Returns null when there is room.
+ */
+function windowProblem(s, neededMinutes) {
+  const w = senderWindow(s);
+  const left = minutesLeftInWindow(w);
+  if (left >= neededMinutes) return null;
+  return left === 0
+    ? `outside the sender's window (${describeWindow(w)})`
+    : `only ${left} min left in the sender's window (${describeWindow(w)}), this test needs ${neededMinutes}`;
 }
 
 async function preflight() {
@@ -149,6 +180,7 @@ async function preflight() {
   const s = await status();
   if (!s.devMode) fail("DEV_MODE is OFF in the Settings tab; live tests only run with DEV_MODE on");
   console.log(`sender: ${s.paused ? `paused (${s.pauseReason})` : "running"}, sent today ${s.sentToday}/${s.dailyCap}, next send ${fmt(s.nextSendAt)}`);
+  if ("idleReason" in s) console.log(`idle reason: ${s.idleReason ?? "none (a send is due)"}; window ${describeWindow(senderWindow(s))}`);
   return s;
 }
 
@@ -182,7 +214,7 @@ async function waitFor(label, done, timeoutMs, everyMs = 15_000) {
     const s = await status();
     if (done(s)) return s;
     if (Date.now() > until) {
-      console.log(`timed out waiting for: ${label}`);
+      console.log(`timed out waiting for: ${label}${"idleReason" in s ? ` (sender idle reason: ${s.idleReason})` : ""}`);
       return s;
     }
     await sleep(everyMs);
@@ -272,8 +304,10 @@ async function testResume() {
   check("resume unpauses", r.ok && r.data.paused === false && r.data.pauseReason === null, JSON.stringify(r.data ?? r));
   check("next send is 5–6 min after resume", next - t0 >= 5 * MIN - 2000 && next - t0 <= 6 * MIN + 15_000, `${((next - t0) / MIN).toFixed(2)} min`);
 
-  if (!insideTestWindow()) {
-    console.log(`outside the ${TZ} window (Mon–Fri 09:00–17:00): skipping the live send part.`);
+  // Two waits of up to 9 min each, plus polling slack.
+  const noRoom = windowProblem(s0, 20);
+  if (noRoom) {
+    console.log(`${noRoom}: skipping the live send part.`);
     if (s0.paused) await call("pause");
     return;
   }
@@ -350,8 +384,10 @@ async function interruptCheck() {
 async function testBounce() {
   const bounceTo = (env.STRIKER_BOUNCE_TO ?? "").split(/[\s,;]+/).filter(Boolean);
   if (bounceTo.length !== 3) fail(".env.test: STRIKER_BOUNCE_TO needs exactly 3 addresses");
-  if (!insideTestWindow()) fail(`outside the ${TZ} window (Mon–Fri 09:00–17:00); the bounce test needs real sends`);
   const s0 = await preflight();
+  // Waits of up to 25 + 10 + 9 min, plus polling slack.
+  const noRoom = windowProblem(s0, 45);
+  if (noRoom) fail(`${noRoom}; the bounce test needs real sends`);
   if (s0.sentToday + 4 > s0.dailyCap) fail(`needs 4 sends but only ${s0.dailyCap - s0.sentToday} left today`);
   const Bc = `live-${runId}-B`;
 
@@ -381,7 +417,8 @@ const commands = {
   status: async () => {
     const s = await preflight();
     console.log(JSON.stringify({ ...s, nextSendAt: fmt(s.nextSendAt) }, null, 2));
-    console.log(`${TZ} window open now: ${insideTestWindow()}`);
+    const w = senderWindow(s);
+    console.log(`sender window ${describeWindow(w)}: ${minutesLeftInWindow(w) || "closed"}${minutesLeftInWindow(w) ? " min left" : ""}`);
   },
   cancel: testCancel,
   exclusions: testExclusions,

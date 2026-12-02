@@ -62,6 +62,24 @@ export interface AddToQueueResult {
   rejected: { id: string; reason: string; message?: string }[];
 }
 
+/**
+ * Why the sender will not send on its next tick; null means a send is due.
+ * Checked in this order, so "paused" wins over "cap reached" and so on.
+ */
+export type IdleReason = "paused" | "cap reached" | "nothing queued" | "outside window" | "waiting for gap";
+
+/**
+ * The window the sender actually applies, after clamping. `timeZone` is used
+ * for recipients without a known time zone (FALLBACK_TZ, else the Sheet's);
+ * a recipient's own zone overrides it (FR23).
+ */
+export interface EffectiveWindow {
+  days: number[];
+  start: string;
+  end: string;
+  timeZone: string;
+}
+
 export interface SenderStatus {
   counts: Record<QueueStatus, number>;
   sentToday: number;
@@ -70,4 +88,6 @@ export interface SenderStatus {
   pauseReason: PauseReason | null;
   nextSendAt: string | null;
   devMode: boolean;
+  idleReason: IdleReason | null;
+  window: EffectiveWindow;
 }

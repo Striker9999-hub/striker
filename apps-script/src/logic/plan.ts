@@ -1,5 +1,5 @@
 import { hasOptOutLine } from "../../../shared/optout";
-import { STATUS_REASONS } from "../../../shared/types";
+import { type IdleReason, STATUS_REASONS } from "../../../shared/types";
 import { isAllowedRecipient } from "./allowlist";
 import { isSheetsError } from "./cells";
 import { type Digest, contentMatches } from "./integrity";
@@ -8,7 +8,7 @@ import { isExcluded } from "./exclusions";
 import { sendableIndices } from "./queue";
 import { isInsideWindow, resolveTimeZone } from "./window";
 import { gapPassed } from "./gap";
-import type { LogEntry, QueueRow } from "./rows";
+import { type LogEntry, type QueueRow, isPending } from "./rows";
 import type { Settings } from "./settings";
 
 export interface PlanInput {
@@ -23,7 +23,7 @@ export interface PlanInput {
   digest: Digest;
 }
 
-export type IdleReason = "paused" | "cap" | "nothing_sendable" | "gap";
+export type TickIdle = "paused" | "cap" | "nothing_sendable" | "gap";
 
 export interface TickPlan {
   /** Pending rows that must be skipped, with the reason. */
@@ -32,7 +32,7 @@ export interface TickPlan {
   send: number | null;
   /** Row that will be sent once the gap passes. */
   scheduled: number | null;
-  idle: IdleReason | null;
+  idle: TickIdle | null;
 }
 
 /** Why a pending row must not be sent, re-checked right before every send. */
@@ -79,4 +79,19 @@ export function planTick(input: PlanInput): TickPlan {
   if (next === null) return { ...plan, idle: "nothing_sendable" };
   if (!gapPassed(input.now.getTime(), input.nextSendAtMs)) return { ...plan, scheduled: next, idle: "gap" };
   return { ...plan, send: next };
+}
+
+/**
+ * getStatus: why the next tick won't send, from the same decision the tick
+ * makes. Pending rows that are neither in their window nor about to be
+ * skipped mean "outside window"; otherwise there is nothing left to send.
+ */
+export function idleReason(input: PlanInput): IdleReason | null {
+  const plan = planTick(input);
+  if (plan.idle === null) return null;
+  if (plan.idle === "paused") return "paused";
+  if (plan.idle === "cap") return "cap reached";
+  if (plan.idle === "gap") return "waiting for gap";
+  const skipped = new Set(plan.skips.map((s) => s.index));
+  return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
 }

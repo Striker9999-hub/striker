@@ -9,7 +9,7 @@ import { classifyError, outcomeForError } from "@/apps-script/src/logic/errors";
 import { isExcluded, normalizeExclusion } from "@/apps-script/src/logic/exclusions";
 import { computeNextSendAt, gapPassed } from "@/apps-script/src/logic/gap";
 import { contentHash } from "@/apps-script/src/logic/integrity";
-import { type PlanInput, planTick } from "@/apps-script/src/logic/plan";
+import { type PlanInput, idleReason, planTick } from "@/apps-script/src/logic/plan";
 import { buildQueueRows, countByStatus, stuckSendingIndices } from "@/apps-script/src/logic/queue";
 import type { LogEntry, QueueRow } from "@/apps-script/src/logic/rows";
 import { secretFromUuids, secretsMatch } from "@/apps-script/src/logic/secret";
@@ -280,6 +280,27 @@ describe("planTick", () => {
     expect(plan.send).toBe(4);
     const waiting = planTick({ ...base, rows: [row()], nextSendAtMs: base.now.getTime() + MIN });
     expect(waiting).toMatchObject({ send: null, scheduled: 0, idle: "gap" });
+  });
+
+  it("explains why the next tick won't send (getStatus idleReason)", () => {
+    const log = Array.from({ length: 40 }, (_, i) => logEntry({ queueId: `q${i}` }));
+    expect(idleReason({ ...base, paused: true, log, rows: [row()] })).toBe("paused");
+    expect(idleReason({ ...base, log, rows: [row()] })).toBe("cap reached");
+    expect(idleReason(base)).toBe("nothing queued");
+    expect(idleReason({ ...base, rows: [row({ status: "sent" }), row({ status: "uncertain" })] })).toBe("nothing queued");
+    expect(idleReason({ ...base, rows: [row({ subject: "#N/A" })] })).toBe("nothing queued");
+    expect(idleReason({ ...base, rows: [row({ recipientTimeZone: "Asia/Tokyo" })] })).toBe("outside window");
+    expect(idleReason({ ...base, rows: [row()], nextSendAtMs: base.now.getTime() + MIN })).toBe("waiting for gap");
+    expect(idleReason({ ...base, rows: [row()] })).toBeNull();
+  });
+
+  it("reports 'outside window' at WINDOW_END, which is exclusive", () => {
+    const narrow = parseSettings({ DEV_MODE: "FALSE", WINDOW_END: "11:00" });
+    const at = (h: number, m: number) => new Date(Date.UTC(2026, 10, 16, h + 5, m)); // Mon NY
+    const input = { ...base, settings: narrow, rows: [row()] };
+    expect(idleReason({ ...input, now: at(10, 59) })).toBeNull();
+    expect(idleReason({ ...input, now: at(11, 0) })).toBe("outside window");
+    expect(idleReason({ ...input, now: at(16, 59) })).toBe("outside window");
   });
 
   it("holds non-allowlisted rows in dev mode", () => {

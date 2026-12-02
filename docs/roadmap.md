@@ -54,6 +54,25 @@ compares against the reference with exactly these two fixes applied:
       `addr.au`-style lookalikes ignored, M2.1; the lookalike rule is covered
       by the unit and equivalence tests, not the live run)
 
+### M2.2 – Status explains idle time · done
+
+`getStatus` now also returns:
+
+- `idleReason`: why the next tick won't send, or `null` when a send is due.
+  One of `paused`, `cap reached`, `nothing queued`, `outside window`,
+  `waiting for gap`, computed from the same decision the tick makes.
+- `window`: the effective (clamped) window, `{ days, start, end, timeZone }`.
+  `timeZone` is FALLBACK_TZ or the Sheet's, used for recipients without a
+  known time zone.
+
+This fixes the **WINDOW_END stall**. Once the window closed, the next row
+went back to `queued` and `nextSendAt` stayed in the past. Status then looked
+stuck: running, rows pending, next send overdue, and no reason given. It
+was never a real stall, because sending resumes at the next `WINDOW_START`.
+A regression test in `tests/gas/equivalence.test.ts` covers it. The live test
+now reads the sender's real window and won't start a live-send test that
+`WINDOW_END` would cut off. Equivalence: two more `INTENDED_FIXES` entries.
+
 ## Planned
 
 - **M3 – Setup wizard (FR01):** copy Sheet + script, authorize, paste web-app

@@ -2,6 +2,7 @@ import { STATUS_REASONS, type ApiAction, type ApiResponse, type SenderStatus } f
 import { countSendsToday } from "./logic/cap";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
+import { idleReason } from "./logic/plan";
 import { buildQueueRows, countByStatus } from "./logic/queue";
 import { type QueueRow, isPending } from "./logic/rows";
 import { secretsMatch } from "./logic/secret";
@@ -138,13 +139,34 @@ export function getStatus(now: Date): SenderStatus {
   const settings = parseSettings(readSettings());
   const next = state.getNextSendAt();
   const paused = state.isPaused();
+  const rows = readQueue();
+  const log = readLog();
+  const timeZone = userTimeZone();
+  const { sendWindow } = settings.send;
   return {
-    counts: countByStatus(readQueue()),
-    sentToday: countSendsToday(readLog(), now, userTimeZone()),
+    counts: countByStatus(rows),
+    sentToday: countSendsToday(log, now, timeZone),
     dailyCap: settings.send.dailySends,
     paused,
     pauseReason: paused ? state.getPauseReason() : null,
     nextSendAt: next === null ? null : new Date(next).toISOString(),
     devMode: settings.devMode,
+    idleReason: idleReason({
+      now,
+      paused,
+      settings,
+      userTimeZone: timeZone,
+      nextSendAtMs: next,
+      log,
+      rows,
+      exclusions: readExclusions(),
+      digest: sha256Hex,
+    }),
+    window: {
+      days: [...sendWindow.days],
+      start: sendWindow.start,
+      end: sendWindow.end,
+      timeZone: sendWindow.fallbackTimeZone ?? timeZone,
+    },
   };
 }
