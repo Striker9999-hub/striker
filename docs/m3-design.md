@@ -1,7 +1,8 @@
 # M3 design: setup wizard and sender connection
 
 Status: **reviewed 2 Dec 2026, decisions recorded** (see "Decisions" at the
-end and `docs/requirements.md` §4). Next: spikes S2 and S1.
+end and `docs/requirements.md` §4). Spikes done (§9). Open: how the sender
+learns its `/exec` URL (§2.4), since S2 showed `getUrl()` can't.
 Covers FR01 (setup wizard) and the extension ↔ Apps Script connection; touches
 FR02, FR23, NFR07, NFR09, NFR12, NFR14, NFR19, NFR20.
 
@@ -66,39 +67,42 @@ old one stops working."
 - `fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, redirect: "follow" })`.
   `text/plain` keeps it a CORS "simple request" (no preflight). Apps Script
   answers through a redirect to `script.googleusercontent.com` with
-  `Access-Control-Allow-Origin: *`, so an extension page should be able to read
-  the response **without host permissions**.
-  **Spike S1:** confirm this from a real extension page. If it fails,
-  add `optional_host_permissions` for `https://script.google.com/*` and
-  `https://script.googleusercontent.com/*` and request them on the "Connect"
-  click with `permissions.request`, which still keeps the declared
-  permissions at `storage` + `sidePanel`.
-- 20 s timeout per attempt. Retries **only** connection failures (the request
-  never reached Google), same rule as `scripts/live-test.mjs`. A timeout after
-  the request was sent is not retried; the caller re-reads status instead.
+  `Access-Control-Allow-Origin: *`, so an extension page can read the
+  response **without host permissions** (confirmed by S1, §9).
+- 20 s timeout per attempt. In the browser a failed `fetch` is a bare
+  `TypeError`: a page can't tell "never reached Google" from "Google answered
+  with a page CORS hides" (S1). So the retry rule is per action:
+  - `getStatus` and `pushSettings` repeat safely and are retried
+    automatically (up to 3 attempts, 2 s then 5 s apart).
+  - `sendTestEmail` is **never** retried. After a failure or timeout the
+    extension re-reads `getStatus` and tells the user to check their inbox
+    before sending another (the 3-per-day limit also caps repeats).
 - Calls run from extension pages, not the service worker, in M3. Background
   polling (which needs `alarms`) is an M7 question.
 
 ### 1.4 Error mapping
 
-Google answers some failures with an HTML page and HTTP 200, not JSON. The
-extension tells the pages apart by fixed markers in the body. S1 collects the
-real pages (sign-in, access denied, authorization required, script error) and
-the markers are pinned in unit tests from those samples. The body is only
-matched against markers, never shown or logged.
+Google's own error pages carry no CORS header, so an extension page can't
+read them: `fetch` throws the same `TypeError` as when offline. S1 showed
+this for the unknown-deployment 404; the sign-in, access-denied and
+authorization-required pages are assumed to behave the same and are checked
+during the scope rollout (§7, live). Decided: no
+host permission to read them. Instead, after a `TypeError` the extension
+sends one `fetch(url, { mode: "no-cors" })`. That resolves (with an opaque
+response) when Google is reachable and throws when it isn't, which separates
+"offline" from "Google answered with a page we can't read". Nothing from the
+response is read, shown or logged.
 
 | What happens | Shown to the user |
 | --- | --- |
 | URL/secret fails format check | "That isn't a Striker connection code." |
-| Network/connect failure after retries | "Couldn't reach Google. Check your connection and try again." |
-| HTML: **authorization required** (the sender's scopes changed and the owner hasn't re-authorized, e.g. after an update) | "Your sender needs permission again. In the Sheet, choose Striker → Set up / repair and allow access, then try again." |
-| HTML: Google sign-in or **access denied** page | "The web app isn't open to the extension. In Deploy → Manage deployments, set **Who has access** to **Anyone**." |
-| HTML: anything else | "Google returned an error page instead of the sender's answer. Open the Sheet → Striker → Show status." |
-| HTTP 404 | "This web app link doesn't exist any more. Copy a new connection code from the Sheet." |
+| `TypeError`, and the `no-cors` probe also fails | "Couldn't reach Google. Check your connection and try again." |
+| `TypeError`, but the `no-cors` probe succeeds | "Google answered, but not with your sender's reply. Check, in this order:" then a checklist: (1) In Apps Script → Deploy → Manage deployments, the web app is active and **Who has access** is **Anyone**. (2) The link is that deployment's `/exec` link; if you made a new deployment, copy a new connection code. (3) If you updated the sender, open the Sheet → Striker → Set up / repair and allow access again. |
 | `unauthorized` | "The secret doesn't match. If you generated a new one, paste the new connection code." |
-| `busy` | Retry once after 3 s, then "The sender is busy, try again in a minute." |
+| `busy` | Retry once after 3 s (`getStatus`/`pushSettings` only), then "The sender is busy, try again in a minute." |
 | `unknown_action` | "Your sender is older than this extension. Update it." (see §4) |
 | `internal_error` | "The sender hit an error. Open the Sheet → Striker → Show status." |
+| Readable reply that isn't JSON (not seen in S1; defensive) | Same checklist as the `no-cors` row. |
 
 ## 2. Sender (Apps Script) changes
 
@@ -191,8 +195,10 @@ secret once (and only when none exists yet). Changes:
   stops working."
 - "Generate new secret" shows a new code the same way, after its existing
   confirmation.
-- **Spike S2:** confirm that `getService().getUrl()` returns the `/exec` URL
-  of the active deployment in a copied, container-bound project.
+- **Spike S2 failed (§9):** `getService().getUrl()` returns the project's
+  `/dev` URL from the menu/editor, before and after any number of
+  deployments, so setup can't read the `/exec` URL itself. **Open decision:**
+  where the URL comes from instead (see §9, S2).
 
 ### 2.5 Sheet menu: Show status
 
@@ -255,7 +261,7 @@ more permissions than three guided clicks.
   creating a **new version** of the existing deployment (Deploy → Manage
   deployments → Edit → New version), which keeps the URL and secret. When an
   update adds a scope, the instructions include re-authorizing (§2.3), and the
-  "authorization required" error (§1.4) catches it if skipped. A guided
+  §1.4 checklist (item 3) covers it if skipped. A guided
   updater can come later.
 
 ## 5. Options page and side panel
@@ -306,8 +312,9 @@ more permissions than three guided clicks.
 ## 7. Tests
 
 - **Unit:** connection-code parse/format (valid, wrong prefix, extra keys,
-  bad URL, `/dev`, query string, short secret); error mapping (each HTML page
-  sample from S1, 404, each API error); settings diff for the "Sheet differs"
+  bad URL, `/dev`, query string, short secret); error mapping (`TypeError`
+  with and without a reachable `no-cors` probe, each API error); retry policy
+  (`sendTestEmail` never retried); settings diff for the "Sheet differs"
   prompt; `pushSettings` key whitelist and clamping; `sendTestEmail` cap,
   3-per-day limit, outside-window sending and masking; bounce window ignores
   `test_email` entries; idle-reason → text mapping.
@@ -315,8 +322,8 @@ more permissions than three guided clicks.
   status texts run in the mocked runtime harness.
 - **Live** (`scripts/live-test.mjs`): `test-email`, `push-settings` (including
   out-of-range values and an attempt to send `DEV_MODE`), `status` shows
-  `version`; after the scope change, the authorization-required page before
-  re-authorizing.
+  `version`; during the scope rollout, confirm the not-yet-re-authorized
+  sender shows the checklist from §1.4.
 - **Manual:** wizard run on a fresh Google account; then NFR20 with 3–5 people
   (can follow M3, but before store submission).
 
@@ -324,8 +331,7 @@ more permissions than three guided clicks.
 
 1. Reset the equivalence reference to the @5 bundle, empty `INTENDED_FIXES`
    (first M3 commit).
-2. Spikes S2 (`getService().getUrl()` in a copied project) and S1 (CORS from
-   an extension page, plus samples of Google's HTML error pages).
+2. ~~Spikes S2 and S1~~ done (§9); decide the URL source for §2.4.
 3. Sender: `getStatus` fields, `pushSettings`, `sendTestEmail` (bounce-check
    exclusion), connection code and lost-code text in the menu, Show status
    idle reason, `userinfo.email` scope; equivalence entries; rollout per §2.3.
@@ -333,6 +339,25 @@ more permissions than three guided clicks.
    section.
 5. Wizard page and side-panel status.
 6. Live tests, fresh-account run-through.
+
+## 9. Spike results (2 Dec 2026)
+
+**S1 – CORS from an extension page: passed.** A throwaway MV3 extension
+declaring only `storage` + `sidePanel`, loaded into Chrome 158, POSTed
+`text/plain` to the live sender (wrong secret on purpose). `fetch` followed
+the 302 to `script.googleusercontent.com` and read the JSON
+`{"ok":false,"error":"unauthorized"}`. Both hops send
+`Access-Control-Allow-Origin: *`. A POST to an unknown deployment id
+returns an HTML 404 **without** that header, and in the extension it
+surfaced only as `TypeError: Failed to fetch`. That led to the §1.4 and
+§1.3 changes.
+
+**S2 – `ScriptApp.getService().getUrl()` in a copied, container-bound
+project: failed.** Run from the editor in a copy of the Sheet, it returned
+the same `…/dev` URL with `enabled: true` before any deployment existed and
+after several web-app deployments were created, edited and archived (3
+active, 1 archived at the end). It never returned an `/exec` URL, so the
+sender can't build the connection code from it.
 
 ## Decisions (2 Dec 2026)
 
@@ -348,3 +373,7 @@ more permissions than three guided clicks.
    exception.
 7. **AI in v1:** Gemini only; "local model" removed from FR01.
 8. **Equivalence:** reset to the @5 bundle as the first M3 commit.
+9. **Unreadable Google error pages:** no host permission; a `no-cors`
+   reachability probe plus a checklist (§1.4).
+10. **Retries:** only `getStatus` and `pushSettings` retry automatically;
+    `sendTestEmail` never does (§1.3).
