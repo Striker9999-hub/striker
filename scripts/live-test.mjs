@@ -1,0 +1,371 @@
+#!/usr/bin/env node
+/**
+ * Live M2 tests against the deployed Apps Script web app.
+ *
+ *   node scripts/live-test.mjs <command>
+ *
+ * Commands: status, cancel, exclusions, resume, interrupt-setup,
+ * interrupt-check, bounce.
+ *
+ * Reads .env.test (gitignored). Never prints the secret. Refuses to run unless
+ * the sender reports DEV_MODE on, so only DEV_ALLOWLIST addresses can get
+ * mail. Every test item uses recipientTimeZone STRIKER_TEST_TZ (default
+ * Europe/London) and a unique
+ * "live-…" campaign id, so tests never touch real campaigns.
+ */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const STATE_FILE = resolve(root, ".live-test-state.json");
+const MIN = 60_000;
+const OPT_OUT_LINE = /export const OPT_OUT_LINE =\s*"([^"]+)"/.exec(
+  readFileSync(resolve(root, "shared/optout.ts"), "utf8"),
+)[1];
+
+// ---------- env ----------
+
+function loadEnv() {
+  const file = resolve(root, ".env.test");
+  if (!existsSync(file)) fail("missing .env.test");
+  const env = {};
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+  const need = ["STRIKER_WEBAPP_URL", "STRIKER_SECRET", "STRIKER_TEST_TO"];
+  const missing = need.filter((k) => !env[k]);
+  if (missing.length) fail(`.env.test: fill in ${missing.join(", ")}`);
+  if (!/^[0-9a-f]{64}$/.test(env.STRIKER_SECRET)) fail(".env.test: STRIKER_SECRET should be 64 hex characters");
+  return env;
+}
+
+const env = loadEnv();
+/** Recipient time zone for every test item; its Mon–Fri 09:00–17:00 window applies. */
+const TZ = env.STRIKER_TEST_TZ || "Europe/London";
+const TZ_LABEL = TZ.split("/").pop().replace(/_/g, " ");
+
+// ---------- web app ----------
+
+async function call(action, payload, secret = env.STRIKER_SECRET) {
+  const body = JSON.stringify(payload === undefined ? { secret, action } : { secret, action, payload });
+  const res = await fetch(env.STRIKER_WEBAPP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body,
+    redirect: "follow",
+  });
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`non-JSON response (HTTP ${res.status}): ${text.slice(0, 160).replace(/\s+/g, " ")}`);
+  }
+}
+
+async function status() {
+  const r = await call("getStatus");
+  if (!r.ok) fail(`getStatus failed: ${r.error}`);
+  return r.data;
+}
+
+const pending = (s) => s.counts.queued + s.counts.scheduled;
+
+// ---------- reporting ----------
+
+let failures = 0;
+function check(name, ok, detail = "") {
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+function fail(msg) {
+  console.error(`ERROR: ${msg}`);
+  process.exit(2);
+}
+function fmt(iso) {
+  if (!iso) return "none";
+  const d = new Date(iso);
+  return `${d.toLocaleString("en-GB", { timeZone: TZ, hour12: false })} ${TZ_LABEL} (${d.toISOString()})`;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- helpers ----------
+
+const runId = Date.now().toString(36);
+
+function item(id, to, campaignId, label) {
+  return {
+    id: `live-${runId}-${id}`,
+    campaignId,
+    to,
+    subject: `Striker live test: ${label} [${runId}]`,
+    body: `Hi,\n\nThis is an automated Striker test email (${label}). No reply needed.\n\n${OPT_OUT_LINE}\n\nStriker test`,
+    recipientTimeZone: TZ,
+  };
+}
+
+async function addToQueue(items) {
+  const r = await call("addToQueue", { batchId: `live-${runId}`, approvedAt: new Date().toISOString(), items });
+  if (!r.ok) fail(`addToQueue failed: ${r.error}`);
+  return r.data;
+}
+
+function insideTestWindow(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  const minutes = Number(get("hour")) * 60 + Number(get("minute"));
+  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(get("weekday")) && minutes >= 9 * 60 && minutes < 17 * 60;
+}
+
+async function preflight() {
+  const bad = await call("getStatus", undefined, "0".repeat(64));
+  check("wrong secret is rejected", bad.ok === false && bad.error === "unauthorized", JSON.stringify(bad));
+  const s = await status();
+  if (!s.devMode) fail("DEV_MODE is OFF in the Settings tab; live tests only run with DEV_MODE on");
+  console.log(`sender: ${s.paused ? `paused (${s.pauseReason})` : "running"}, sent today ${s.sentToday}/${s.dailyCap}, next send ${fmt(s.nextSendAt)}`);
+  return s;
+}
+
+/** Pauses for the duration of `fn` and restores the previous state afterwards. */
+async function whilePaused(s0, fn) {
+  if (!s0.paused) await call("pause");
+  try {
+    await fn();
+  } finally {
+    if (!s0.paused) {
+      const r = await call("resume");
+      console.log(`restored: running again, next send ${fmt(r.data?.nextSendAt)}`);
+    } else {
+      console.log("left paused, as it was before the test");
+    }
+  }
+}
+
+function saveState(obj) {
+  writeFileSync(STATE_FILE, JSON.stringify(obj, null, 2));
+}
+function loadState() {
+  if (!existsSync(STATE_FILE)) fail("no saved state: run the setup command first");
+  return JSON.parse(readFileSync(STATE_FILE, "utf8"));
+}
+
+/** Polls getStatus until `done(s)` is true or `timeoutMs` passes. */
+async function waitFor(label, done, timeoutMs, everyMs = 15_000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const s = await status();
+    if (done(s)) return s;
+    if (Date.now() > until) {
+      console.log(`timed out waiting for: ${label}`);
+      return s;
+    }
+    await sleep(everyMs);
+  }
+}
+
+// ---------- tests ----------
+
+async function testCancel() {
+  const s0 = await preflight();
+  await whilePaused(s0, async () => {
+    const A = `live-${runId}-A`;
+    const B = `live-${runId}-B`;
+    const to = env.STRIKER_TEST_TO;
+    const added = await addToQueue([item("a1", to, A, "cancel A1"), item("a2", to, A, "cancel A2"), item("b1", to, B, "cancel B1")]);
+    check("queued 3 items in campaigns A and B", added.added === 3, JSON.stringify(added));
+    const s1 = await status();
+    check("pending +3", pending(s1) === pending(s0) + 3, `${pending(s0)} → ${pending(s1)}`);
+
+    for (const [label, payload] of [
+      ["missing payload", undefined],
+      ["payload without campaignId", {}],
+      ["numeric campaignId", { campaignId: 7 }],
+      ["null campaignId", { campaignId: null }],
+      ["blank campaignId", { campaignId: "   " }],
+    ]) {
+      const r = await call("cancel", payload);
+      check(`cancel rejects ${label}`, r.ok === false && r.error === "invalid_campaign_id", JSON.stringify(r));
+    }
+    const s2 = await status();
+    check("rejected cancels changed nothing", pending(s2) === pending(s1) && s2.counts.skipped === s1.counts.skipped);
+
+    const rA = await call("cancel", { campaignId: A });
+    check("cancel A skips exactly its 2 rows", rA.ok && rA.data.cancelled === 2, JSON.stringify(rA));
+    const s3 = await status();
+    check("campaign B is still pending", pending(s3) === pending(s0) + 1, `pending ${pending(s3)}`);
+    const rA2 = await call("cancel", { campaignId: A });
+    check("cancel A again is a no-op", rA2.ok && rA2.data.cancelled === 0, JSON.stringify(rA2));
+    const rB = await call("cancel", { campaignId: B });
+    check("cancel B skips its 1 row", rB.ok && rB.data.cancelled === 1, JSON.stringify(rB));
+    const s4 = await status();
+    check("pending back to the start, skipped +3", pending(s4) === pending(s0) && s4.counts.skipped === s0.counts.skipped + 3);
+  });
+}
+
+async function testExclusions() {
+  const s0 = await preflight();
+  await whilePaused(s0, async () => {
+    const C = `live-${runId}-X`;
+    const d1 = `excl-${runId}-a.invalid`;
+    const d2 = `excl-${runId}-b.invalid`;
+    const added = await addToQueue([item("x1", `p1@${d1}`, C, "exclusion x1"), item("x2", `P2@${d1.toUpperCase()}`, C, "exclusion x2")]);
+    check("queued 2 rows at a test domain", added.added === 2, JSON.stringify(added));
+
+    const r1 = await call("addExclusion", { value: `  @${d1.toUpperCase()} ` });
+    check("domain exclusion is normalised", r1.ok && r1.data.value === `@${d1}`, JSON.stringify(r1));
+    check("domain exclusion skips both pending rows", r1.ok && r1.data.skipped === 2);
+
+    const r2 = await call("addExclusion", { value: `B1@${d2}` });
+    check("address exclusion accepted (nothing pending yet)", r2.ok && r2.data.value === `b1@${d2}` && r2.data.skipped === 0, JSON.stringify(r2));
+    const s1 = await status();
+    const added2 = await addToQueue([item("y1", `b1@${d2}`, C, "exclusion y1"), item("y2", `b2@${d2}`, C, "exclusion y2")]);
+    const s2 = await status();
+    check("addToQueue skips the excluded address at once", added2.added === 2 && s2.counts.skipped === s1.counts.skipped + 1, `skipped ${s1.counts.skipped} → ${s2.counts.skipped}`);
+    check("other addresses at that domain stay pending", pending(s2) === pending(s1) + 1);
+
+    const r3 = await call("addExclusion", { value: `b1@${d2}` });
+    check("repeating an exclusion is harmless", r3.ok && r3.data.skipped === 0, JSON.stringify(r3));
+    const r4 = await call("addExclusion", { value: "not an address" });
+    check("invalid exclusion is rejected", r4.ok === false && r4.error === "invalid_exclusion", JSON.stringify(r4));
+
+    const rc = await call("cancel", { campaignId: C });
+    check("cleanup: cancel the remaining test row", rc.ok && rc.data.cancelled === 1, JSON.stringify(rc));
+    console.log(`note: the Exclusions tab now has "@${d1}" and "b1@${d2}" (reserved .invalid domains); delete them if you like.`);
+  });
+}
+
+async function testResume() {
+  const s0 = await preflight();
+  const to = env.STRIKER_TEST_TO;
+
+  // Part 1: resuming restarts the gap from the moment of resume.
+  await call("pause");
+  const t0 = Date.now();
+  const r = await call("resume");
+  const next = Date.parse(r.data?.nextSendAt ?? "");
+  check("resume unpauses", r.ok && r.data.paused === false && r.data.pauseReason === null, JSON.stringify(r.data ?? r));
+  check("next send is 5–6 min after resume", next - t0 >= 5 * MIN - 2000 && next - t0 <= 6 * MIN + 15_000, `${((next - t0) / MIN).toFixed(2)} min`);
+
+  if (!insideTestWindow()) {
+    console.log(`outside the ${TZ} window (Mon–Fri 09:00–17:00): skipping the live send part.`);
+    if (s0.paused) await call("pause");
+    return;
+  }
+
+  // Part 2: real sends honour the gap, and a resume restarts it.
+  const T = `live-${runId}-T`;
+  const added = await addToQueue([item("t1", to, T, "resume timing 1"), item("t2", to, T, "resume timing 2")]);
+  check("queued 2 timing rows", added.added === 2, JSON.stringify(added));
+  const sent0 = (await status()).counts.sent;
+
+  const s1 = await waitFor("first send", (s) => s.counts.sent > sent0, 9 * MIN);
+  const firstAt = Date.now();
+  check("first send happened", s1.counts.sent === sent0 + 1);
+  check("first send not before the post-resume gap", firstAt >= next, `sent ~${((firstAt - t0) / MIN).toFixed(1)} min after resume`);
+  check("first send within ~2 min of the gap ending", firstAt <= next + 2.5 * MIN);
+
+  // Pause + resume right away: the gap restarts from now, not from the last send.
+  await call("pause");
+  const t1 = Date.now();
+  const r2 = await call("resume");
+  const next2 = Date.parse(r2.data?.nextSendAt ?? "");
+  check("second resume restarts the gap", next2 - t1 >= 5 * MIN - 2000 && next2 - t1 <= 6 * MIN + 15_000, `${((next2 - t1) / MIN).toFixed(2)} min`);
+
+  const s2 = await waitFor("second send", (s) => s.counts.sent > sent0 + 1, 9 * MIN);
+  const secondAt = Date.now();
+  check("second send happened", s2.counts.sent === sent0 + 2);
+  check("second send not before the restarted gap", secondAt >= next2, `${((secondAt - t1) / MIN).toFixed(1)} min after resume`);
+  check("sends at least 5 min apart", secondAt - firstAt >= 5 * MIN - 20_000, `${((secondAt - firstAt) / MIN).toFixed(1)} min`);
+  if (s0.paused) await call("pause");
+}
+
+async function interruptSetup() {
+  const s0 = await preflight();
+  if (!s0.paused) await call("pause");
+  const I = `live-${runId}-I`;
+  const to = env.STRIKER_TEST_TO;
+  const sentItem = item("i1", to, I, "interrupted, found in Sent");
+  const lostItem = item("i2", to, I, "interrupted, not sent");
+  const added = await addToQueue([sentItem, lostItem]);
+  check("queued 2 interrupt rows (sender paused, so they stay queued)", added.added === 2, JSON.stringify(added));
+  const updatedAt = new Date(Date.now() - 15 * MIN).toISOString();
+  const base = await status();
+  saveState({ kind: "interrupt", runId, campaignId: I, wasPaused: s0.paused, base, updatedAt });
+  console.log(`
+Now, by hand:
+ 1. In Gmail, send an email to ${to}
+    with the subject (exactly):  ${sentItem.subject}
+    Any body. Do this first.
+ 2. In the Queue tab, find the two rows with id
+      ${sentItem.id}
+      ${lostItem.id}
+    and in BOTH rows set:  status = sending   updatedAt = ${updatedAt}
+ 3. Run: node scripts/live-test.mjs interrupt-check
+    (the 1-minute trigger recovers them even while paused)`);
+}
+
+async function interruptCheck() {
+  const st = loadState();
+  if (st.kind !== "interrupt") fail("saved state is not from interrupt-setup");
+  const s = await waitFor("both rows recovered", (x) => x.counts.sending === 0 && x.counts.uncertain >= st.base.counts.uncertain + 1, 4 * MIN);
+  check("no rows left in 'sending'", s.counts.sending === 0, `sending=${s.counts.sending}`);
+  check("found_in_sent: one row became sent", s.counts.sent === st.base.counts.sent + 1, `sent ${st.base.counts.sent} → ${s.counts.sent}`);
+  check("not in Sent: one row became uncertain", s.counts.uncertain === st.base.counts.uncertain + 1, `uncertain ${st.base.counts.uncertain} → ${s.counts.uncertain}`);
+  check("nothing was (re)sent or retried", s.counts.queued + s.counts.scheduled === st.base.counts.queued + st.base.counts.scheduled - 2);
+  console.log("Check the SendLog tab: the last two rows should have codes found_in_sent and stuck_sending.");
+  if (!st.wasPaused) {
+    const r = await call("resume");
+    console.log(`restored: running again, next send ${fmt(r.data?.nextSendAt)}`);
+  }
+}
+
+async function testBounce() {
+  const bounceTo = (env.STRIKER_BOUNCE_TO ?? "").split(/[\s,;]+/).filter(Boolean);
+  if (bounceTo.length !== 3) fail(".env.test: STRIKER_BOUNCE_TO needs exactly 3 addresses");
+  if (!insideTestWindow()) fail(`outside the ${TZ} window (Mon–Fri 09:00–17:00); the bounce test needs real sends`);
+  const s0 = await preflight();
+  if (s0.sentToday + 4 > s0.dailyCap) fail(`needs 4 sends but only ${s0.dailyCap - s0.sentToday} left today`);
+  const Bc = `live-${runId}-B`;
+
+  // Resume first: it acknowledges older bounces, so only this test's bounces count.
+  const r0 = await call("resume");
+  console.log(`resumed (older bounces acknowledged), first send ${fmt(r0.data?.nextSendAt)}`);
+  const added = await addToQueue(bounceTo.map((to, i) => item(`n${i + 1}`, to, Bc, `bounce ${i + 1}`)));
+  check("queued 3 rows to nonexistent addresses", added.added === 3, JSON.stringify(added));
+  const sent0 = (await status()).counts.sent;
+  const s1 = await waitFor("3 bounce sends", (s) => s.counts.sent >= sent0 + 3 || s.paused, 25 * MIN, 20_000);
+  check("3 emails to nonexistent addresses were sent", s1.counts.sent === sent0 + 3, `sent +${s1.counts.sent - sent0}`);
+
+  const real = await addToQueue([item("real", env.STRIKER_TEST_TO, Bc, "after bounces")]);
+  check("queued a 4th row to a real address", real.added === 1);
+  const s2 = await waitFor("auto-pause on bounces", (s) => s.paused, 10 * MIN, 20_000);
+  check("sender auto-paused with reason 'bounces'", s2.paused && s2.pauseReason === "bounces", `paused=${s2.paused} reason=${s2.pauseReason}`);
+  check("the 4th row was held, not sent", s2.counts.sent === sent0 + 3);
+
+  const r = await call("resume");
+  check("resume acknowledges the bounces", r.ok && r.data.paused === false, JSON.stringify(r.data ?? r));
+  const s3 = await waitFor("4th send after resume", (s) => s.counts.sent >= sent0 + 4 || s.paused, 9 * MIN, 20_000);
+  check("4th row sent after resume", s3.counts.sent === sent0 + 4 && !s3.paused, `paused=${s3.paused}`);
+  if (s0.paused) await call("pause");
+}
+
+const commands = {
+  status: async () => {
+    const s = await preflight();
+    console.log(JSON.stringify({ ...s, nextSendAt: fmt(s.nextSendAt) }, null, 2));
+    console.log(`${TZ} window open now: ${insideTestWindow()}`);
+  },
+  cancel: testCancel,
+  exclusions: testExclusions,
+  resume: testResume,
+  "interrupt-setup": interruptSetup,
+  "interrupt-check": interruptCheck,
+  bounce: testBounce,
+};
+
+const cmd = process.argv[2];
+if (!commands[cmd]) fail(`usage: node scripts/live-test.mjs <${Object.keys(commands).join("|")}>`);
+await commands[cmd]();
+console.log(failures ? `\n${failures} check(s) FAILED` : "\nall checks passed");
+process.exit(failures ? 1 : 0);

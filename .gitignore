@@ -21,3 +21,6 @@ reference/.clasp.json
 !.vscode/extensions.json
 .idea/
 *.log
+
+# Live test scratch state
+.live-test-state.json
