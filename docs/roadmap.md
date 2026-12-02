@@ -15,7 +15,7 @@ Gemini API key (stored only in `chrome.storage.local`) with the free-tier
 privacy notice and a soft "AIza" format check; daily limit, gap range and
 sending window, all clamped to the fixed limits; delete-all.
 
-## M2 – Apps Script sender · in progress
+## M2 – Apps Script sender · done
 
 TypeScript sources in `apps-script/src`, bundled by `npm run build:gas`.
 Sheet-backed queue and send log, 1-minute tick, random gap, daily cap,
@@ -42,15 +42,17 @@ compares against the reference with exactly these two fixes applied:
   domain) in a bounce notice, so unrelated bounces can't trigger the
   auto-pause. `<bob@x.com>` and `bob@x.com.` still match.
 
-**Live Google tests:** mostly passed. Remaining:
+**Live Google tests:** all passed against version @4
+(`scripts/live-test.mjs`; cancel and exclusions 21 Nov, the rest 2 Dec 2026):
 
-- [ ] Resume timing (next send waits a fresh 5–6 min gap after resume)
-- [ ] Cancel per campaign; missing/non-string campaignId rejected (M2.1)
-- [ ] Exclusions (address and `@domain`; pending rows skipped)
-- [ ] Interrupted sends: `found_in_sent` recovery
-- [ ] Interrupted sends: `uncertain` (not found in Sent) held, never retried
-- [ ] Bounces (3+ of the last 20 sends → auto-pause; resume acknowledges;
-      `addr.au`-style lookalikes ignored, M2.1)
+- [x] Resume timing (next send waits a fresh 5–6 min gap after resume)
+- [x] Cancel per campaign; missing/non-string campaignId rejected (M2.1)
+- [x] Exclusions (address and `@domain`; pending rows skipped)
+- [x] Interrupted sends: `found_in_sent` recovery
+- [x] Interrupted sends: `uncertain` (not found in Sent) held, never retried
+- [x] Bounces (3+ of the last 20 sends → auto-pause; resume acknowledges;
+      `addr.au`-style lookalikes ignored, M2.1; the lookalike rule is covered
+      by the unit and equivalence tests, not the live run)
 
 ## Planned
 
