@@ -82,19 +82,19 @@ Design, decisions and plan: `docs/m3-design.md`.
 
 - [x] Step 1: equivalence reference reset to the deployed @5 bundle.
 - [x] Step 2: spikes S1/S2; `/exec` URL comes from the `WEBAPP_URL` row.
-- [ ] Step 3: sender. **Code done, not deployed:** `getStatus` adds
-      `version` (1.1.0), `sheetTimeZone`, `settings`, `allowlistCount`;
-      `pushSettings`; `sendTestEmail` (owner only, 3/day, counts toward the
-      cap, outside the window, out of the bounce window); `WEBAPP_URL` row,
-      connection code in setup and Generate new secret; Show status idle
-      reason and warnings; `userinfo.email` scope. 12 `INTENDED_FIXES`
-      entries with behaviour tests. Live 3 Dec 2026 (1.1.0 deployed):
-      `m3-status` and `push-settings` passed; `test-email` failed because
-      Google's granular consent never asked for `userinfo.email`. Fixed in
-      1.1.1: Set up / repair forces the consent prompt
-      (`requireAllScopes`), `getStatus().needsAuthorization`,
-      `needs_authorization` instead of `internal_error`. Left: deploy 1.1.1,
-      allow access, `test-email`, new reference.
+- [x] Step 3: sender 1.1.1, **deployed 3 Dec 2026** (now
+      `reference/Code.js`, `INTENDED_FIXES` empty). `getStatus` adds
+      `version`, `sheetTimeZone`, `settings`, `allowlistCount`,
+      `needsAuthorization`; `pushSettings`; `sendTestEmail` (owner only,
+      3/day, counts toward the cap, outside the window, out of the bounce
+      window); `WEBAPP_URL` row and connection code; Show status idle reason
+      and warnings; `userinfo.email` scope. Rollout finding: Google's
+      granular consent never asked for the new scope (1.1.0 failed
+      `test-email` with `internal_error`), so Set up / repair now forces the
+      consent prompt (`requireAllScopes`) and missing scopes are reported as
+      `needsAuthorization` / `needs_authorization`. Live tests passed against
+      1.1.1: `auth-check` (before consent: JSON with
+      `needsAuthorization: true`), `m3-status`, `push-settings`, `test-email`.
 - [x] Step 4: extension connection. `utils/sender.ts` (POST text/plain,
       20 s timeout, retries only for `getStatus`/`pushSettings`, busy retry,
       `no-cors` probe, §1.4 messages), `utils/connection.ts` (stored

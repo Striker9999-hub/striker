@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed @5 bundle; see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.1.1); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -798,7 +798,7 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   });
 });
 
-describe("M3 sender changes (intended fixes against @5)", () => {
+describe("M3 sender (deployed as 1.1.1, kept as regression tests)", () => {
   const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
   const fresh = (code: string, startMs = MON_10AM_NY) => new GasRuntime(code, { startMs, seed: 11 });
   const lastAlert = (rt: GasRuntime) => JSON.stringify(rt.alerts.at(-1));
@@ -815,10 +815,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       expect(lastAlert(rt)).toContain("Deploy → Manage deployments");
       expect(rt.triggers).toEqual(["strikerTick"]);
       expect(setting(rt, "WEBAPP_URL")).toBe("");
-
-      const old = fresh(REFERENCE_RAW);
-      old.call("strikerSetup");
-      expect(old.props.get("SECRET")).toMatch(/^[0-9a-f]{64}$/);
     });
 
     it.each([
@@ -844,10 +840,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       const code = String(alert[1]).split("\n")[0];
       expect(parseConnectionCode(code)).toEqual({ url: TEST_WEBAPP_URL, secret: rt.props.get("SECRET") });
       expect(String(alert[1])).not.toContain(rt.props.get("SECRET")!); // only inside the code
-
-      const old = fresh(REFERENCE_RAW);
-      old.call("strikerSetup");
-      expect(old.alerts.at(-1)![0]).toBe("Striker setup secret");
     });
 
     it("accepts a Google Workspace web app URL", () => {
@@ -890,12 +882,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       rt.call("strikerNewSecret");
       expect(rt.props.get("SECRET")).not.toBe(secret);
       expect(parseConnectionCode(String(rt.alerts.at(-1)![1]).split("\n")[0])?.secret).toBe(rt.props.get("SECRET"));
-
-      const old = fresh(REFERENCE_RAW);
-      old.call("strikerSetup");
-      const oldSecret = old.props.get("SECRET");
-      old.call("strikerNewSecret");
-      expect(old.props.get("SECRET")).not.toBe(oldSecret);
     });
   });
 
@@ -920,10 +906,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
         window: { timeZone: "Europe/London" },
       });
       expect(JSON.stringify(data)).not.toContain("a@x.com");
-
-      const old = fresh(REFERENCE_RAW);
-      old.setUp();
-      expect(call(old, "getStatus").data).not.toHaveProperty("version");
     });
   });
 
@@ -969,10 +951,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       for (const bad of [undefined, null, [], "x", 3]) {
         expect(call(rt, "pushSettings", bad)).toEqual({ ok: false, error: "invalid_settings" });
       }
-
-      const old = fresh(REFERENCE_RAW);
-      old.setUp();
-      expect(call(old, "pushSettings", {})).toEqual({ ok: false, error: "unknown_action" });
     });
 
     it("never writes while another request holds the lock", () => {
@@ -1000,10 +978,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       expect(logCodes(rt)).toEqual(["sending:test_email", "sent:test_email"]);
       expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 1 });
       expect(rt.logs.join("\n")).not.toContain("me@example.com");
-
-      const old = fresh(REFERENCE_RAW, SAT_NOON_NY);
-      old.setUp();
-      expect(call(old, "sendTestEmail")).toEqual({ ok: false, error: "unknown_action" });
     });
 
     it("allows 3 a day, counting failures, and never retries a failed one", () => {
@@ -1084,11 +1058,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       rt.missingScopes = []; // the owner allowed access
       expect(rt.call("strikerSetup")).not.toHaveProperty("threw");
       expect(lastAlert(rt)).toContain("Striker is set up.");
-
-      const old = fresh(REFERENCE_RAW);
-      old.missingScopes = [EMAIL_SCOPE];
-      old.call("strikerSetup");
-      expect(old.props.get("SECRET")).toMatch(/^[0-9a-f]{64}$/); // @5 never asked
     });
 
     it("getStatus reports needsAuthorization and Show status says what to do", () => {
@@ -1143,10 +1112,6 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       expect(rt.sent).toHaveLength(1);
       expect(statusText(rt)).toMatch(/Sending: next email at \d\d:\d\d\./);
       expect(statusText(rt)).not.toContain("Next send no earlier than");
-
-      const old = fresh(REFERENCE_RAW, Date.UTC(2026, 10, 16, 13, 0));
-      old.setUp();
-      expect(statusText(old)).toContain("Next send no earlier than");
     });
 
     it("warns about uncertain rows and a missing WEBAPP_URL", () => {

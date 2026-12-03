@@ -112,6 +112,106 @@ var Striker = (() => {
     return typeof value === "number" && Number.isFinite(value);
   }
 
+  // shared/connection.ts
+  var DOMAIN = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+";
+  var MACROS = `(?:macros|a/macros/${DOMAIN})`;
+  var WEBAPP_URL_PATTERN = new RegExp(`^https://script\\.google\\.com/${MACROS}/s/[A-Za-z0-9_-]{20,}/exec$`);
+  var DEV_URL_PATTERN = new RegExp(`^https://script\\.google\\.com/${MACROS}/s/[^/?#]+/dev(?:[?#].*)?$`);
+  var SECRET_PATTERN = /^[0-9a-f]{64}$/;
+  var CONNECTION_CODE_PREFIX = "striker1.";
+  function isValidWebAppUrl(value) {
+    return typeof value === "string" && WEBAPP_URL_PATTERN.test(value);
+  }
+  function isValidSecret(value) {
+    return typeof value === "string" && SECRET_PATTERN.test(value);
+  }
+  function webAppUrlProblem(raw) {
+    const value = (raw ?? "").trim();
+    if (value === "") return "empty";
+    if (isValidWebAppUrl(value)) return null;
+    if (DEV_URL_PATTERN.test(value)) return "dev";
+    return "invalid";
+  }
+  var WHERE_TO_FIND = "In Apps Script, open Deploy → Manage deployments, select the web app and copy its Web app URL (it ends in /exec). Paste it into the Settings tab, row WEBAPP_URL, then run Striker → Set up / repair again.";
+  var WEBAPP_URL_HELP = {
+    empty: `Paste your web app URL first. ${WHERE_TO_FIND}`,
+    dev: `WEBAPP_URL is the /dev test URL, which only works for you in the editor. ${WHERE_TO_FIND}`,
+    invalid: `WEBAPP_URL isn't a web app URL (https://script.google.com/macros/s/…/exec, or …/a/macros/<your domain>/s/…/exec for Google Workspace). ${WHERE_TO_FIND}`
+  };
+  var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  function encodeAscii(text) {
+    let out = "";
+    for (let i = 0; i < text.length; i += 3) {
+      const a = text.charCodeAt(i);
+      const b = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      const c = i + 2 < text.length ? text.charCodeAt(i + 2) : 0;
+      const n = a << 16 | b << 8 | c;
+      out += B64.charAt(n >> 18 & 63) + B64.charAt(n >> 12 & 63);
+      if (i + 1 < text.length) out += B64.charAt(n >> 6 & 63);
+      if (i + 2 < text.length) out += B64.charAt(n & 63);
+    }
+    return out;
+  }
+  function formatConnectionCode(url, secret) {
+    if (!isValidWebAppUrl(url) || !isValidSecret(secret)) throw new Error("invalid_connection");
+    return CONNECTION_CODE_PREFIX + encodeAscii(JSON.stringify({ u: url, s: secret }));
+  }
+  function maskEmail(email) {
+    const at = email.lastIndexOf("@");
+    if (at < 1) return "•••";
+    return `${email[0]}•••${email.slice(at)}`;
+  }
+
+  // shared/statusText.ts
+  var PAUSE_HELP = {
+    user: "Paused by you.",
+    quota: "Paused: Google reported a sending limit. Resume tomorrow.",
+    auth: "Paused: authorization was revoked. Run Striker → Set up / repair to re-authorize, then resume.",
+    bounces: "Paused: 3 or more of the last 20 emails bounced. Check your contact list before resuming."
+  };
+  var AUTHORIZATION_HELP = "Google access is incomplete: an update needs a permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access.";
+  var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  function formatDays(days) {
+    const sorted = [...days].sort((a, b) => a - b);
+    const name = (d) => DAY_NAMES[d] ?? String(d);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const consecutive = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === (sorted[i - 1] ?? -1) + 1);
+    if (consecutive && first !== void 0 && last !== void 0) return `${name(first)}–${name(last)}`;
+    return sorted.map(name).join(", ");
+  }
+  function formatWindow(window, withTimeZone) {
+    const base = `${formatDays(window.days)} ${window.start}–${window.end}`;
+    return withTimeZone ? `${base}, ${window.timeZone} for recipients without a time zone` : base;
+  }
+  function formatClock(iso, timeZone) {
+    return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(
+      new Date(iso)
+    );
+  }
+  function statusLine(s, opts = {}) {
+    if (s.paused) return PAUSE_HELP[s.pauseReason ?? "user"];
+    switch (s.idleReason) {
+      case null:
+        return "Sending: next email within a minute.";
+      case "waiting for gap":
+        return s.nextSendAt ? `Sending: next email at ${formatClock(s.nextSendAt, opts.timeZone)}.` : "Sending: next email within a minute.";
+      case "outside window":
+        return `Waiting for the sending window (${formatWindow(s.window, opts.windowTimeZone ?? false)}).`;
+      case "cap reached":
+        return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+      case "nothing queued":
+        return "Nothing to send.";
+      case "paused":
+        return PAUSE_HELP[s.pauseReason ?? "user"];
+    }
+  }
+  function uncertainWarning(uncertain) {
+    if (uncertain <= 0) return null;
+    const n = uncertain === 1 ? "1 email" : `${uncertain} emails`;
+    return `${n} may or may not have gone out. Striker won't retry them. Check Gmail Sent, then mark them in the Queue tab.`;
+  }
+
   // shared/types.ts
   var QUEUE_STATUSES = [
     "queued",
@@ -157,7 +257,7 @@ var Striker = (() => {
   var BOUNCE_LOOKBACK_SENDS = 20;
   var BOUNCE_PAUSE_THRESHOLD = 3;
   function recentSentRecipients(log2, n = BOUNCE_LOOKBACK_SENDS) {
-    return log2.filter((e) => e.status === "sent").slice(-n).map((e) => normalizeEmail(e.to));
+    return log2.filter((e) => e.status === "sent" && e.code !== "test_email").slice(-n).map((e) => normalizeEmail(e.to));
   }
   function escapeRegExp(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -547,6 +647,7 @@ var Striker = (() => {
 
   // apps-script/src/logic/settings.ts
   var DEFAULT_SETTINGS_ROWS = [
+    ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
     ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
     ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
     ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
@@ -581,6 +682,17 @@ var Striker = (() => {
       allowlist: parseAllowlist(values.DEV_ALLOWLIST)
     };
   }
+  function settingsToCells(send) {
+    return {
+      DAILY_SENDS: String(send.dailySends),
+      GAP_MIN: String(send.gapRangeMinutes[0]),
+      GAP_MAX: String(send.gapRangeMinutes[1]),
+      WINDOW_DAYS: send.sendWindow.days.join(","),
+      WINDOW_START: send.sendWindow.start,
+      WINDOW_END: send.sendWindow.end,
+      FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? ""
+    };
+  }
 
   // apps-script/src/digest.ts
   var sha256Hex = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
@@ -588,6 +700,13 @@ var Striker = (() => {
   // apps-script/src/sender.ts
   function sendPlainText(to, subject, body) {
     GmailApp.sendEmail(to, subject, body);
+  }
+  function ownerEmail() {
+    try {
+      return Session.getEffectiveUser().getEmail() ?? "";
+    } catch {
+      return null;
+    }
   }
   function gmailDate(ms) {
     const d = new Date(ms - 24 * 60 * 60 * 1e3);
@@ -703,6 +822,22 @@ var Striker = (() => {
       if (k && !(k in out)) out[k] = value ?? "";
     }
     return out;
+  }
+  function writeSettings(values) {
+    const sheet = tab(TABS.settings);
+    const keys = readBody(sheet, 1).map((r) => (r[0] ?? "").trim());
+    const appended = [];
+    for (const [key, value] of Object.entries(values)) {
+      const i = keys.indexOf(key);
+      if (i >= 0) {
+        const cell = sheet.getRange(i + 2, 2, 1, 1);
+        cell.setNumberFormat(PLAIN_TEXT);
+        cell.setValues([[escapeCell(value)]]);
+      } else {
+        appended.push([key, value, DEFAULT_SETTINGS_ROWS.find(([k]) => k === key)?.[2] ?? ""]);
+      }
+    }
+    writeRows(sheet, sheet.getLastRow() + 1, appended);
   }
 
   // apps-script/src/logic/secret.ts
@@ -875,8 +1010,62 @@ var Striker = (() => {
     }
   }
 
+  // apps-script/src/logic/testEmail.ts
+  var TEST_EMAIL_CODE = "test_email";
+  var MAX_TEST_EMAILS_PER_DAY = 3;
+  function testEmailId(now, attempt) {
+    return `test-${now.toISOString()}-${attempt}`;
+  }
+  function countTestEmailsToday(log2, now, timeZone) {
+    const today = dayKey(now, timeZone);
+    const ids = /* @__PURE__ */ new Set();
+    for (const e of log2) {
+      if (e.code !== TEST_EMAIL_CODE) continue;
+      const at = new Date(e.timestamp);
+      if (!Number.isNaN(at.getTime()) && dayKey(at, timeZone) === today) ids.add(e.queueId);
+    }
+    return ids.size;
+  }
+  function buildTestEmail() {
+    return {
+      subject: "Striker test email",
+      body: [
+        "This is a test email from your Striker sender.",
+        "",
+        "If you can read it, your Sheet can send email from this Gmail account. Striker sends test emails only to the account that owns the sender.",
+        "",
+        OPT_OUT_LINE
+      ].join("\n")
+    };
+  }
+
+  // apps-script/src/auth.ts
+  function needsAuthorization() {
+    try {
+      const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+      return info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED;
+    } catch {
+      return true;
+    }
+  }
+  function requireAllScopes() {
+    ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  }
+
+  // apps-script/src/version.ts
+  var SENDER_VERSION = "1.1.1";
+
   // apps-script/src/webapp.ts
-  var ACTIONS = ["addToQueue", "pause", "resume", "cancel", "getStatus", "addExclusion"];
+  var ACTIONS = [
+    "addToQueue",
+    "pause",
+    "resume",
+    "cancel",
+    "getStatus",
+    "addExclusion",
+    "pushSettings",
+    "sendTestEmail"
+  ];
   function isRecord3(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
   }
@@ -916,6 +1105,10 @@ var Striker = (() => {
           return cancel(request.payload, now);
         case "addExclusion":
           return addExclusion(request.payload, now);
+        case "pushSettings":
+          return pushSettings(request.payload);
+        case "sendTestEmail":
+          return sendTestEmail(now);
       }
     } catch {
       console.log(`request failed: ${action}`);
@@ -968,6 +1161,38 @@ var Striker = (() => {
     const skipped = skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
     return { ok: true, data: { value, skipped } };
   }
+  function pushSettings(payload) {
+    if (!isRecord3(payload)) return { ok: false, error: "invalid_settings" };
+    writeSettings(settingsToCells(clampSendSettings(payload)));
+    return { ok: true, data: { settings: parseSettings(readSettings()).send } };
+  }
+  function sendTestEmail(now) {
+    if (needsAuthorization()) return { ok: false, error: "needs_authorization" };
+    const to = ownerEmail();
+    if (to === null) return { ok: false, error: "needs_authorization" };
+    if (!isValidEmail(to)) return { ok: false, error: "no_owner_email" };
+    const settings = parseSettings(readSettings());
+    const log2 = readLog();
+    const timeZone = userTimeZone();
+    if (capReached(countSendsToday(log2, now, timeZone), settings.send.dailySends)) {
+      return { ok: false, error: "cap_reached" };
+    }
+    const testsToday = countTestEmailsToday(log2, now, timeZone);
+    if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: "test_limit_reached" };
+    const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };
+    appendLog({ ...entry, status: "sending" });
+    const email = buildTestEmail();
+    try {
+      sendPlainText(to, email.subject, email.body);
+    } catch {
+      appendLog({ ...entry, status: "uncertain" });
+      console.log("test email failed");
+      return { ok: false, error: "send_failed" };
+    }
+    appendLog({ ...entry, status: "sent" });
+    console.log("test email sent");
+    return { ok: true, data: { sentAt: now.toISOString(), to: maskEmail(to) } };
+  }
   function getStatus(now) {
     const settings = parseSettings(readSettings());
     const next = getNextSendAt();
@@ -1000,7 +1225,12 @@ var Striker = (() => {
         start: sendWindow.start,
         end: sendWindow.end,
         timeZone: sendWindow.fallbackTimeZone ?? timeZone
-      }
+      },
+      version: SENDER_VERSION,
+      sheetTimeZone: timeZone,
+      settings: settings.send,
+      allowlistCount: settings.allowlist.size,
+      needsAuthorization: needsAuthorization()
     };
   }
 
@@ -1023,7 +1253,15 @@ var Striker = (() => {
   function onOpen() {
     SpreadsheetApp.getUi().createMenu("Striker").addItem("Set up / repair", "strikerSetup").addItem("Show status", "strikerShowStatus").addSeparator().addItem("Generate new secret", "strikerNewSecret").addToUi();
   }
+  function webAppUrlOrExplain() {
+    const raw = readSettings().WEBAPP_URL;
+    const problem = webAppUrlProblem(raw);
+    if (problem === null) return (raw ?? "").trim();
+    SpreadsheetApp.getUi().alert("Striker: web app URL needed", WEBAPP_URL_HELP[problem], SpreadsheetApp.getUi().ButtonSet.OK);
+    return null;
+  }
   function strikerSetup() {
+    requireAllScopes();
     ensureSheets();
     for (const trigger of ScriptApp.getProjectTriggers()) {
       if (trigger.getHandlerFunction() === TICK_HANDLER) ScriptApp.deleteTrigger(trigger);
@@ -1031,43 +1269,48 @@ var Striker = (() => {
     ScriptApp.newTrigger(TICK_HANDLER).timeBased().everyMinutes(1).create();
     if (getSecret()) {
       SpreadsheetApp.getUi().alert(
-        "Striker is set up. A secret already exists. If you lost it, use Striker → Generate new secret."
+        "Striker is set up. The connection code was shown when the secret was created and isn't stored anywhere you can see. If you lost it, use Striker → Generate new secret. That shows a new code; paste it into the extension, because the old one stops working."
       );
-    } else {
-      showSecret(generateSecret());
+      return;
     }
+    const url = webAppUrlOrExplain();
+    if (url !== null) showCode(url, generateSecret());
   }
   function strikerNewSecret() {
+    const url = webAppUrlOrExplain();
+    if (url === null) return;
     const ui = SpreadsheetApp.getUi();
     const answer = ui.alert(
       "Generate a new secret?",
-      "The extension stops working until you paste the new secret into it.",
+      "The extension stops working until you paste the new connection code into it.",
       ui.ButtonSet.OK_CANCEL
     );
-    if (answer === ui.Button.OK) showSecret(generateSecret());
+    if (answer === ui.Button.OK) showCode(url, generateSecret());
   }
-  function showSecret(secret) {
+  function showCode(url, secret) {
     SpreadsheetApp.getUi().alert(
-      "Striker setup secret",
-      `${secret}
+      "Striker connection code",
+      `${formatConnectionCode(url, secret)}
 
-Copy this into the Striker extension. It will not be shown again.`,
+Paste this into the Striker extension. It will not be shown again.`,
       SpreadsheetApp.getUi().ButtonSet.OK
     );
   }
-  var PAUSE_HELP = {
-    user: "Paused by you.",
-    quota: "Paused: Google reported a sending limit. Resume tomorrow.",
-    auth: "Paused: authorization was revoked. Run Striker → Set up / repair to re-authorize, then resume.",
-    bounces: "Paused: 3 or more of the last 20 emails bounced. Check your contact list before resuming."
-  };
   function strikerShowStatus() {
     const s = getStatus(/* @__PURE__ */ new Date());
+    const urlProblem = webAppUrlProblem(readSettings().WEBAPP_URL);
+    const warnings = [
+      s.needsAuthorization && AUTHORIZATION_HELP,
+      uncertainWarning(s.counts.uncertain),
+      urlProblem && WEBAPP_URL_HELP[urlProblem]
+    ].filter(
+      (w) => Boolean(w)
+    );
     const lines = [
-      s.paused ? PAUSE_HELP[s.pauseReason ?? "user"] : "Running.",
+      statusLine(s, { timeZone: s.sheetTimeZone, windowTimeZone: true }),
       `DEV_MODE: ${s.devMode ? "ON (allowlist only)" : "OFF"}`,
       `Sent today: ${s.sentToday} of ${s.dailyCap}`,
-      `Next send no earlier than: ${s.nextSendAt ?? "now"}`,
+      ...warnings.length ? ["", ...warnings] : [],
       "",
       ...Object.entries(s.counts).map(([status, n]) => `${status}: ${n}`)
     ];

@@ -19,7 +19,7 @@ that each user deploys into their own Google account. Requirements live in
   `scheduler.ts` (1-minute tick) and `webapp.ts` (`doPost`) orchestrate.
 - `scripts/build-gas.mjs` – bundles `apps-script/src/main.ts` into
   `apps-script/dist/Code.js` (esbuild IIFE `Striker` + global wrappers).
-- `reference/Code.js` – the bundle currently deployed (version @5, M2.2).
+- `reference/Code.js` – the bundle currently deployed (sender 1.1.1, M3 step 3).
   `tests/gas/equivalence.test.ts` applies `INTENDED_FIXES`
   (`tests/gas/intended-fixes.ts`) to it and requires the rebuilt bundle to
   match that byte for byte and in behaviour. When you intentionally change
