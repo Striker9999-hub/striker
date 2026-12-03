@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.1.1); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.2.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -798,7 +798,7 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   });
 });
 
-describe("M3 sender (deployed as 1.1.1, kept as regression tests)", () => {
+describe("M3 sender (deployed as 1.1.1, now 1.2.0; kept as regression tests)", () => {
   const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
   const fresh = (code: string, startMs = MON_10AM_NY) => new GasRuntime(code, { startMs, seed: 11 });
   const lastAlert = (rt: GasRuntime) => JSON.stringify(rt.alerts.at(-1));
@@ -1129,7 +1129,7 @@ describe("M3 sender (deployed as 1.1.1, kept as regression tests)", () => {
   });
 });
 
-describe("1.2.0: getStatus reports lastTestEmailAt (intended fix)", () => {
+describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as regression tests)", () => {
   const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
   type Reply = { response: { ok: boolean; data?: Record<string, unknown>; error?: string } };
   const call = (rt: GasRuntime, action: string) => (api(rt, action) as Reply).response;
@@ -1138,12 +1138,6 @@ describe("1.2.0: getStatus reports lastTestEmailAt (intended fix)", () => {
     rt.setUp();
     return rt;
   };
-
-  it("is missing on the deployed 1.1.1 reference", () => {
-    const data = call(fresh(REFERENCE_RAW), "getStatus").data!;
-    expect(data.version).toBe("1.1.1");
-    expect(data).not.toHaveProperty("lastTestEmailAt");
-  });
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);

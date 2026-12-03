@@ -1026,6 +1026,15 @@ var Striker = (() => {
     }
     return ids.size;
   }
+  function lastTestEmailAt(log2) {
+    let best = null;
+    for (const e of log2) {
+      if (e.code !== TEST_EMAIL_CODE || e.status !== "sent") continue;
+      const at = new Date(e.timestamp).getTime();
+      if (!Number.isNaN(at) && (best === null || at > best)) best = at;
+    }
+    return best === null ? null : new Date(best).toISOString();
+  }
   function buildTestEmail() {
     return {
       subject: "Striker test email",
@@ -1053,7 +1062,7 @@ var Striker = (() => {
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.1.1";
+  var SENDER_VERSION = "1.2.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1230,7 +1239,8 @@ var Striker = (() => {
       sheetTimeZone: timeZone,
       settings: settings.send,
       allowlistCount: settings.allowlist.size,
-      needsAuthorization: needsAuthorization()
+      needsAuthorization: needsAuthorization(),
+      lastTestEmailAt: lastTestEmailAt(log2)
     };
   }
 
