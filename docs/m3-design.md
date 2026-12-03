@@ -142,7 +142,8 @@ Payload: a `SendSettings`. The sender clamps it again with
 `WINDOW_DAYS`, `WINDOW_START`, `WINDOW_END`, `FALLBACK_TZ`. It never writes
 `DEV_MODE` or `DEV_ALLOWLIST`. It returns the effective settings read back
 from the Sheet, and the extension shows any value that was adjusted, as the
-options page already does.
+options page already does. A payload that isn't an object returns
+`invalid_settings` and writes nothing.
 
 **Source of truth:** the Settings tab, since that is what the sender obeys.
 The extension pushes on Save. When it connects or opens the options page it
@@ -161,8 +162,10 @@ No payload. The sender:
 2. Includes the standard opt-out line, like every email (NFR16).
 3. Counts toward `sentToday` and is refused once the daily cap is reached.
    At most 3 test emails a day. Logged in SendLog as status `sent`, code
-   `test_email`, with a queue id of `test-<ISO time>` (so each one counts once
-   toward the cap).
+   `test_email`, with a queue id of `test-<ISO time>-<n>`, n = that day's attempt
+   number (so each one counts once toward the cap, even two in the same
+   millisecond). Logged `sending` before the send and `sent` or
+   `uncertain` after it, so an interrupted or failed send still counts.
 4. **Ignores the send window**, the one exception recorded in FR23: it goes
    only to the owner, has fixed content and counts toward the cap. It also
    ignores DEV_MODE and the gap, and does not change `nextSendAt`.
@@ -170,6 +173,9 @@ No payload. The sender:
    entries with code `test_email`, so owner emails never take places in the
    "last 20 sends" window that FR24 counts bounces over.
 6. Returns `{ sentAt, to: "g•••@gmail.com" }` (masked).
+7. Errors: `cap_reached`, `test_limit_reached`, `no_owner_email` (Google
+   returned no address for the owner) and `send_failed` (Gmail threw; logged
+   `uncertain`, never retried). The extension maps them in step 4.
 
 **New OAuth scope (decided):** `https://www.googleapis.com/auth/userinfo.email`,
 added to `oauthScopes` in `appsscript.json`. Time-driven triggers run the

@@ -11,8 +11,21 @@ import {
 } from "../../../shared/limits";
 import { isDevModeOn, parseAllowlist } from "./allowlist";
 
+/** The only keys pushSettings may write. Never DEV_MODE, DEV_ALLOWLIST or WEBAPP_URL (M3 §2.2). */
+export const PUSHABLE_SETTING_KEYS = [
+  "DAILY_SENDS",
+  "GAP_MIN",
+  "GAP_MAX",
+  "WINDOW_DAYS",
+  "WINDOW_START",
+  "WINDOW_END",
+  "FALLBACK_TZ",
+] as const;
+export type PushableSettingKey = (typeof PUSHABLE_SETTING_KEYS)[number];
+
 /** Rows written to the Settings tab on setup: [key, default, note]. */
 export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string, string])[] = [
+  ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
   ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
   ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
   ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
@@ -58,5 +71,18 @@ export function parseSettings(values: Readonly<Record<string, string | undefined
     }),
     devMode: isDevModeOn(values.DEV_MODE),
     allowlist: parseAllowlist(values.DEV_ALLOWLIST),
+  };
+}
+
+/** Clamped settings → Settings-tab cells; parseSettings(settingsToCells(s)).send equals s. */
+export function settingsToCells(send: SendSettings): Record<PushableSettingKey, string> {
+  return {
+    DAILY_SENDS: String(send.dailySends),
+    GAP_MIN: String(send.gapRangeMinutes[0]),
+    GAP_MAX: String(send.gapRangeMinutes[1]),
+    WINDOW_DAYS: send.sendWindow.days.join(","),
+    WINDOW_START: send.sendWindow.start,
+    WINDOW_END: send.sendWindow.end,
+    FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? "",
   };
 }

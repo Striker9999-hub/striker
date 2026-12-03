@@ -10,9 +10,10 @@ export interface BounceMessage {
   text: string;
 }
 
+/** Owner test emails (code "test_email", M3 §2.3) never take a place in the window. */
 export function recentSentRecipients(log: readonly LogEntry[], n = BOUNCE_LOOKBACK_SENDS): string[] {
   return log
-    .filter((e) => e.status === "sent")
+    .filter((e) => e.status === "sent" && e.code !== "test_email")
     .slice(-n)
     .map((e) => normalizeEmail(e.to));
 }

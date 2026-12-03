@@ -9,10 +9,11 @@ import {
   MAX_DAILY_SENDS,
   MIN_GAP_MINUTES,
 } from "../../shared/limits";
-import type { PauseReason } from "../../shared/types";
+import { WEBAPP_URL_HELP, formatConnectionCode, webAppUrlProblem } from "../../shared/connection";
+import { statusLine, uncertainWarning } from "../../shared/statusText";
 import { tick } from "./scheduler";
 import { getStatus, handleRequest } from "./webapp";
-import { ensureSheets } from "./sheet";
+import { ensureSheets, readSettings } from "./sheet";
 import { generateSecret, getSecret } from "./state";
 
 export const limits = {
@@ -44,7 +45,20 @@ export function onOpen(): void {
     .addToUi();
 }
 
-/** Menu: creates tabs, (re)installs the 1-minute trigger, shows a secret once. */
+/** WEBAPP_URL from the Settings tab, or null after explaining what is wrong (M3 §2.4). */
+function webAppUrlOrExplain(): string | null {
+  const raw = readSettings().WEBAPP_URL;
+  const problem = webAppUrlProblem(raw);
+  if (problem === null) return (raw ?? "").trim();
+  SpreadsheetApp.getUi().alert("Striker: web app URL needed", WEBAPP_URL_HELP[problem], SpreadsheetApp.getUi().ButtonSet.OK);
+  return null;
+}
+
+/**
+ * Menu: creates tabs, (re)installs the 1-minute trigger and, when no secret
+ * exists yet and WEBAPP_URL is valid, creates one and shows the connection
+ * code once. Repairing never rotates an existing secret.
+ */
 export function strikerSetup(): void {
   ensureSheets();
   for (const trigger of ScriptApp.getProjectTriggers()) {
@@ -53,45 +67,47 @@ export function strikerSetup(): void {
   ScriptApp.newTrigger(TICK_HANDLER).timeBased().everyMinutes(1).create();
   if (getSecret()) {
     SpreadsheetApp.getUi().alert(
-      "Striker is set up. A secret already exists. If you lost it, use Striker → Generate new secret.",
+      "Striker is set up. The connection code was shown when the secret was created and isn't stored anywhere you can see. " +
+        "If you lost it, use Striker → Generate new secret. That shows a new code; paste it into the extension, because the old one stops working.",
     );
-  } else {
-    showSecret(generateSecret());
+    return;
   }
+  const url = webAppUrlOrExplain();
+  if (url !== null) showCode(url, generateSecret());
 }
 
+/** Refuses before rotating when WEBAPP_URL is unusable, so the old code keeps working. */
 export function strikerNewSecret(): void {
+  const url = webAppUrlOrExplain();
+  if (url === null) return;
   const ui = SpreadsheetApp.getUi();
   const answer = ui.alert(
     "Generate a new secret?",
-    "The extension stops working until you paste the new secret into it.",
+    "The extension stops working until you paste the new connection code into it.",
     ui.ButtonSet.OK_CANCEL,
   );
-  if (answer === ui.Button.OK) showSecret(generateSecret());
+  if (answer === ui.Button.OK) showCode(url, generateSecret());
 }
 
-function showSecret(secret: string): void {
+function showCode(url: string, secret: string): void {
   SpreadsheetApp.getUi().alert(
-    "Striker setup secret",
-    `${secret}\n\nCopy this into the Striker extension. It will not be shown again.`,
+    "Striker connection code",
+    `${formatConnectionCode(url, secret)}\n\nPaste this into the Striker extension. It will not be shown again.`,
     SpreadsheetApp.getUi().ButtonSet.OK,
   );
 }
 
-const PAUSE_HELP: Record<PauseReason, string> = {
-  user: "Paused by you.",
-  quota: "Paused: Google reported a sending limit. Resume tomorrow.",
-  auth: "Paused: authorization was revoked. Run Striker → Set up / repair to re-authorize, then resume.",
-  bounces: "Paused: 3 or more of the last 20 emails bounced. Check your contact list before resuming.",
-};
-
 export function strikerShowStatus(): void {
   const s = getStatus(new Date());
+  const urlProblem = webAppUrlProblem(readSettings().WEBAPP_URL);
+  const warnings = [uncertainWarning(s.counts.uncertain), urlProblem && WEBAPP_URL_HELP[urlProblem]].filter(
+    (w): w is string => Boolean(w),
+  );
   const lines = [
-    s.paused ? PAUSE_HELP[s.pauseReason ?? "user"] : "Running.",
+    statusLine(s, { timeZone: s.sheetTimeZone, windowTimeZone: true }),
     `DEV_MODE: ${s.devMode ? "ON (allowlist only)" : "OFF"}`,
     `Sent today: ${s.sentToday} of ${s.dailyCap}`,
-    `Next send no earlier than: ${s.nextSendAt ?? "now"}`,
+    ...(warnings.length ? ["", ...warnings] : []),
     "",
     ...Object.entries(s.counts).map(([status, n]) => `${status}: ${n}`),
   ];

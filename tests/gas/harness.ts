@@ -130,6 +130,9 @@ class FakeSheet {
   }
 }
 
+/** A well-formed web app URL for tests (never contacted). */
+export const TEST_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec";
+
 export class GasRuntime {
   now: number;
   random: () => number;
@@ -201,6 +204,17 @@ export class GasRuntime {
 
   sheet(name: string): FakeSheet | undefined {
     return this.sheets.get(name);
+  }
+
+  /**
+   * Setup as a user does it since M3: Set up (creates the tabs; refuses to
+   * create a secret without WEBAPP_URL), paste the web app URL, Set up again.
+   * On the @5 reference the first call already creates the secret.
+   */
+  setUp(): void {
+    this.call("strikerSetup");
+    this.setSetting("WEBAPP_URL", TEST_WEBAPP_URL);
+    if (!this.props.get("SECRET")) this.call("strikerSetup");
   }
 
   setSetting(key: string, value: string): void {
@@ -353,6 +367,9 @@ export class GasRuntime {
           if (b.kind === "deliverThenThrow") throw new host.ctxError(b.message);
         },
         search: (q: string, start: number, max: number) => host.search(q, start, max),
+      },
+      Session: {
+        getEffectiveUser: () => ({ getEmail: () => host.me }),
       },
       ScriptApp: {
         getProjectTriggers: () => host.triggers.map((h) => ({ getHandlerFunction: () => h, __h: h })),

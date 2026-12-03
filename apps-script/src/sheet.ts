@@ -128,3 +128,25 @@ export function readSettings(): Record<string, string> {
   }
   return out;
 }
+
+/**
+ * Sets Settings values by key: the first row with that key gets the new
+ * value (key and note are left alone); missing keys are appended with
+ * their default note.
+ */
+export function writeSettings(values: Readonly<Record<string, string>>): void {
+  const sheet = tab(TABS.settings);
+  const keys = readBody(sheet, 1).map((r) => (r[0] ?? "").trim());
+  const appended: string[][] = [];
+  for (const [key, value] of Object.entries(values)) {
+    const i = keys.indexOf(key);
+    if (i >= 0) {
+      const cell = sheet.getRange(i + 2, 2, 1, 1);
+      cell.setNumberFormat(PLAIN_TEXT);
+      cell.setValues([[escapeCell(value)]]);
+    } else {
+      appended.push([key, value, DEFAULT_SETTINGS_ROWS.find(([k]) => k === key)?.[2] ?? ""]);
+    }
+  }
+  writeRows(sheet, sheet.getLastRow() + 1, appended);
+}

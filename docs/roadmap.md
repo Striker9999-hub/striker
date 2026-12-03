@@ -78,8 +78,21 @@ now reads the sender's real window and won't start a live-send test that
 FR01: copy Sheet + script, deploy, paste the web app URL into the Settings
 tab (`WEBAPP_URL`), paste the connection code into the extension, send a
 test email to self. Push extension send settings to the Settings tab.
-Design, decisions and plan: `docs/m3-design.md`. Plan step 1 (equivalence
-reference reset to the deployed @5 bundle) is done.
+Design, decisions and plan: `docs/m3-design.md`.
+
+- [x] Step 1: equivalence reference reset to the deployed @5 bundle.
+- [x] Step 2: spikes S1/S2; `/exec` URL comes from the `WEBAPP_URL` row.
+- [ ] Step 3: sender. **Code done, not deployed:** `getStatus` adds
+      `version` (1.1.0), `sheetTimeZone`, `settings`, `allowlistCount`;
+      `pushSettings`; `sendTestEmail` (owner only, 3/day, counts toward the
+      cap, outside the window, out of the bounce window); `WEBAPP_URL` row,
+      connection code in setup and Generate new secret; Show status idle
+      reason and warnings; `userinfo.email` scope. 12 `INTENDED_FIXES`
+      entries with behaviour tests. Left: rollout per design §2.3 and the
+      live tests (§7).
+- [ ] Step 4: extension connection, options Connection section.
+- [ ] Step 5: wizard page and side-panel status.
+- [ ] Step 6: live tests, fresh-account run-through.
 
 ## Planned
 

@@ -1,4 +1,5 @@
 /** Types and constants shared by the extension and the Apps Script sender. */
+import type { SendSettings } from "./limits";
 
 export const QUEUE_STATUSES = [
   "queued", // approved and waiting (FR19)
@@ -46,7 +47,15 @@ export interface AddToQueuePayload {
   items: QueueItemInput[];
 }
 
-export type ApiAction = "addToQueue" | "pause" | "resume" | "cancel" | "getStatus" | "addExclusion";
+export type ApiAction =
+  | "addToQueue"
+  | "pause"
+  | "resume"
+  | "cancel"
+  | "getStatus"
+  | "addExclusion"
+  | "pushSettings"
+  | "sendTestEmail";
 
 export interface ApiRequest {
   secret: string;
@@ -90,4 +99,23 @@ export interface SenderStatus {
   devMode: boolean;
   idleReason: IdleReason | null;
   window: EffectiveWindow;
+  /** SENDER_VERSION; missing on senders older than M3 ("needs update"). */
+  version: string;
+  /** The Sheet's own time zone (differs from window.timeZone when FALLBACK_TZ is set). */
+  sheetTimeZone: string;
+  /** Effective, already clamped settings; what "Sheet differs" compares against. */
+  settings: SendSettings;
+  /** Number of DEV_ALLOWLIST entries, never the addresses. */
+  allowlistCount: number;
+}
+
+/** pushSettings reply: the settings read back from the Sheet after writing. */
+export interface PushSettingsResult {
+  settings: SendSettings;
+}
+
+/** sendTestEmail reply. `to` is masked ("g•••@gmail.com"). */
+export interface TestEmailResult {
+  sentAt: string;
+  to: string;
 }

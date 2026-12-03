@@ -5,6 +5,11 @@ export function sendPlainText(to: string, subject: string, body: string): void {
   GmailApp.sendEmail(to, subject, body);
 }
 
+/** The account the sender runs as (needs the userinfo.email scope). "" if Google won't say. */
+export function ownerEmail(): string {
+  return Session.getEffectiveUser().getEmail() ?? "";
+}
+
 /** Gmail's after: is day-granular, so search from the day before. */
 function gmailDate(ms: number): string {
   const d = new Date(ms - 24 * 60 * 60 * 1000);

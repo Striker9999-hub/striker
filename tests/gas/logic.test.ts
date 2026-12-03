@@ -330,3 +330,45 @@ describe("parseSettings", () => {
     expect(s.devMode).toBe(true);
   });
 });
+
+describe("M3 logic", () => {
+  it("settingsToCells round-trips through parseSettings", async () => {
+    const { parseSettings, settingsToCells, PUSHABLE_SETTING_KEYS } = await import("@/apps-script/src/logic/settings");
+    const { clampSendSettings } = await import("@/shared/limits");
+    for (const input of [
+      {},
+      { dailySends: 10, gapRangeMinutes: [7, 12], sendWindow: { days: [2, 4], start: "10:00", end: "15:30", fallbackTimeZone: "Asia/Tokyo" } },
+    ]) {
+      const send = clampSendSettings(input);
+      const cells = settingsToCells(send);
+      expect(Object.keys(cells).sort()).toEqual([...PUSHABLE_SETTING_KEYS].sort());
+      expect(parseSettings(cells).send).toEqual(send);
+    }
+    expect(PUSHABLE_SETTING_KEYS).not.toContain("DEV_MODE");
+    expect(PUSHABLE_SETTING_KEYS).not.toContain("DEV_ALLOWLIST");
+    expect(PUSHABLE_SETTING_KEYS).not.toContain("WEBAPP_URL");
+  });
+
+  it("counts test emails per day by queue id, in the Sheet's zone", async () => {
+    const { countTestEmailsToday, testEmailId } = await import("@/apps-script/src/logic/testEmail");
+    const now = new Date("2026-11-17T03:00:00Z"); // 16 Nov 22:00 in New York
+    const e = (timestamp: string, queueId: string, status: string, code = "test_email") => ({ timestamp, queueId, to: "me@x.com", status, code });
+    const log = [
+      e("2026-11-16T15:00:00Z", "t1", "sending"),
+      e("2026-11-16T15:00:00Z", "t1", "sent"),
+      e("2026-11-16T16:00:00Z", "t2", "uncertain"),
+      e("2026-11-16T04:00:00Z", "t0", "sent"), // 15 Nov in New York
+      e("2026-11-16T16:00:00Z", "q1", "sent", ""),
+    ];
+    expect(countTestEmailsToday(log, now, "America/New_York")).toBe(2);
+    expect(testEmailId(now, 1)).not.toBe(testEmailId(now, 2));
+  });
+
+  it("leaves test emails out of the bounce window", () => {
+    const log = [
+      { timestamp: "", queueId: "a", to: "A@x.com", status: "sent", code: "" },
+      { timestamp: "", queueId: "t", to: "me@x.com", status: "sent", code: "test_email" },
+    ];
+    expect(recentSentRecipients(log)).toEqual(["a@x.com"]);
+  });
+});

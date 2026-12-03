@@ -14,18 +14,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { parseConnectionCode } from "@/shared/connection";
 import { OPT_OUT_LINE } from "@/shared/optout";
 import { buildGas } from "@/scripts/build-gas.mjs";
-import { GasRuntime, type SendBehaviour, prng } from "./harness";
+import { GasRuntime, type SendBehaviour, TEST_WEBAPP_URL, prng } from "./harness";
+import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-/**
- * Intended differences from the deployed bundle (reference/Code.js = version
- * @5, M2.2). Each is a find/replace that must match exactly once. When you add
- * one, also add a test that runs REFERENCE_RAW to show the old behaviour.
- */
-const INTENDED_FIXES: readonly { name: string; from: string; to: string }[] = [];
+// Intended differences from the deployed @5 bundle; see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -116,6 +113,19 @@ const scripted: Scenario = (rt, step) => {
   step("onOpen", () => rt.call("onOpen"));
   step("doPost with no event", () => rt.call("doPost"));
   step("unauthorized before a secret exists", () => rt.doPost({ secret: "", action: "getStatus" }));
+  // M3 §2.4: no secret until WEBAPP_URL holds a valid /exec URL.
+  step("setup without WEBAPP_URL", () => rt.call("strikerSetup"));
+  step("new secret without WEBAPP_URL", () => rt.call("strikerNewSecret"));
+  step("show status without WEBAPP_URL", () => rt.call("strikerShowStatus"));
+  for (const [label, url] of [
+    ["/dev URL", TEST_WEBAPP_URL.replace(/\/exec$/, "/dev")],
+    ["other host", "https://example.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec"],
+    ["query string", `${TEST_WEBAPP_URL}?x=1`],
+  ] as const) {
+    step(`paste ${label}`, () => rt.setSetting("WEBAPP_URL", url));
+    step(`setup with ${label}`, () => rt.call("strikerSetup"));
+  }
+  step("paste web app URL", () => rt.setSetting("WEBAPP_URL", ` ${TEST_WEBAPP_URL} `));
   step("setup", () => rt.call("strikerSetup"));
   step("setup again keeps secret", () => rt.call("strikerSetup"));
 
@@ -129,6 +139,37 @@ const scripted: Scenario = (rt, step) => {
   step("secret as number", () => rt.doPost({ secret: 42, action: "getStatus" }));
   step("unknown action", () => api(rt, "deleteEverything"));
   step("getStatus", () => api(rt, "getStatus"));
+
+  // M3 §2.2 pushSettings: clamped, pushable keys only, read back.
+  step("pushSettings: no payload", () => api(rt, "pushSettings"));
+  step("pushSettings: array", () => api(rt, "pushSettings", []));
+  step("pushSettings: out of range plus DEV_MODE", () =>
+    api(rt, "pushSettings", {
+      dailySends: 500,
+      gapRangeMinutes: [1, 2],
+      sendWindow: { days: [0, 6, 3, 1], start: "06:00", end: "22:00", fallbackTimeZone: "bogus" },
+      DEV_MODE: "FALSE",
+      DEV_ALLOWLIST: "victim@x.com",
+      WEBAPP_URL: "https://evil.example/exec",
+    }),
+  );
+  step("pushSettings: back to defaults", () =>
+    api(rt, "pushSettings", {
+      dailySends: 40,
+      gapRangeMinutes: [5, 6],
+      sendWindow: { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", fallbackTimeZone: null },
+    }),
+  );
+
+  // M3 §2.3 sendTestEmail: before the window (08:00 NY), DEV_MODE on, owner not allowlisted.
+  step("test email outside the window", () => api(rt, "sendTestEmail", { to: "victim@x.com", subject: "ignored" }));
+  step("test email fails in Gmail", () => {
+    rt.sendBehaviours.push({ kind: "throw", message: "Service unavailable" });
+    return api(rt, "sendTestEmail");
+  });
+  step("third test email", () => api(rt, "sendTestEmail"));
+  step("fourth test email refused", () => api(rt, "sendTestEmail"));
+  step("status after test emails", () => api(rt, "getStatus"));
 
   // addToQueue validation.
   for (const [label, payload] of [
@@ -417,7 +458,7 @@ function randomWalk(steps: number): Scenario {
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
     const domains = ["a.example", "b.example", "c.example", "bounce.example"];
     let n = 0;
-    step("setup", () => rt.call("strikerSetup"));
+    step("setup", () => rt.setUp());
     step("dev off", () => rt.setSetting("DEV_MODE", "FALSE"));
     for (let i = 0; i < steps; i++) {
       // Users resume sooner or later; without this the walk idles once paused.
@@ -477,6 +518,21 @@ function randomWalk(steps: number): Scenario {
           const k = Math.floor(r() * rows.length);
           rt.setQueueCell(k, pick(["subject", "body", "status", "to", "recipientTimeZone"]), pick(["#N/A", "queued", "changed", "x@a.example", ""]));
         });
+      } else if (x < 0.955) {
+        step(`push settings ${i}`, () =>
+          api(rt, "pushSettings", {
+            dailySends: pick([1, 3, 10, 40, 99, "x"]),
+            gapRangeMinutes: pick([[5, 6], [1, 2], [7, 30], "x"]),
+            sendWindow: {
+              days: pick([[1, 2, 3, 4, 5], [2, 4], [0, 6], []]),
+              start: pick(["09:00", "11:00", "06:00", "x"]),
+              end: pick(["17:00", "12:30", "23:00"]),
+              fallbackTimeZone: pick([null, "Europe/Paris", "bogus"]),
+            },
+          }),
+        );
+      } else if (x < 0.96) {
+        step(`test email ${i}`, () => api(rt, "sendTestEmail"));
       } else if (x < 0.97) {
         step(`settings ${i}`, () =>
           rt.setSetting(
@@ -537,9 +593,22 @@ describe("rebuilt Apps Script bundle", () => {
     expect(ref.final.logs).toContain("auto-paused: bounces=3");
     expect(ref.final.sent.length).toBeGreaterThan(20);
     const alerts = JSON.stringify(ref.final.alerts);
-    for (const s of ["Paused by you.", "sending limit", "authorization was revoked", "bounced", "Striker setup secret"]) {
+    for (const s of [
+      "Paused by you.",
+      "sending limit",
+      "authorization was revoked",
+      "bounced",
+      "Striker connection code",
+      "Paste your web app URL first",
+      "the /dev test URL",
+      "isn't a web app URL",
+      "isn't stored anywhere you can see",
+      "Sent today:",
+    ]) {
       expect(alerts).toContain(s);
     }
+    for (const c of ["sent:test_email", "uncertain:test_email"]) expect(codes, c).toContain(c);
+    expect(ref.final.sent.filter((m) => m.subject === "Striker test email").length).toBe(2);
   });
 
   it.each([1, 2, 3, 4, 5])("matches reference/Code.js on random walk (seed %i)", { timeout: 60_000 }, (seed) => {
@@ -565,7 +634,7 @@ describe("M2.1 fixes (deployed since @4, kept as regression tests)", () => {
 
   function ready(code: string): GasRuntime {
     const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 7 }); // Mon 10:00 NY
-    rt.call("strikerSetup");
+    rt.setUp();
     rt.setSetting("DEV_MODE", "FALSE");
     return rt;
   }
@@ -648,7 +717,7 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   /** Mon 16 Nov 2026 10:00 New York; WINDOW_END 11:00; 20 rows, more than fit before 11:00. */
   function narrowDay(code: string): GasRuntime {
     const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 3 });
-    rt.call("strikerSetup");
+    rt.setUp();
     rt.setSetting("DEV_MODE", "FALSE");
     rt.setSetting("WINDOW_END", "11:00");
     const items = Array.from({ length: 20 }, (_, i) => item(`w${i}`, `w${i}@window.example`));
@@ -725,6 +794,301 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
     rt.setSetting("WINDOW_DAYS", "3,6");
     expect(status(rt)).toMatchObject({
       window: { days: [3], start: "09:00", end: "11:00", timeZone: "Europe/London" },
+    });
+  });
+});
+
+describe("M3 sender changes (intended fixes against @5)", () => {
+  const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
+  const fresh = (code: string, startMs = MON_10AM_NY) => new GasRuntime(code, { startMs, seed: 11 });
+  const lastAlert = (rt: GasRuntime) => JSON.stringify(rt.alerts.at(-1));
+  type Reply = { response: { ok: boolean; data?: Record<string, unknown>; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const setting = (rt: GasRuntime, key: string) => rt.sheet("Settings")!.data.find((r) => r[0] === key)?.[1];
+  const logCodes = (rt: GasRuntime) => rt.sheet("SendLog")!.data.slice(1).map((r) => `${r[3]}:${r[4]}`);
+
+  describe("setup and the connection code (§2.4)", () => {
+    it("creates no secret until WEBAPP_URL is set, and explains where to find it", () => {
+      const rt = fresh(rebuilt);
+      rt.call("strikerSetup");
+      expect(rt.props.has("SECRET")).toBe(false);
+      expect(lastAlert(rt)).toContain("Deploy → Manage deployments");
+      expect(rt.triggers).toEqual(["strikerTick"]);
+      expect(setting(rt, "WEBAPP_URL")).toBe("");
+
+      const old = fresh(REFERENCE_RAW);
+      old.call("strikerSetup");
+      expect(old.props.get("SECRET")).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it.each([
+      ["a /dev URL", TEST_WEBAPP_URL.replace(/\/exec$/, "/dev"), "the /dev test URL"],
+      ["another host", "https://evil.example/macros/s/AKfycbTestDeployment0123456789abcdef/exec", "isn't a web app URL"],
+      ["a library URL", "https://script.google.com/macros/library/d/abc/1", "isn't a web app URL"],
+    ])("refuses %s", (_label, url, message) => {
+      const rt = fresh(rebuilt);
+      rt.call("strikerSetup");
+      rt.setSetting("WEBAPP_URL", url);
+      rt.call("strikerSetup");
+      expect(rt.props.has("SECRET")).toBe(false);
+      expect(lastAlert(rt)).toContain(message);
+    });
+
+    it("shows a connection code that decodes to the trimmed URL and the new secret", () => {
+      const rt = fresh(rebuilt);
+      rt.call("strikerSetup");
+      rt.setSetting("WEBAPP_URL", `  ${TEST_WEBAPP_URL}\n`);
+      rt.call("strikerSetup");
+      const alert = rt.alerts.at(-1)!;
+      expect(alert[0]).toBe("Striker connection code");
+      const code = String(alert[1]).split("\n")[0];
+      expect(parseConnectionCode(code)).toEqual({ url: TEST_WEBAPP_URL, secret: rt.props.get("SECRET") });
+      expect(String(alert[1])).not.toContain(rt.props.get("SECRET")!); // only inside the code
+
+      const old = fresh(REFERENCE_RAW);
+      old.call("strikerSetup");
+      expect(old.alerts.at(-1)![0]).toBe("Striker setup secret");
+    });
+
+    it("repairing never shows or rotates an existing secret", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      const secret = rt.props.get("SECRET");
+      rt.setSetting("WEBAPP_URL", "");
+      rt.call("strikerSetup");
+      expect(rt.props.get("SECRET")).toBe(secret);
+      expect(lastAlert(rt)).toContain("isn't stored anywhere you can see");
+      expect(lastAlert(rt)).not.toContain(secret!);
+    });
+
+    it("Generate new secret refuses before rotating when WEBAPP_URL is unusable", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      const secret = rt.props.get("SECRET");
+      rt.setSetting("WEBAPP_URL", "https://script.google.com/macros/s/x/dev");
+      const before = rt.alerts.length;
+      rt.call("strikerNewSecret");
+      expect(rt.props.get("SECRET")).toBe(secret);
+      expect(rt.alerts.length).toBe(before + 1); // the explanation only, no confirmation
+      expect(lastAlert(rt)).toContain("the /dev test URL");
+
+      rt.setSetting("WEBAPP_URL", TEST_WEBAPP_URL);
+      rt.call("strikerNewSecret");
+      expect(rt.props.get("SECRET")).not.toBe(secret);
+      expect(parseConnectionCode(String(rt.alerts.at(-1)![1]).split("\n")[0])?.secret).toBe(rt.props.get("SECRET"));
+
+      const old = fresh(REFERENCE_RAW);
+      old.call("strikerSetup");
+      const oldSecret = old.props.get("SECRET");
+      old.call("strikerNewSecret");
+      expect(old.props.get("SECRET")).not.toBe(oldSecret);
+    });
+  });
+
+  describe("getStatus (§2.1)", () => {
+    it("adds version, Sheet time zone, effective settings and the allowlist size", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.setSetting("DEV_ALLOWLIST", "a@x.com, b@x.com");
+      rt.setSetting("DAILY_SENDS", "99");
+      rt.setSetting("FALLBACK_TZ", "Europe/London");
+      const data = call(rt, "getStatus").data!;
+      expect(data).toMatchObject({
+        version: "1.1.0",
+        sheetTimeZone: "America/New_York",
+        allowlistCount: 2,
+        settings: {
+          dailySends: 40,
+          gapRangeMinutes: [5, 6],
+          sendWindow: { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", fallbackTimeZone: "Europe/London" },
+        },
+        window: { timeZone: "Europe/London" },
+      });
+      expect(JSON.stringify(data)).not.toContain("a@x.com");
+
+      const old = fresh(REFERENCE_RAW);
+      old.setUp();
+      expect(call(old, "getStatus").data).not.toHaveProperty("version");
+    });
+  });
+
+  describe("pushSettings (§2.2)", () => {
+    it("clamps, writes only the send settings, and returns what the Sheet holds", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.sheet("Settings")!.data.push(["DAILY_SENDS", "1", "duplicate key, ignored"]);
+      const r = call(rt, "pushSettings", {
+        dailySends: 12.7,
+        gapRangeMinutes: [9, 2],
+        sendWindow: { days: [5, 0, 2], start: "08:00", end: "12:30", fallbackTimeZone: "Asia/Tokyo" },
+        DEV_MODE: "FALSE",
+        devMode: false,
+        DEV_ALLOWLIST: "x@y.com",
+        WEBAPP_URL: "https://evil.example/exec",
+      });
+      expect(r).toEqual({
+        ok: true,
+        data: {
+          settings: {
+            dailySends: 12,
+            gapRangeMinutes: [5, 9],
+            sendWindow: { days: [2, 5], start: "09:00", end: "12:30", fallbackTimeZone: "Asia/Tokyo" },
+          },
+        },
+      });
+      expect(setting(rt, "DAILY_SENDS")).toBe("12"); // the first row with the key
+      expect(rt.sheet("Settings")!.data.at(-1)).toEqual(["DAILY_SENDS", "1", "duplicate key, ignored"]);
+      expect(setting(rt, "DEV_MODE")).toBe("TRUE");
+      expect(setting(rt, "DEV_ALLOWLIST")).toBe("");
+      expect(setting(rt, "WEBAPP_URL")).toBe(TEST_WEBAPP_URL);
+      expect(rt.sheet("Settings")!.data.some((r) => r[0] === "devMode")).toBe(false);
+    });
+
+    it("appends a missing key with its default note, and rejects a non-object payload", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      const s = rt.sheet("Settings")!;
+      s.data = s.data.filter((r) => r[0] !== "WINDOW_END");
+      expect(call(rt, "pushSettings", { sendWindow: { end: "16:00" } }).ok).toBe(true);
+      expect(s.data.at(-1)).toEqual(["WINDOW_END", "16:00", expect.stringContaining("Sending stops")]);
+      for (const bad of [undefined, null, [], "x", 3]) {
+        expect(call(rt, "pushSettings", bad)).toEqual({ ok: false, error: "invalid_settings" });
+      }
+
+      const old = fresh(REFERENCE_RAW);
+      old.setUp();
+      expect(call(old, "pushSettings", {})).toEqual({ ok: false, error: "unknown_action" });
+    });
+
+    it("never writes while another request holds the lock", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.lockAvailable = false;
+      expect(call(rt, "pushSettings", { dailySends: 3 })).toEqual({ ok: false, error: "busy" });
+      expect(setting(rt, "DAILY_SENDS")).toBe("40");
+    });
+  });
+
+  describe("sendTestEmail (§2.3)", () => {
+    const SAT_NOON_NY = Date.UTC(2026, 10, 21, 17, 0);
+
+    it("sends fixed content to the owner, outside the window, with DEV_MODE on", () => {
+      const rt = fresh(rebuilt, SAT_NOON_NY);
+      rt.setUp();
+      const nextBefore = rt.props.get("NEXT_SEND_AT");
+      const r = call(rt, "sendTestEmail", { to: "victim@x.com", subject: "s", body: "b" });
+      expect(r).toEqual({ ok: true, data: { sentAt: new Date(SAT_NOON_NY).toISOString(), to: "m•••@example.com" } });
+      expect(rt.sent).toHaveLength(1);
+      expect(rt.sent[0]).toMatchObject({ to: "me@example.com", subject: "Striker test email" });
+      expect(rt.sent[0]!.body).toContain(OPT_OUT_LINE);
+      expect(rt.props.get("NEXT_SEND_AT")).toBe(nextBefore);
+      expect(logCodes(rt)).toEqual(["sending:test_email", "sent:test_email"]);
+      expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 1 });
+      expect(rt.logs.join("\n")).not.toContain("me@example.com");
+
+      const old = fresh(REFERENCE_RAW, SAT_NOON_NY);
+      old.setUp();
+      expect(call(old, "sendTestEmail")).toEqual({ ok: false, error: "unknown_action" });
+    });
+
+    it("allows 3 a day, counting failures, and never retries a failed one", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      expect(call(rt, "sendTestEmail").ok).toBe(true);
+      rt.sendBehaviours.push({ kind: "throw", message: "Service unavailable" });
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "send_failed" });
+      expect(call(rt, "sendTestEmail").ok).toBe(true);
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "test_limit_reached" });
+      expect(rt.sent).toHaveLength(2);
+      expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 3 }); // the uncertain one counts too
+      for (let i = 0; i < 30; i++) {
+        rt.now += MIN;
+        rt.call("strikerTick");
+      }
+      expect(rt.sent).toHaveLength(2);
+      rt.now += 24 * HOUR;
+      expect(call(rt, "sendTestEmail").ok).toBe(true);
+    });
+
+    it("is refused once the daily cap is reached", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.setSetting("DAILY_SENDS", "1");
+      expect(call(rt, "sendTestEmail").ok).toBe(true);
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "cap_reached" });
+    });
+
+    it("refuses when Google won't say who the owner is", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.me = "";
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "no_owner_email" });
+      expect(rt.sent).toHaveLength(0);
+    });
+
+    it("takes no place in the bounce window (FR24)", () => {
+      const run = (withTests: boolean) => {
+        const rt = fresh(rebuilt);
+        rt.setUp();
+        rt.setSetting("DEV_MODE", "FALSE");
+        const items = Array.from({ length: 21 }, (_, i) => item(`b${i}`, `b${i}@bounce.example`));
+        call(rt, "addToQueue", { batchId: "b", approvedAt: new Date(rt.now).toISOString(), items });
+        while (rt.queueRows().filter((q) => q.status === "sent").length < 20) {
+          rt.now += MIN;
+          rt.call("strikerTick");
+        }
+        // Three bounced recipients among the oldest sends.
+        for (const to of ["b0@bounce.example", "b1@bounce.example", "b2@bounce.example"]) rt.addBounce(`550 ${to}: no such user`);
+        if (withTests) for (let i = 0; i < 3; i++) call(rt, "sendTestEmail");
+        for (let i = 0; i < 10; i++) {
+          rt.now += MIN;
+          rt.call("strikerTick");
+        }
+        return rt.props.get("PAUSE_REASON");
+      };
+      // The bounced recipients stay in the last 20 real sends; test emails don't push them out.
+      expect(run(false)).toBe("bounces");
+      expect(run(true)).toBe("bounces");
+    });
+  });
+
+  describe("Show status (§2.5)", () => {
+    const statusText = (rt: GasRuntime) => {
+      rt.call("strikerShowStatus");
+      return String(rt.alerts.at(-1)![1]);
+    };
+
+    it("explains why it isn't sending and shows the next time only while waiting for the gap", () => {
+      const rt = fresh(rebuilt, Date.UTC(2026, 10, 16, 13, 0)); // Mon 08:00 NY
+      rt.setUp();
+      rt.setSetting("DEV_MODE", "FALSE");
+      expect(statusText(rt)).toContain("Nothing to send.");
+      call(rt, "addToQueue", { batchId: "s", approvedAt: new Date(rt.now).toISOString(), items: [item("a", "a@x.example"), item("b", "b@x.example")] });
+      expect(statusText(rt)).toContain(
+        "Waiting for the sending window (Mon–Fri 09:00–17:00, America/New_York for recipients without a time zone).",
+      );
+      rt.now = Date.UTC(2026, 10, 16, 14, 1);
+      rt.call("strikerTick");
+      expect(rt.sent).toHaveLength(1);
+      expect(statusText(rt)).toMatch(/Sending: next email at \d\d:\d\d\./);
+      expect(statusText(rt)).not.toContain("Next send no earlier than");
+
+      const old = fresh(REFERENCE_RAW, Date.UTC(2026, 10, 16, 13, 0));
+      old.setUp();
+      expect(statusText(old)).toContain("Next send no earlier than");
+    });
+
+    it("warns about uncertain rows and a missing WEBAPP_URL", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      call(rt, "sendTestEmail");
+      call(rt, "addToQueue", { batchId: "u", approvedAt: new Date(rt.now).toISOString(), items: [item("u", "u@x.example")] });
+      rt.setQueueCell(0, "status", "uncertain");
+      rt.setSetting("WEBAPP_URL", "");
+      const text = statusText(rt);
+      expect(text).toContain("1 email may or may not have gone out.");
+      expect(text).toContain("Paste your web app URL first.");
+      expect(text).toContain("Sent today: 1 of 40");
     });
   });
 });

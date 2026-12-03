@@ -8,7 +8,8 @@ that each user deploys into their own Google account. Requirements live in
 
 - `entrypoints/` – extension UI (side panel, options page, background).
 - `shared/` – code used by **both** the extension and Apps Script
-  (`limits.ts`, `optout.ts`, `textSafety.ts`, `types.ts`). Must stay free of
+  (`limits.ts`, `optout.ts`, `textSafety.ts`, `types.ts`, `connection.ts`,
+  `statusText.ts`). Must stay free of
   browser and Apps Script globals.
 - `apps-script/src/` – Apps Script sources. `logic/` is pure and unit-tested;
   `sheet.ts`, `state.ts`, `sender.ts`, `digest.ts` wrap Google services;
@@ -16,10 +17,12 @@ that each user deploys into their own Google account. Requirements live in
 - `scripts/build-gas.mjs` – bundles `apps-script/src/main.ts` into
   `apps-script/dist/Code.js` (esbuild IIFE `Striker` + global wrappers).
 - `reference/Code.js` – the bundle currently deployed (version @5, M2.2).
-  `tests/gas/equivalence.test.ts` applies `INTENDED_FIXES` to it and requires
-  the rebuilt bundle to match that byte for byte and in behaviour. When you
-  intentionally change deployed behaviour, add a fix entry there (or replace
-  the reference with a newly deployed bundle and clear the list).
+  `tests/gas/equivalence.test.ts` applies `INTENDED_FIXES`
+  (`tests/gas/intended-fixes.ts`) to it and requires the rebuilt bundle to
+  match that byte for byte and in behaviour. When you intentionally change
+  deployed behaviour, add a named fix entry there plus a behaviour test that
+  shows the change against the raw reference (or replace the reference with
+  a newly deployed bundle and clear the list).
 
 ## Commands
 

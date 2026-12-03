@@ -1,0 +1,75 @@
+/**
+ * Status wording shared by the Sheet's "Show status" dialog and the side
+ * panel (M3 design §2.5, §5), so both say the same thing.
+ */
+import type { EffectiveWindow, PauseReason, SenderStatus } from "./types";
+
+export const PAUSE_HELP: Record<PauseReason, string> = {
+  user: "Paused by you.",
+  quota: "Paused: Google reported a sending limit. Resume tomorrow.",
+  auth: "Paused: authorization was revoked. Run Striker → Set up / repair to re-authorize, then resume.",
+  bounces: "Paused: 3 or more of the last 20 emails bounced. Check your contact list before resuming.",
+};
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** [1,2,3,4,5] → "Mon–Fri"; [1,3,5] → "Mon, Wed, Fri". */
+export function formatDays(days: readonly number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const name = (d: number) => DAY_NAMES[d] ?? String(d);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const consecutive = sorted.length > 2 && sorted.every((d, i) => i === 0 || d === (sorted[i - 1] ?? -1) + 1);
+  if (consecutive && first !== undefined && last !== undefined) return `${name(first)}–${name(last)}`;
+  return sorted.map(name).join(", ");
+}
+
+/** "Mon–Fri 09:00–17:00" (+ ", Europe/London for recipients without a time zone"). */
+export function formatWindow(window: EffectiveWindow, withTimeZone: boolean): string {
+  const base = `${formatDays(window.days)} ${window.start}–${window.end}`;
+  return withTimeZone ? `${base}, ${window.timeZone} for recipients without a time zone` : base;
+}
+
+/** "14:32" in `timeZone` (the viewer's zone when omitted). */
+export function formatClock(iso: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(
+    new Date(iso),
+  );
+}
+
+export type StatusForText = Pick<
+  SenderStatus,
+  "paused" | "pauseReason" | "idleReason" | "nextSendAt" | "sentToday" | "dailyCap" | "window"
+>;
+
+/**
+ * One line saying what the sender is doing. `nextSendAt` is only shown for
+ * "waiting for gap": in every other state it may be in the past and would
+ * read as overdue.
+ */
+export function statusLine(s: StatusForText, opts: { timeZone?: string; windowTimeZone?: boolean } = {}): string {
+  if (s.paused) return PAUSE_HELP[s.pauseReason ?? "user"];
+  switch (s.idleReason) {
+    case null:
+      return "Sending: next email within a minute.";
+    case "waiting for gap":
+      return s.nextSendAt
+        ? `Sending: next email at ${formatClock(s.nextSendAt, opts.timeZone)}.`
+        : "Sending: next email within a minute.";
+    case "outside window":
+      return `Waiting for the sending window (${formatWindow(s.window, opts.windowTimeZone ?? false)}).`;
+    case "cap reached":
+      return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+    case "nothing queued":
+      return "Nothing to send.";
+    case "paused":
+      return PAUSE_HELP[s.pauseReason ?? "user"];
+  }
+}
+
+/** NFR09 warning, or null when nothing is uncertain. */
+export function uncertainWarning(uncertain: number): string | null {
+  if (uncertain <= 0) return null;
+  const n = uncertain === 1 ? "1 email" : `${uncertain} emails`;
+  return `${n} may or may not have gone out. Striker won't retry them. Check Gmail Sent, then mark them in the Queue tab.`;
+}

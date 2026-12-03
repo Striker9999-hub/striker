@@ -1,13 +1,24 @@
+import { maskEmail } from "../../shared/connection";
+import { type SendSettingsInput, clampSendSettings } from "../../shared/limits";
 import { STATUS_REASONS, type ApiAction, type ApiResponse, type SenderStatus } from "../../shared/types";
-import { countSendsToday } from "./logic/cap";
+import { capReached, countSendsToday } from "./logic/cap";
+import { isValidEmail } from "./logic/email";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
 import { idleReason } from "./logic/plan";
 import { buildQueueRows, countByStatus } from "./logic/queue";
 import { type QueueRow, isPending } from "./logic/rows";
 import { secretsMatch } from "./logic/secret";
-import { parseSettings } from "./logic/settings";
+import { parseSettings, settingsToCells } from "./logic/settings";
+import {
+  MAX_TEST_EMAILS_PER_DAY,
+  TEST_EMAIL_CODE,
+  buildTestEmail,
+  countTestEmailsToday,
+  testEmailId,
+} from "./logic/testEmail";
 import { sha256Hex } from "./digest";
+import { ownerEmail, sendPlainText } from "./sender";
 import {
   appendExclusion,
   appendLog,
@@ -18,10 +29,21 @@ import {
   readSettings,
   userTimeZone,
   writeQueueRow,
+  writeSettings,
 } from "./sheet";
 import * as state from "./state";
+import { SENDER_VERSION } from "./version";
 
-const ACTIONS: readonly ApiAction[] = ["addToQueue", "pause", "resume", "cancel", "getStatus", "addExclusion"];
+const ACTIONS: readonly ApiAction[] = [
+  "addToQueue",
+  "pause",
+  "resume",
+  "cancel",
+  "getStatus",
+  "addExclusion",
+  "pushSettings",
+  "sendTestEmail",
+];
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -70,6 +92,10 @@ export function handleRequest(body: string): ApiResponse {
         return cancel(request.payload, now);
       case "addExclusion":
         return addExclusion(request.payload, now);
+      case "pushSettings":
+        return pushSettings(request.payload);
+      case "sendTestEmail":
+        return sendTestEmail(now);
     }
   } catch {
     console.log(`request failed: ${action}`);
@@ -135,6 +161,50 @@ function addExclusion(payload: unknown, now: Date): ApiResponse {
   return { ok: true, data: { value, skipped } };
 }
 
+/**
+ * M3 §2.2: writes the clamped send settings to the Settings tab (only the
+ * PUSHABLE keys, never DEV_MODE, DEV_ALLOWLIST or WEBAPP_URL) and returns
+ * what the Sheet now holds, so the extension can show any adjusted value.
+ */
+function pushSettings(payload: unknown): ApiResponse {
+  if (!isRecord(payload)) return { ok: false, error: "invalid_settings" };
+  writeSettings(settingsToCells(clampSendSettings(payload as SendSettingsInput)));
+  return { ok: true, data: { settings: parseSettings(readSettings()).send } };
+}
+
+/**
+ * M3 §2.3: a fixed email to the account owner. Counts toward the daily cap,
+ * at most 3 a day, ignores the window, DEV_MODE and the gap (FR23
+ * exception), never changes nextSendAt, and is left out of the bounce check.
+ * Logged "sending" first, so an interrupted send still counts toward the cap;
+ * a failed send is logged "uncertain" and never retried (NFR09).
+ */
+function sendTestEmail(now: Date): ApiResponse {
+  const to = ownerEmail();
+  if (!isValidEmail(to)) return { ok: false, error: "no_owner_email" };
+  const settings = parseSettings(readSettings());
+  const log = readLog();
+  const timeZone = userTimeZone();
+  if (capReached(countSendsToday(log, now, timeZone), settings.send.dailySends)) {
+    return { ok: false, error: "cap_reached" };
+  }
+  const testsToday = countTestEmailsToday(log, now, timeZone);
+  if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: "test_limit_reached" };
+  const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };
+  appendLog({ ...entry, status: "sending" });
+  const email = buildTestEmail();
+  try {
+    sendPlainText(to, email.subject, email.body);
+  } catch {
+    appendLog({ ...entry, status: "uncertain" });
+    console.log("test email failed");
+    return { ok: false, error: "send_failed" };
+  }
+  appendLog({ ...entry, status: "sent" });
+  console.log("test email sent");
+  return { ok: true, data: { sentAt: now.toISOString(), to: maskEmail(to) } };
+}
+
 export function getStatus(now: Date): SenderStatus {
   const settings = parseSettings(readSettings());
   const next = state.getNextSendAt();
@@ -168,5 +238,9 @@ export function getStatus(now: Date): SenderStatus {
       end: sendWindow.end,
       timeZone: sendWindow.fallbackTimeZone ?? timeZone,
     },
+    version: SENDER_VERSION,
+    sheetTimeZone: timeZone,
+    settings: settings.send,
+    allowlistCount: settings.allowlist.size,
   };
 }
