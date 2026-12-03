@@ -43,6 +43,10 @@ describe("Gemini key", () => {
     expect(geminiKeyWarning("AQ.Ab")).toMatch(/too short/);
     expect(geminiKeyWarning(`AQ.Ab ${"x".repeat(48)}`)).toMatch(/spaces/);
     expect(geminiKeyWarning("sk-123")).toMatch(/"AQ\."/);
+    expect(geminiKeyWarning(`AQ.Ab${"x".repeat(48)}…`)).toMatch(/can't be part of an API key/);
+    expect(geminiKeyWarning(`\u200B${GOOD_KEY}\uFEFF`)).toBeNull();
+    await saveGeminiKey(`\u200B${GOOD_KEY}\uFEFF `);
+    expect(await loadGeminiKey()).toBe(GOOD_KEY);
     await saveGeminiKey("sk-123");
     expect(await loadGeminiKey()).toBe("sk-123");
   });

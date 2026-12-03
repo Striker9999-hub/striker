@@ -13,11 +13,24 @@ export const sendSettingsItem = storage.defineItem<SendSettings>("local:sendSett
 });
 
 export async function loadGeminiKey(): Promise<string> {
-  return geminiApiKeyItem.getValue();
+  return cleanGeminiKey(await geminiApiKeyItem.getValue());
+}
+
+/** Invisible characters that copying can add; never part of a key. */
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+
+/** Trims and drops invisible characters (zero-width space, BOM, soft hyphen). */
+export function cleanGeminiKey(key: string): string {
+  return key.replace(INVISIBLE, "").trim();
+}
+
+/** True when the key has anything besides the characters keys are made of. */
+export function hasUnusualKeyCharacters(key: string): boolean {
+  return !/^[A-Za-z0-9._~+/=-]*$/.test(key);
 }
 
 export async function saveGeminiKey(key: string): Promise<void> {
-  const trimmed = key.trim();
+  const trimmed = cleanGeminiKey(key);
   if (trimmed === "") await geminiApiKeyItem.removeValue();
   else await geminiApiKeyItem.setValue(trimmed);
 }
@@ -47,9 +60,12 @@ export async function deleteAllLocalData(): Promise<void> {
  * warning, never blocks saving.
  */
 export function geminiKeyWarning(key: string): string | null {
-  const k = key.trim();
+  const k = cleanGeminiKey(key);
   if (k === "") return null;
   if (/\s/.test(k)) return "The key contains spaces. Check that you copied it correctly.";
+  if (hasUnusualKeyCharacters(k)) {
+    return "The key contains a character that can't be part of an API key. Delete it and paste the key again from Google AI Studio.";
+  }
   if (k.startsWith("AQ.")) return k.length < 20 ? "This key looks too short. Check that you copied the whole key." : null;
   if (!k.startsWith("AIza")) {
     return 'This doesn\'t look like a Gemini API key (they usually start with "AIza" or "AQ."). You can still save it, and use Test key to check it.';

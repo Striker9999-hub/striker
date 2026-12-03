@@ -57,4 +57,30 @@ describe("testGeminiKey", () => {
       new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("a", "AbortError"))));
     expect(await testGeminiKey(KEY)).toMatchObject({ ok: false, kind: "timeout" });
   });
+
+  it("tells a browser block apart from being offline", async () => {
+    const seen: string[] = [];
+    geminiTransport.fetch = async (url, init) => {
+      seen.push(`${init?.mode ?? "cors"} ${url}`);
+      if (init?.mode === "no-cors") return new Response(null, { status: 200 });
+      throw new TypeError("Failed to fetch");
+    };
+    const r = await testGeminiKey(KEY);
+    expect(r).toMatchObject({ ok: false, kind: "blocked" });
+    expect(r.message).toMatch(/generativelanguage\.googleapis\.com/);
+    expect(seen).toEqual([`cors ${GEMINI_TEST_URL}`, "no-cors https://generativelanguage.googleapis.com/"]);
+    expect(seen.join(" ")).not.toContain(KEY);
+  });
+
+  it("drops invisible characters from a pasted key and refuses other unusual ones before calling", async () => {
+    const calls = reply(200, { models: [] });
+    expect(await testGeminiKey(`\uFEFF${KEY}\u200B`)).toMatchObject({ ok: true });
+    expect(calls[0]!.init).toMatchObject({ headers: { "x-goog-api-key": KEY } });
+    for (const bad of [`${KEY}…`, `${KEY}é`, `AQ.Ab\u00A0${"z".repeat(40)}`]) {
+      const r = await testGeminiKey(bad);
+      expect(r).toMatchObject({ ok: false, kind: "bad_characters" });
+      expect(r.message).not.toContain(KEY);
+    }
+    expect(calls).toHaveLength(1);
+  });
 });
