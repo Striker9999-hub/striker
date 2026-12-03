@@ -894,7 +894,7 @@ describe("M3 sender (deployed as 1.1.1, kept as regression tests)", () => {
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.1.1",
+        version: "1.2.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1126,5 +1126,40 @@ describe("M3 sender (deployed as 1.1.1, kept as regression tests)", () => {
       expect(text).toContain("Paste your web app URL first.");
       expect(text).toContain("Sent today: 1 of 40");
     });
+  });
+});
+
+describe("1.2.0: getStatus reports lastTestEmailAt (intended fix)", () => {
+  const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
+  type Reply = { response: { ok: boolean; data?: Record<string, unknown>; error?: string } };
+  const call = (rt: GasRuntime, action: string) => (api(rt, action) as Reply).response;
+  const fresh = (code: string) => {
+    const rt = new GasRuntime(code, { startMs: MON_10AM_NY, seed: 5 });
+    rt.setUp();
+    return rt;
+  };
+
+  it("is missing on the deployed 1.1.1 reference", () => {
+    const data = call(fresh(REFERENCE_RAW), "getStatus").data!;
+    expect(data.version).toBe("1.1.1");
+    expect(data).not.toHaveProperty("lastTestEmailAt");
+  });
+
+  it("reports the latest test email Gmail accepted, never an uncertain one", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.2.0", lastTestEmailAt: null });
+    const first = call(rt, "sendTestEmail").data!.sentAt;
+    expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
+    rt.now += 2 * MIN;
+    rt.sendBehaviours.push({ kind: "throw", message: "Service unavailable" });
+    expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "send_failed" });
+    expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first); // uncertain doesn't count
+    rt.now += 2 * MIN;
+    const third = call(rt, "sendTestEmail").data!.sentAt;
+    expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "test_limit_reached" });
+    expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(third);
+    rt.now += 24 * 60 * MIN; // a day later it still reports the time; the extension decides "today"
+    expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(third);
+    expect(JSON.stringify(call(rt, "getStatus").data)).not.toContain("@");
   });
 });

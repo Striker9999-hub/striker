@@ -158,4 +158,47 @@ describe("SetupApp", () => {
     await click(user, "Back");
     expect(heading()).toMatch(/Step 5 of 10/);
   });
+
+  it("accepts a test email Gmail accepted earlier today when the daily test limit is reached", async () => {
+    const user = userEvent.setup();
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    // The sheet's time zone is the viewer's here, so "a minute ago" is today unless run exactly at midnight.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport([
+      { ok: true, data: status({ sheetTimeZone: zone }) }, // mount: from a 1.1.1 sender, no lastTestEmailAt
+      { ok: false, error: "test_limit_reached" },
+      { ok: true, data: status({ sheetTimeZone: zone, lastTestEmailAt: earlier }) },
+    ]);
+    await setupProgressItem.setValue({ step: "test", completed: [] });
+    render(<SetupApp />);
+    await screen.findByRole("button", { name: "Send test email" });
+    expect(screen.queryByRole("button", { name: "I already received a test email today" })).toBeNull();
+    await click(user, "Send test email");
+    await screen.findByText(/already sent 3 test emails today/);
+    await click(user, "I already received a test email today");
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "sendTestEmail", "getStatus"]);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", false);
+    expect(screen.queryByText(/already sent 3 test emails today/)).toBeNull();
+  });
+
+  it("offers it on arrival only for a test email from today in the Sheet's time zone", async () => {
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    await setupProgressItem.setValue({ step: "test", completed: [] });
+
+    fakeTransport([{ ok: true, data: status({ sheetTimeZone: zone, lastTestEmailAt: new Date(Date.now() - 2 * 86_400_000).toISOString() }) }]);
+    const { unmount } = render(<SetupApp />);
+    await screen.findByRole("button", { name: "Send test email" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("button", { name: "I already received a test email today" })).toBeNull();
+    unmount();
+
+    fakeTransport([{ ok: true, data: status({ sheetTimeZone: zone, lastTestEmailAt: new Date().toISOString() }) }]);
+    render(<SetupApp />);
+    await screen.findByRole("button", { name: "I already received a test email today" });
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+  });
 });

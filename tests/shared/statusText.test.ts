@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type StatusForText, formatDays, statusLine, uncertainWarning } from "@/shared/statusText";
+import { type StatusForText, formatDays, isSameDayIn, statusLine, uncertainWarning } from "@/shared/statusText";
 
 const base: StatusForText = {
   paused: false,
@@ -54,5 +54,21 @@ describe("uncertainWarning", () => {
     expect(uncertainWarning(0)).toBeNull();
     expect(uncertainWarning(1)).toMatch(/^1 email may or may not have gone out\./);
     expect(uncertainWarning(4)).toMatch(/^4 emails may/);
+  });
+});
+
+describe("isSameDayIn", () => {
+  const now = new Date("2026-12-03T23:30:00.000Z"); // 3 Dec in London, 4 Dec in Manila
+  it("compares calendar days in the given time zone", () => {
+    expect(isSameDayIn("2026-12-03T00:10:00.000Z", now, "Europe/London")).toBe(true);
+    expect(isSameDayIn("2026-12-03T00:10:00.000Z", now, "Asia/Manila")).toBe(false);
+    expect(isSameDayIn("2026-12-03T16:30:00.000Z", now, "Asia/Manila")).toBe(true); // 4 Dec 00:30 Manila
+    expect(isSameDayIn("2026-12-02T23:59:00.000Z", now, "Europe/London")).toBe(false);
+  });
+  it("is false for a missing or bad time or zone", () => {
+    expect(isSameDayIn(null, now, "Europe/London")).toBe(false);
+    expect(isSameDayIn(undefined, now, "Europe/London")).toBe(false);
+    expect(isSameDayIn("nope", now, "Europe/London")).toBe(false);
+    expect(isSameDayIn(now.toISOString(), now, "Not/AZone")).toBe(false);
   });
 });

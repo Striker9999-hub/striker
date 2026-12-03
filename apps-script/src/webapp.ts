@@ -15,6 +15,7 @@ import {
   TEST_EMAIL_CODE,
   buildTestEmail,
   countTestEmailsToday,
+  lastTestEmailAt,
   testEmailId,
 } from "./logic/testEmail";
 import { sha256Hex } from "./digest";
@@ -246,5 +247,6 @@ export function getStatus(now: Date): SenderStatus {
     settings: settings.send,
     allowlistCount: settings.allowlist.size,
     needsAuthorization: needsAuthorization(),
+    lastTestEmailAt: lastTestEmailAt(log),
   };
 }

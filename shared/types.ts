@@ -109,6 +109,8 @@ export interface SenderStatus {
   allowlistCount: number;
   /** True while a scope in appsscript.json isn't granted (since 1.1.1; missing on 1.1.0). */
   needsAuthorization?: boolean;
+  /** Latest test email Gmail accepted (SendLog "sent"), or null (since 1.2.0; missing before). */
+  lastTestEmailAt?: string | null;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */

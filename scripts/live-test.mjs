@@ -456,7 +456,12 @@ async function authCheck() {
 
 async function m3Status() {
   const s = await preflight();
-  check("version is 1.1.1", s.version === "1.1.1", String(s.version));
+  check("version is 1.2.0", s.version === "1.2.0", String(s.version));
+  check(
+    "lastTestEmailAt is null or a time",
+    s.lastTestEmailAt === null || (typeof s.lastTestEmailAt === "string" && !Number.isNaN(Date.parse(s.lastTestEmailAt))),
+    String(s.lastTestEmailAt),
+  );
   check("needsAuthorization reported", typeof s.needsAuthorization === "boolean", String(s.needsAuthorization));
   if (s.needsAuthorization) console.log("NOTE: needsAuthorization is true: run Striker → Set up / repair and allow access");
   check("sheetTimeZone is a time zone", typeof s.sheetTimeZone === "string" && s.sheetTimeZone.length > 0, s.sheetTimeZone);

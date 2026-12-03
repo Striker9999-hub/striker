@@ -28,6 +28,22 @@ export function countTestEmailsToday(log: readonly LogEntry[], now: Date, timeZo
 }
 
 /**
+ * When the latest test email that Gmail accepted went out, or null. Only
+ * "sent" rows count: an "uncertain" one may never have arrived. Lets the
+ * wizard accept a test email from earlier today (e.g. setup retried after
+ * the daily test limit), M3 §2.3.
+ */
+export function lastTestEmailAt(log: readonly LogEntry[]): string | null {
+  let best: number | null = null;
+  for (const e of log) {
+    if (e.code !== TEST_EMAIL_CODE || e.status !== "sent") continue;
+    const at = new Date(e.timestamp).getTime();
+    if (!Number.isNaN(at) && (best === null || at > best)) best = at;
+  }
+  return best === null ? null : new Date(best).toISOString();
+}
+
+/**
  * Fixed content, built here: the request can't choose recipient, subject or
  * body, so the secret can't turn the web app into a relay. Carries the
  * opt-out line like every email (NFR16).

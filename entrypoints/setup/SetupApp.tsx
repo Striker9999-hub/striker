@@ -5,7 +5,7 @@ import { GeminiKeySection } from "@/entrypoints/options/OptionsApp";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { WEBAPP_URL_HELP, webAppUrlProblem } from "@/shared/connection";
 import { MAX_DAILY_SENDS } from "@/shared/limits";
-import { AUTHORIZATION_HELP, formatClock } from "@/shared/statusText";
+import { AUTHORIZATION_HELP, formatClock, isSameDayIn } from "@/shared/statusText";
 import type { TestEmailResult } from "@/shared/types";
 import { describeSettings, isSenderVersionSupported, loadSender } from "@/utils/connection";
 import { type SenderError, callSender } from "@/utils/sender";
@@ -410,6 +410,8 @@ function AiKey({ next }: StepProps) {
 }
 
 const UNSURE: ReadonlySet<SenderError["kind"]> = new Set(["offline", "unreadable", "timeout", "send_failed", "internal_error", "other"]);
+/** Refusals after which a test email from earlier today may be what the user needs (status is re-read). */
+const REFUSED_TODAY: ReadonlySet<SenderError["kind"]> = new Set(["test_limit_reached", "cap_reached"]);
 
 function TestEmail({ conn, next }: StepProps) {
   const [busy, setBusy] = useState(false);
@@ -438,12 +440,20 @@ function TestEmail({ conn, next }: StepProps) {
         if (UNSURE.has(r.error.kind)) {
           setUnsure(true);
           await conn.check();
+        } else if (REFUSED_TODAY.has(r.error.kind)) {
+          await conn.check();
         }
       }
     } finally {
       setBusy(false);
     }
   }
+
+  // Sender 1.2.0+: a test email Gmail accepted earlier today, counted in the
+  // Sheet's time zone like the 3-a-day limit (setup retried the same day).
+  const lastAt = conn.status?.lastTestEmailAt ?? null;
+  const earlierToday =
+    !result && arrived !== true && conn.status ? isSameDayIn(lastAt, new Date(), conn.status.sheetTimeZone) : false;
 
   return (
     <>
@@ -455,6 +465,21 @@ function TestEmail({ conn, next }: StepProps) {
         {busy ? "Sending…" : result ? "Send another" : "Send test email"}
       </button>
       {error && <SenderErrorMessage error={error} />}
+      {earlierToday && lastAt && (
+        <div className="notice" role="note">
+          <p>Your sender already sent a test email today, at {formatClock(lastAt)}. If it reached your inbox, you don't need another.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setUnsure(false);
+              setError(null);
+              setArrived(true);
+            }}
+          >
+            I already received a test email today
+          </button>
+        </div>
+      )}
       {unsure && (
         <div className="notice" role="note">
           <p>It may or may not have gone out. Check your inbox (and Spam) before sending another.</p>

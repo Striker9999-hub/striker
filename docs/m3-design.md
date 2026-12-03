@@ -148,6 +148,18 @@ M3 adds:
     settings: SendSettings   // effective, already clamped; includes the window
     allowlistCount: number   // number of DEV_ALLOWLIST entries, not the addresses
 
+1.2.0 adds:
+
+    lastTestEmailAt: string | null   // latest SendLog test_email row with
+                                     // status "sent"; never an uncertain one
+
+The wizard compares it with today in `sheetTimeZone` (the day the 3-a-day
+test limit counts by). When a test email went out today it offers "I
+already received a test email today", so a user who retries setup on the
+same day after hitting `test_limit_reached` isn't stuck. It also shows up
+after a timed-out test email that the sender did log as sent. Older senders
+omit the field; the wizard then offers only the existing buttons.
+
 `sheetTimeZone` is not redundant with `window.timeZone`: when FALLBACK_TZ is
 set they differ, and the wizard shows both. `settings` is what the "Sheet
 differs" prompt (§2.2) compares against; `window` stays as the short form the
@@ -304,7 +316,7 @@ closing the tab never loses work (NFR08). Opening Google pages uses
 | 5 | Connect | Pastes the code → **Connect**. | Parses the code, calls `getStatus`, shows version, Sheet time zone, DEV_MODE and paused state. Maps errors per §1.4. |
 | 6 | Sending pace | Answers "Is this Gmail account new, or rarely used for sending?" Yes → suggested cap 10/day (NFR07), otherwise 40. Can adjust within 1–40. | `pushSettings`, shows the effective values. Records `startingCap` with today's date. |
 | 7 | AI key (optional) | Reuses the Gemini key form and free-tier notice from the options page (Gemini only in v1). Can skip. | Format warning only. |
-| 8 | Test email | Clicks **Send test email**, then confirms "I got it" or "It didn't arrive". Works at any time of day (FR23 exception). | `sendTestEmail`. "Didn't arrive" leads to a checklist: Spam folder, Sent folder, Show status in the Sheet. |
+| 8 | Test email | Clicks **Send test email**, then confirms "I got it" or "It didn't arrive". After an unclear outcome: "It arrived" or "I checked: it didn't arrive". If a test email went out earlier today (`lastTestEmailAt`, 1.2.0): "I already received a test email today". Works at any time of day (FR23 exception). | `sendTestEmail`. "Didn't arrive" leads to a checklist: Spam folder, Sent folder, Show status in the Sheet. |
 | 9 | Done | Explains DEV_MODE: while it is on, only allowlisted addresses receive mail, and the user turns it off by hand in the Settings tab when ready. | Marks setup complete. |
 
 The **template** is a Sheet shared "anyone with the link can view", with the

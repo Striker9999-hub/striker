@@ -41,6 +41,23 @@ export function formatClock(iso: string, timeZone?: string): string {
   );
 }
 
+/**
+ * True when `iso` falls on the same calendar day as `now` in `timeZone`: the
+ * same day boundary the sender uses for its daily counts. False for a
+ * missing or unparsable time.
+ */
+export function isSameDayIn(iso: string | null | undefined, now: Date, timeZone: string): boolean {
+  if (!iso) return false;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return false;
+  const key = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  try {
+    return key(at) === key(now);
+  } catch {
+    return false; // unknown time zone
+  }
+}
+
 export type StatusForText = Pick<
   SenderStatus,
   "paused" | "pauseReason" | "idleReason" | "nextSendAt" | "sentToday" | "dailyCap" | "window"

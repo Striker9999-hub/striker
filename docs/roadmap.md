@@ -119,6 +119,10 @@ Design, decisions and plan: `docs/m3-design.md`.
       have a connection code" shortcut to Connect; Gemini keys in the newer
       `AQ.` format pass the soft check, and "Test key" makes one model-list
       call (key in a header only, fixed messages, never shown).
+- [ ] Sender 1.2.0 (to deploy): `getStatus.lastTestEmailAt`; the wizard
+      offers "I already received a test email today" when a test email
+      went out today in the Sheet's time zone (setup retried after
+      `test_limit_reached`). Three `INTENDED_FIXES` until deployed.
 - [ ] Step 6: live tests, fresh-account run-through.
 
 ## Planned
