@@ -34,7 +34,10 @@ In `chrome.storage.local`, next to the Gemini key (`utils/settings.ts`):
 
 Rules:
 
-- `url` must match `^https://script\.google\.com/macros/s/[A-Za-z0-9_-]{20,}/exec$`.
+- `url` must match `^https://script\.google\.com/(macros|a/macros/<domain>)/s/[A-Za-z0-9_-]{20,}/exec$`,
+  where the `a/macros/<domain>` form is what Google Workspace accounts get
+  (`<domain>`: a DNS name with at least two labels). Decided 3 Dec 2026;
+  the legacy `/a/<domain>/macros/s/…` form is not accepted.
   Anything else (`/dev` URLs, other hosts, query strings) is refused before any
   request, so the secret can never be posted to the wrong place.
 - `secret` must be 64 hex characters. It is only ever sent in a POST body,
@@ -194,7 +197,8 @@ secret once (and only when none exists yet). Changes:
   tab that lacks it. Right after deploying, the user copies the deployment's
   web app URL and pastes it there. The sender never reads `getUrl()`.
 - Setup reads `WEBAPP_URL`, trims it and validates it with the §1.1 rule
-  (`https://script.google.com/macros/s/<id>/exec`, nothing else). If it is
+  (`https://script.google.com/macros/s/<id>/exec`, or the Workspace
+  form `…/a/macros/<domain>/s/<id>/exec`; nothing else). If it is
   **empty**, setup stops **before creating the secret** and explains:
   "Paste your web app URL first. In Apps Script, Deploy → Manage
   deployments → select the web app → copy the **Web app URL** (it ends in
@@ -331,7 +335,7 @@ more permissions than three guided clicks.
   (FR23 exception); it still counts toward the cap.
 - The extension can't turn DEV_MODE off or edit the allowlist in M3, so a
   mistake in the wizard can never mail real contacts.
-- The secret goes only to a validated `script.google.com/macros/s/…/exec` URL,
+- The secret goes only to a validated `script.google.com/…/s/…/exec` URL,
   only in POST bodies, and is never logged (NFR12). Repairing never rotates it.
 - `sendTestEmail` has a fixed recipient and fixed content.
 - Pasted codes, HTML error pages and Sheet responses are data, never

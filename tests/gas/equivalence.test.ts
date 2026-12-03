@@ -850,6 +850,20 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       expect(old.alerts.at(-1)![0]).toBe("Striker setup secret");
     });
 
+    it("accepts a Google Workspace web app URL", () => {
+      const ws = "https://script.google.com/a/macros/example.com/s/AKfycbTestDeployment0123456789abcdef/exec";
+      const rt = fresh(rebuilt);
+      rt.call("strikerSetup");
+      rt.setSetting("WEBAPP_URL", ws);
+      rt.call("strikerSetup");
+      expect(parseConnectionCode(String(rt.alerts.at(-1)![1]).split("\n")[0])).toEqual({
+        url: ws,
+        secret: rt.props.get("SECRET"),
+      });
+      rt.call("strikerShowStatus");
+      expect(lastAlert(rt)).not.toContain("WEBAPP_URL");
+    });
+
     it("repairing never shows or rotates an existing secret", () => {
       const rt = fresh(rebuilt);
       rt.setUp();

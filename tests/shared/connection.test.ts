@@ -9,6 +9,7 @@ import {
 } from "@/shared/connection";
 
 const URL = "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec";
+const WS_URL = "https://script.google.com/a/macros/example.com/s/AKfycbTestDeployment0123456789abcdef/exec";
 const SECRET = "0123456789abcdef".repeat(4);
 const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 const code = (obj: unknown) => CONNECTION_CODE_PREFIX + b64url(JSON.stringify(obj));
@@ -22,7 +23,16 @@ describe("web app URL", () => {
     ["http://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec", false],
     ["https://script.google.com.evil.example/macros/s/AKfycbTestDeployment0123456789abcdef/exec", false],
     ["https://script.google.com/macros/s/short/exec", false],
-    ["https://script.google.com/a/macros/example.com/s/AKfycbTestDeployment0123456789abcdef/exec", false],
+    // Google Workspace accounts
+    [WS_URL, true],
+    ["https://script.google.com/a/macros/sub.Example-Corp.co.uk/s/AKfycbTestDeployment0123456789abcdef/exec", true],
+    ["https://script.google.com/a/macros/example/s/AKfycbTestDeployment0123456789abcdef/exec", false], // one label
+    ["https://script.google.com/a/macros/-bad.com/s/AKfycbTestDeployment0123456789abcdef/exec", false],
+    ["https://script.google.com/a/macros/ex ample.com/s/AKfycbTestDeployment0123456789abcdef/exec", false],
+    ["https://script.google.com/a/macros/evil.com/x/s/AKfycbTestDeployment0123456789abcdef/exec", false],
+    ["https://script.google.com/a/macros/example.com/s/AKfycbTestDeployment0123456789abcdef/dev", false],
+    ["https://script.google.com/a/example.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec", false], // legacy form
+    ["https://script.google.com/a/macros/example.com@evil.com/s/AKfycbTestDeployment0123456789abcdef/exec", false],
   ])("isValidWebAppUrl(%s) = %s", (url, ok) => {
     expect(isValidWebAppUrl(url)).toBe(ok);
   });
@@ -32,6 +42,8 @@ describe("web app URL", () => {
     ["   ", "empty"],
     [` ${URL}\n`, null],
     [URL.replace("/exec", "/dev"), "dev"],
+    [WS_URL, null],
+    [WS_URL.replace("/exec", "/dev"), "dev"],
     [`${URL.replace("/exec", "/dev")}?usp=x`, "dev"],
     ["https://script.google.com/macros/library/d/abc/1", "invalid"],
     ["not a url", "invalid"],
@@ -53,6 +65,10 @@ describe("connection code", () => {
       const url = URL.replace("AKfycb", `AKfycb${"x".repeat(n)}`);
       expect(parseConnectionCode(formatConnectionCode(url, SECRET))).toEqual({ url, secret: SECRET });
     }
+  });
+
+  it("round-trips a Google Workspace URL", () => {
+    expect(parseConnectionCode(formatConnectionCode(WS_URL, SECRET))).toEqual({ url: WS_URL, secret: SECRET });
   });
 
   it("refuses to format invalid values", () => {

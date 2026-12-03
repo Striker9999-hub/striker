@@ -6,8 +6,19 @@
  * globals, so base64url is done here for the ASCII-only payload.
  */
 
-/** The only URL the secret may ever be posted to: a deployed web app's /exec link. */
-export const WEBAPP_URL_PATTERN = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+/** A DNS name with at least two labels, as Google Workspace puts in its web app URLs. */
+const DOMAIN = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+";
+/** "macros" for personal accounts, "a/macros/<domain>" for Google Workspace accounts. */
+const MACROS = `(?:macros|a/macros/${DOMAIN})`;
+
+/**
+ * The only URL the secret may ever be posted to: a deployed web app's /exec
+ * link on script.google.com, either
+ * https://script.google.com/macros/s/<id>/exec or (Workspace)
+ * https://script.google.com/a/macros/<domain>/s/<id>/exec.
+ */
+export const WEBAPP_URL_PATTERN = new RegExp(`^https://script\\.google\\.com/${MACROS}/s/[A-Za-z0-9_-]{20,}/exec$`);
+const DEV_URL_PATTERN = new RegExp(`^https://script\\.google\\.com/${MACROS}/s/[^/?#]+/dev(?:[?#].*)?$`);
 export const SECRET_PATTERN = /^[0-9a-f]{64}$/;
 export const CONNECTION_CODE_PREFIX = "striker1.";
 
@@ -31,7 +42,7 @@ export function webAppUrlProblem(raw: string | undefined): WebAppUrlProblem | nu
   const value = (raw ?? "").trim();
   if (value === "") return "empty";
   if (isValidWebAppUrl(value)) return null;
-  if (/^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/dev(?:[?#].*)?$/.test(value)) return "dev";
+  if (DEV_URL_PATTERN.test(value)) return "dev";
   return "invalid";
 }
 
@@ -43,7 +54,7 @@ const WHERE_TO_FIND =
 export const WEBAPP_URL_HELP: Record<WebAppUrlProblem, string> = {
   empty: `Paste your web app URL first. ${WHERE_TO_FIND}`,
   dev: `WEBAPP_URL is the /dev test URL, which only works for you in the editor. ${WHERE_TO_FIND}`,
-  invalid: `WEBAPP_URL isn't a web app URL (https://script.google.com/macros/s/…/exec). ${WHERE_TO_FIND}`,
+  invalid: `WEBAPP_URL isn't a web app URL (https://script.google.com/macros/s/…/exec, or …/a/macros/<your domain>/s/…/exec for Google Workspace). ${WHERE_TO_FIND}`,
 };
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
