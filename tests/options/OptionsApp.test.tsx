@@ -123,7 +123,7 @@ describe("OptionsApp: connection (M3)", () => {
     expect(await loadSender()).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Connect" }));
-    await screen.findByText("Connected to your sender (version 1.1.0).");
+    await screen.findByText("Connected to your sender (version 1.1.1).");
     expect(screen.getByText("AKfy…cdef")).toBeTruthy();
     expect(screen.getByText("••••••••cdef")).toBeTruthy();
     expect(document.body.innerHTML).not.toContain(SECRET);
@@ -215,6 +215,13 @@ describe("OptionsApp: connection (M3)", () => {
     await screen.findByText("Saved and sent to your sender.");
     expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 25 } });
     expect(screen.queryByRole("group", { name: "Settings differ" })).toBeNull();
+  });
+
+  it("tells the user to allow access when a scope is missing", async () => {
+    await connected(status({ needsAuthorization: true }));
+    fakeTransport([{ ok: true, data: status({ needsAuthorization: true }) }]);
+    render(<OptionsApp />);
+    expect((await screen.findByText(/Google access is incomplete/)).textContent).toMatch(/Set up \/ repair/);
   });
 
   it("flags an older sender", async () => {

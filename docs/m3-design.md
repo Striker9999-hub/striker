@@ -88,9 +88,24 @@ old one stops working."
 
 Google's own error pages carry no CORS header, so an extension page can't
 read them: `fetch` throws the same `TypeError` as when offline. S1 showed
-this for the unknown-deployment 404; the sign-in, access-denied and
-authorization-required pages are assumed to behave the same and are checked
-during the scope rollout (§7, live). Decided: no
+this for the unknown-deployment 404; the sign-in and access-denied pages
+are assumed to behave the same.
+
+**A scope added by an update does not produce a Google page** (seen live
+on 3 Dec 2026 with `userinfo.email`). Google's granular consent lets the
+web app run with only some scopes granted: the new deployment answered
+`getStatus` with normal JSON, and only the call that needed the missing
+scope (`Session.getEffectiveUser()`) threw, which first surfaced as
+`internal_error`. Neither Set up / repair nor running `strikerSetup` from
+the editor asked for the scope. So since 1.1.1: `getStatus` reports
+`needsAuthorization` (from `ScriptApp.getAuthorizationInfo(FULL)`), and the
+options page, side panel and Show status then say "Open the Sheet → Striker
+→ Set up / repair and allow access"; actions that need a missing scope
+return `needs_authorization`; and Set up / repair calls
+`ScriptApp.requireAllScopes(FULL)` first, which makes Google show its
+consent prompt (§2.3).
+
+Decided: no
 host permission to read them. Instead, after a `TypeError` the extension
 sends one `fetch(url, { mode: "no-cors" })`. That resolves (with an opaque
 response) when Google is reachable and throws when it isn't, which separates
@@ -105,6 +120,7 @@ response is read, shown or logged.
 | `unauthorized` | "The secret doesn't match. If you generated a new one, paste the new connection code." |
 | `busy` | Retry once after 3 s (`getStatus`/`pushSettings` only), then "The sender is busy, try again in a minute." |
 | `unknown_action` | "Your sender is older than this extension. Update it." (see §4) |
+| `needs_authorization` (or `getStatus().needsAuthorization`) | "Your sender needs a Google permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access, then try again." |
 | `internal_error` | "The sender hit an error. Open the Sheet → Striker → Show status." |
 | Readable reply that isn't JSON (not seen in S1; defensive) | Same checklist as the `no-cors` row. |
 
@@ -176,16 +192,30 @@ No payload. The sender:
    entries with code `test_email`, so owner emails never take places in the
    "last 20 sends" window that FR24 counts bounces over.
 6. Returns `{ sentAt, to: "g•••@gmail.com" }` (masked).
-7. Errors: `cap_reached`, `test_limit_reached`, `no_owner_email` (Google
-   returned no address for the owner) and `send_failed` (Gmail threw; logged
+7. Errors: `needs_authorization` (a scope isn't granted, or reading the
+   owner's address threw; checked first, nothing logged or sent),
+   `cap_reached`, `test_limit_reached`, `no_owner_email` (Google returned no
+   address for the owner) and `send_failed` (Gmail threw; logged
    `uncertain`, never retried). The extension maps them in step 4.
 
 **New OAuth scope (decided):** `https://www.googleapis.com/auth/userinfo.email`,
-added to `oauthScopes` in `appsscript.json`. Time-driven triggers run the
-latest pushed code, so after a push with the new scope the 1-minute tick
-fails until the owner re-authorizes. Rollout: pause the sender → `clasp push`
-→ owner runs Striker → Set up / repair and allows access → redeploy the web
-app as a new version → resume.
+added to `oauthScopes` in `appsscript.json`.
+
+**What actually happens when an update adds a scope (3 Dec 2026):** with
+granular consent nothing stops working at once and Google asks for nothing.
+Code that doesn't use the new scope (the tick, `getStatus`, setup) keeps
+running; only calls that need it throw. Google doesn't prompt on its own,
+neither from the menu nor from the editor. Hence, since 1.1.1:
+
+- Set up / repair starts with `ScriptApp.requireAllScopes(FULL)`. When a
+  scope is missing, that ends the run and shows Google's consent prompt;
+  once the owner allows access, running Set up / repair again completes.
+- `getStatus().needsAuthorization` and Show status tell the owner to do
+  that; `sendTestEmail` returns `needs_authorization` instead of failing.
+
+Rollout: pause the sender → `clasp push` → new web-app version → owner runs
+Striker → Set up / repair, allows access in Google's prompt, runs Set up /
+repair again → `getStatus` shows `needsAuthorization: false` → resume.
 
 ### 2.4 Sheet menu: connection code
 
@@ -295,8 +325,9 @@ more permissions than three guided clicks.
   sender". In M3 that means copying the new `Code.js` into the project and
   creating a **new version** of the existing deployment (Deploy → Manage
   deployments → Edit → New version), which keeps the URL and secret. When an
-  update adds a scope, the instructions include re-authorizing (§2.3), and the
-  §1.4 checklist (item 3) covers it if skipped. A guided
+  update adds a scope, the instructions include running Set up / repair and
+  allowing access (§2.3); if skipped, `needsAuthorization` makes the options
+  page and side panel say so. A guided
   updater can come later.
 
 ## 5. Options page and side panel
@@ -360,8 +391,9 @@ more permissions than three guided clicks.
   status texts run in the mocked runtime harness.
 - **Live** (`scripts/live-test.mjs`): `test-email`, `push-settings` (including
   out-of-range values and an attempt to send `DEV_MODE`), `status` shows
-  `version`; during the scope rollout, confirm the not-yet-re-authorized
-  sender shows the checklist from §1.4.
+  `version` and `needsAuthorization`. During the scope rollout (3 Dec 2026)
+  the not-yet-authorized sender answered JSON, not a Google page (§1.4);
+  `auth-check` documents that.
 - **Manual:** wizard run on a fresh Google account; then NFR20 with 3–5 people
   (can follow M3, but before store submission).
 

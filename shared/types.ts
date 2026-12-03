@@ -107,6 +107,8 @@ export interface SenderStatus {
   settings: SendSettings;
   /** Number of DEV_ALLOWLIST entries, never the addresses. */
   allowlistCount: number;
+  /** True while a scope in appsscript.json isn't granted (since 1.1.1; missing on 1.1.0). */
+  needsAuthorization?: boolean;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */

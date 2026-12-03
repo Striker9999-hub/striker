@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
-import { statusLine, uncertainWarning } from "@/shared/statusText";
+import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { isSenderVersionSupported, maskDeploymentId, maskSecret } from "@/utils/connection";
 
@@ -101,6 +101,11 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
         <p className="warning" role="status">
           {warning}
         </p>
+      )}
+      {status?.needsAuthorization && (
+        <div className="notice" role="note">
+          {AUTHORIZATION_HELP}
+        </div>
       )}
       {needsUpdate && (
         <div className="notice" role="note">

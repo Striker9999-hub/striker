@@ -151,6 +151,8 @@ export class GasRuntime {
   sendBehaviours: SendBehaviour[] = [];
   lockAvailable = true;
   alertAnswer = "OK";
+  /** Scopes the owner hasn't granted yet (granular consent). */
+  missingScopes: string[] = [];
   uuidCounter = 0;
   private ctx: vm.Context;
   private ctxError: ErrorConstructor;
@@ -369,9 +371,30 @@ export class GasRuntime {
         search: (q: string, start: number, max: number) => host.search(q, start, max),
       },
       Session: {
-        getEffectiveUser: () => ({ getEmail: () => host.me }),
+        getEffectiveUser: () => ({
+          getEmail: () => {
+            if (host.missingScopes.includes("https://www.googleapis.com/auth/userinfo.email")) {
+              throw new host.ctxError("You do not have permission to call Session.getEffectiveUser");
+            }
+            return host.me;
+          },
+        }),
       },
       ScriptApp: {
+        AuthMode: { FULL: "FULL" },
+        AuthorizationStatus: { REQUIRED: "REQUIRED", NOT_REQUIRED: "NOT_REQUIRED" },
+        getAuthorizationInfo: (mode: string) => {
+          if (mode !== "FULL") throw new Error("unexpected auth mode");
+          return { getAuthorizationStatus: () => (host.missingScopes.length ? "REQUIRED" : "NOT_REQUIRED") };
+        },
+        /** Real Apps Script ends the run and shows the consent prompt; granting is up to the test. */
+        requireAllScopes: (mode: string) => {
+          if (mode !== "FULL") throw new Error("unexpected auth mode");
+          if (host.missingScopes.length) {
+            host.alerts.push(["[consent prompt]", [...host.missingScopes]]);
+            throw new host.ctxError("Authorization is required to perform that action.");
+          }
+        },
         getProjectTriggers: () => host.triggers.map((h) => ({ getHandlerFunction: () => h, __h: h })),
         deleteTrigger: (t: { __h: string }) => {
           const i = host.triggers.indexOf(t.__h);

@@ -908,7 +908,8 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.1.0",
+        version: "1.1.1",
+        needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
         settings: {
@@ -1063,6 +1064,62 @@ describe("M3 sender changes (intended fixes against @5)", () => {
       // The bounced recipients stay in the last 20 real sends; test emails don't push them out.
       expect(run(false)).toBe("bounces");
       expect(run(true)).toBe("bounces");
+    });
+  });
+
+  describe("scopes added by an update (granular consent, §2.3)", () => {
+    const EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email";
+
+    it("setup asks for missing scopes before doing anything else", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      const secret = rt.props.get("SECRET");
+      rt.missingScopes = [EMAIL_SCOPE];
+      const before = JSON.stringify(rt.snapshot().sheets);
+      expect(rt.call("strikerSetup")).toEqual({ threw: "Authorization is required to perform that action." });
+      expect(rt.alerts.at(-1)).toEqual(["[consent prompt]", [EMAIL_SCOPE]]);
+      expect(JSON.stringify(rt.snapshot().sheets)).toBe(before);
+      expect(rt.props.get("SECRET")).toBe(secret);
+
+      rt.missingScopes = []; // the owner allowed access
+      expect(rt.call("strikerSetup")).not.toHaveProperty("threw");
+      expect(lastAlert(rt)).toContain("Striker is set up.");
+
+      const old = fresh(REFERENCE_RAW);
+      old.missingScopes = [EMAIL_SCOPE];
+      old.call("strikerSetup");
+      expect(old.props.get("SECRET")).toMatch(/^[0-9a-f]{64}$/); // @5 never asked
+    });
+
+    it("getStatus reports needsAuthorization and Show status says what to do", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      expect(call(rt, "getStatus").data).toMatchObject({ needsAuthorization: false });
+      rt.missingScopes = [EMAIL_SCOPE];
+      expect(call(rt, "getStatus").data).toMatchObject({ needsAuthorization: true });
+      rt.call("strikerShowStatus");
+      expect(lastAlert(rt)).toContain("Set up / repair and allow access");
+    });
+
+    it("sendTestEmail returns needs_authorization, sends nothing and logs nothing", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.missingScopes = [EMAIL_SCOPE];
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "needs_authorization" });
+      expect(rt.sent).toHaveLength(0);
+      expect(logCodes(rt)).toEqual([]);
+      rt.missingScopes = [];
+      expect(call(rt, "sendTestEmail").ok).toBe(true);
+    });
+
+    it("maps a throwing owner lookup to needs_authorization, not internal_error", () => {
+      // Granted per getAuthorizationInfo, but Session still throws (the live case of 3 Dec 2026).
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.eval(`void (ScriptApp.getAuthorizationInfo = () => ({ getAuthorizationStatus: () => "NOT_REQUIRED" }))`);
+      rt.missingScopes = [EMAIL_SCOPE];
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "needs_authorization" });
+      expect(rt.sent).toHaveLength(0);
     });
   });
 

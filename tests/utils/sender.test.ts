@@ -88,6 +88,7 @@ describe("callSender", () => {
     ["send_failed", "send_failed", /may or may not have gone out/],
     ["no_owner_email", "no_owner_email", /allow access/],
     ["invalid_settings", "invalid_settings", /didn't accept/],
+    ["needs_authorization", "needs_authorization", /Set up \/ repair and allow access/],
     ["something_new", "other", /\(something_new\)/],
   ])("maps %s", async (code, kind, message) => {
     t = fakeTransport([{ ok: false, error: code }]);

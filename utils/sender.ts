@@ -35,6 +35,7 @@ export type SenderErrorKind =
   | "send_failed"
   | "no_owner_email"
   | "invalid_settings"
+  | "needs_authorization"
   | "other";
 
 export interface SenderError {
@@ -83,6 +84,8 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other">, string> = {
   no_owner_email:
     "Your sender couldn't read your Google account's address. In the Sheet, run Striker → Set up / repair and allow access, then try again.",
   invalid_settings: "Your sender didn't accept these settings.",
+  needs_authorization:
+    "Your sender needs a Google permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access, then try again.",
 };
 
 const API_ERRORS: Record<string, SenderErrorKind> = {
@@ -95,6 +98,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   send_failed: "send_failed",
   no_owner_email: "no_owner_email",
   invalid_settings: "invalid_settings",
+  needs_authorization: "needs_authorization",
 };
 
 export function senderError(kind: SenderErrorKind, code?: string): SenderError {

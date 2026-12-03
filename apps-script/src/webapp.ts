@@ -18,6 +18,7 @@ import {
   testEmailId,
 } from "./logic/testEmail";
 import { sha256Hex } from "./digest";
+import { needsAuthorization } from "./auth";
 import { ownerEmail, sendPlainText } from "./sender";
 import {
   appendExclusion,
@@ -180,7 +181,9 @@ function pushSettings(payload: unknown): ApiResponse {
  * a failed send is logged "uncertain" and never retried (NFR09).
  */
 function sendTestEmail(now: Date): ApiResponse {
+  if (needsAuthorization()) return { ok: false, error: "needs_authorization" };
   const to = ownerEmail();
+  if (to === null) return { ok: false, error: "needs_authorization" };
   if (!isValidEmail(to)) return { ok: false, error: "no_owner_email" };
   const settings = parseSettings(readSettings());
   const log = readLog();
@@ -242,5 +245,6 @@ export function getStatus(now: Date): SenderStatus {
     sheetTimeZone: timeZone,
     settings: settings.send,
     allowlistCount: settings.allowlist.size,
+    needsAuthorization: needsAuthorization(),
   };
 }

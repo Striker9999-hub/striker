@@ -11,6 +11,10 @@ export const PAUSE_HELP: Record<PauseReason, string> = {
   bounces: "Paused: 3 or more of the last 20 emails bounced. Check your contact list before resuming.",
 };
 
+/** Shown when getStatus reports needsAuthorization (a scope added by an update isn't granted yet). */
+export const AUTHORIZATION_HELP =
+  "Google access is incomplete: an update needs a permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access.";
+
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** [1,2,3,4,5] → "Mon–Fri"; [1,3,5] → "Mon, Wed, Fri". */

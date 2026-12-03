@@ -5,9 +5,16 @@ export function sendPlainText(to: string, subject: string, body: string): void {
   GmailApp.sendEmail(to, subject, body);
 }
 
-/** The account the sender runs as (needs the userinfo.email scope). "" if Google won't say. */
-export function ownerEmail(): string {
-  return Session.getEffectiveUser().getEmail() ?? "";
+/**
+ * The account the sender runs as. Needs the userinfo.email scope: returns
+ * null when the call throws (scope not granted), "" when Google won't say.
+ */
+export function ownerEmail(): string | null {
+  try {
+    return Session.getEffectiveUser().getEmail() ?? "";
+  } catch {
+    return null;
+  }
 }
 
 /** Gmail's after: is day-granular, so search from the day before. */

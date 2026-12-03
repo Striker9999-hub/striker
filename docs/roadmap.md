@@ -88,8 +88,13 @@ Design, decisions and plan: `docs/m3-design.md`.
       cap, outside the window, out of the bounce window); `WEBAPP_URL` row,
       connection code in setup and Generate new secret; Show status idle
       reason and warnings; `userinfo.email` scope. 12 `INTENDED_FIXES`
-      entries with behaviour tests. Left: rollout per design §2.3 and the
-      live tests (§7).
+      entries with behaviour tests. Live 3 Dec 2026 (1.1.0 deployed):
+      `m3-status` and `push-settings` passed; `test-email` failed because
+      Google's granular consent never asked for `userinfo.email`. Fixed in
+      1.1.1: Set up / repair forces the consent prompt
+      (`requireAllScopes`), `getStatus().needsAuthorization`,
+      `needs_authorization` instead of `internal_error`. Left: deploy 1.1.1,
+      allow access, `test-email`, new reference.
 - [x] Step 4: extension connection. `utils/sender.ts` (POST text/plain,
       20 s timeout, retries only for `getStatus`/`pushSettings`, busy retry,
       `no-cors` probe, §1.4 messages), `utils/connection.ts` (stored

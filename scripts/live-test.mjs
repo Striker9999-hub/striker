@@ -417,9 +417,9 @@ async function testBounce() {
 // ---------- M3 (design §7) ----------
 
 /**
- * Between `clasp push` + new web-app version and re-authorization: the web
- * app should answer with a Google page, not JSON (the extension shows the
- * §1.4 checklist for it). Node can read the page; the extension can't (CORS).
+ * Between `clasp push` + new web-app version and re-authorization: reports
+ * whether the web app answers with a Google page (extension: §1.4 checklist)
+ * or with JSON that reports needsAuthorization. Node can read either.
  */
 async function authCheck() {
   const res = await fetchRetryingConnect(env.STRIKER_WEBAPP_URL, {
@@ -435,12 +435,21 @@ async function authCheck() {
   } catch {}
   const title = /<title>([^<]*)<\/title>/i.exec(text)?.[1]?.trim() ?? "(no title)";
   console.log(`HTTP ${res.status}, ${json ? "JSON" : `page "${title}"`}, CORS header: ${res.headers.get("access-control-allow-origin") ?? "none"}`);
-  check("not-yet-re-authorized sender answers with a Google page, not JSON", json === null, json ? JSON.stringify(json).slice(0, 120) : "");
+  // Seen 3 Dec 2026: granular consent keeps the web app answering JSON while a new
+  // scope is missing; the sender reports it as needsAuthorization (since 1.1.1).
+  if (json === null) {
+    check("missing scope: Google page (extension shows the §1.4 checklist)", true);
+  } else {
+    check("missing scope: JSON reply reports it", json.ok === true && "needsAuthorization" in (json.data ?? {}), JSON.stringify(json.data?.needsAuthorization));
+    console.log(`needsAuthorization: ${json.data?.needsAuthorization}`);
+  }
 }
 
 async function m3Status() {
   const s = await preflight();
-  check("version is 1.1.0", s.version === "1.1.0", String(s.version));
+  check("version is 1.1.1", s.version === "1.1.1", String(s.version));
+  check("needsAuthorization reported", typeof s.needsAuthorization === "boolean", String(s.needsAuthorization));
+  if (s.needsAuthorization) console.log("NOTE: needsAuthorization is true: run Striker → Set up / repair and allow access");
   check("sheetTimeZone is a time zone", typeof s.sheetTimeZone === "string" && s.sheetTimeZone.length > 0, s.sheetTimeZone);
   check("settings are the effective send settings", typeof s.settings?.dailySends === "number" && Array.isArray(s.settings?.sendWindow?.days), JSON.stringify(s.settings));
   check("allowlistCount is a number", Number.isInteger(s.allowlistCount), String(s.allowlistCount));

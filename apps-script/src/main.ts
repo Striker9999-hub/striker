@@ -10,9 +10,10 @@ import {
   MIN_GAP_MINUTES,
 } from "../../shared/limits";
 import { WEBAPP_URL_HELP, formatConnectionCode, webAppUrlProblem } from "../../shared/connection";
-import { statusLine, uncertainWarning } from "../../shared/statusText";
+import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "../../shared/statusText";
 import { tick } from "./scheduler";
 import { getStatus, handleRequest } from "./webapp";
+import { requireAllScopes } from "./auth";
 import { ensureSheets, readSettings } from "./sheet";
 import { generateSecret, getSecret } from "./state";
 
@@ -60,6 +61,9 @@ function webAppUrlOrExplain(): string | null {
  * code once. Repairing never rotates an existing secret.
  */
 export function strikerSetup(): void {
+  // Granular consent: without this, Google never asks for a scope added by
+  // an update (seen live with userinfo.email, 3 Dec 2026).
+  requireAllScopes();
   ensureSheets();
   for (const trigger of ScriptApp.getProjectTriggers()) {
     if (trigger.getHandlerFunction() === TICK_HANDLER) ScriptApp.deleteTrigger(trigger);
@@ -100,7 +104,11 @@ function showCode(url: string, secret: string): void {
 export function strikerShowStatus(): void {
   const s = getStatus(new Date());
   const urlProblem = webAppUrlProblem(readSettings().WEBAPP_URL);
-  const warnings = [uncertainWarning(s.counts.uncertain), urlProblem && WEBAPP_URL_HELP[urlProblem]].filter(
+  const warnings = [
+    s.needsAuthorization && AUTHORIZATION_HELP,
+    uncertainWarning(s.counts.uncertain),
+    urlProblem && WEBAPP_URL_HELP[urlProblem],
+  ].filter(
     (w): w is string => Boolean(w),
   );
   const lines = [

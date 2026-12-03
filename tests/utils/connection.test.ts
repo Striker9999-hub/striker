@@ -33,7 +33,7 @@ describe("connection", () => {
       url: URL,
       secret: SECRET,
       connectedAt: now.toISOString(),
-      lastCheck: { at: now.toISOString(), ok: true, version: "1.1.0" },
+      lastCheck: { at: now.toISOString(), ok: true, version: "1.1.1" },
     });
     expect(await browser.storage.sync.get(null)).toEqual({});
   });
@@ -64,7 +64,7 @@ describe("connection", () => {
     fakeTransport([new TypeError("x"), new TypeError("x"), new TypeError("x")], { probe: false });
     const r = await checkSender(new Date("2026-12-04T00:00:00Z"));
     expect(r).toMatchObject({ ok: false, error: { kind: "offline" } });
-    expect((await loadSender())?.lastCheck).toEqual({ at: "2026-12-04T00:00:00.000Z", ok: false, version: "1.1.0" });
+    expect((await loadSender())?.lastCheck).toEqual({ at: "2026-12-04T00:00:00.000Z", ok: false, version: "1.1.1" });
   });
 
   it("ignores a tampered store and is cleared by delete-all", async () => {
