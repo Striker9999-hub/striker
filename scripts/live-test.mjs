@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseConnectionCode } from "../shared/connection.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE_FILE = resolve(root, ".live-test-state.json");
@@ -35,9 +36,17 @@ function loadEnv() {
     const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "");
   }
+  // Preferred since M3: the connection code the Sheet shows (it holds URL and
+  // secret). It overrides STRIKER_WEBAPP_URL and STRIKER_SECRET.
+  if (env.STRIKER_CONNECTION_CODE) {
+    const conn = parseConnectionCode(env.STRIKER_CONNECTION_CODE);
+    if (!conn) fail(".env.test: STRIKER_CONNECTION_CODE isn't a valid Striker connection code");
+    env.STRIKER_WEBAPP_URL = conn.url;
+    env.STRIKER_SECRET = conn.secret;
+  }
   const need = ["STRIKER_WEBAPP_URL", "STRIKER_SECRET", "STRIKER_TEST_TO"];
   const missing = need.filter((k) => !env[k]);
-  if (missing.length) fail(`.env.test: fill in ${missing.join(", ")}`);
+  if (missing.length) fail(`.env.test: fill in STRIKER_CONNECTION_CODE (or ${missing.join(", ")})`);
   if (!/^[0-9a-f]{64}$/.test(env.STRIKER_SECRET)) fail(".env.test: STRIKER_SECRET should be 64 hex characters");
   return env;
 }
