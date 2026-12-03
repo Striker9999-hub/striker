@@ -6,6 +6,11 @@ import {
   MIN_GAP_MINUTES,
   type SendSettings,
 } from "@/shared/limits";
+import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
+import { describeSettings, settingsDiffer } from "@/utils/connection";
+import type { SenderError } from "@/utils/sender";
+import { ConnectionSection } from "./ConnectionSection";
 import {
   deleteAllLocalData,
   geminiKeyWarning,
@@ -24,12 +29,17 @@ const WEEKDAYS: readonly [number, string][] = [
 ];
 
 export function OptionsApp() {
+  const conn = useSenderConnection();
   return (
     <main>
       <h1>Striker settings</h1>
-      <p className="muted">Everything on this page is stored only in this browser.</p>
+      <p className="muted">
+        Everything on this page is stored only in this browser. Sending settings are also sent to your own Google
+        Sheet.
+      </p>
+      <ConnectionSection conn={conn} />
       <GeminiKeySection />
-      <SendingSection />
+      <SendingSection conn={conn} />
       <DeleteSection />
     </main>
   );
@@ -150,28 +160,74 @@ function adjustments(form: SendForm, saved: SendSettings): string[] {
   return out;
 }
 
-function SendingSection() {
+/**
+ * M3 §2.2: the Sheet is the source of truth. Saving pushes to the sender
+ * when connected; when the Sheet was edited by hand, both are shown and the
+ * user picks. Nothing is overwritten silently.
+ */
+function SendingSection({ conn }: { conn: SenderConnection }) {
   const id = useId();
   const [form, setForm] = useState<SendForm | null>(null);
+  const [stored, setStored] = useState<SendSettings | null>(null);
   const [status, setStatus] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
+  const [pushError, setPushError] = useState<SenderError | null>(null);
 
   useEffect(() => {
-    void loadSendSettings().then((s) => setForm(toForm(s)));
+    void loadSendSettings().then((s) => {
+      setStored(s);
+      setForm(toForm(s));
+    });
   }, []);
 
-  if (!form) return <section aria-busy="true">Loading…</section>;
+  if (!form || !stored) return <section aria-busy="true">Loading…</section>;
+
+  const connected = Boolean(conn.sender);
+  const sheet = connected ? conn.status?.settings : undefined;
+  const differs = sheet !== undefined && settingsDiffer(stored, sheet);
 
   const set = (patch: Partial<SendForm>) => {
     setForm({ ...form, ...patch });
     setStatus("");
     setNotes([]);
+    setPushError(null);
   };
+
+  /** Saves locally, then (when connected) pushes and keeps what the Sheet stored. */
+  async function saveAndPush(input: unknown, formForNotes: SendForm): Promise<void> {
+    let saved = await saveSendSettings(input);
+    setPushError(null);
+    if (!connected) {
+      setStatus("Saved in this browser. Not yet sent to your sender: connect it above.");
+    } else {
+      const r = await conn.pushSettings(saved);
+      if (r.ok) {
+        saved = await saveSendSettings(r.data.settings);
+        setStatus("Saved and sent to your sender.");
+      } else {
+        setStatus("Saved in this browser, but not sent to your sender.");
+        setPushError(r.error);
+      }
+    }
+    setStored(saved);
+    setNotes(adjustments(formForNotes, saved));
+    setForm(toForm(saved));
+  }
+
+  async function applySheetValues() {
+    if (!sheet) return;
+    const saved = await saveSendSettings(sheet);
+    setStored(saved);
+    setForm(toForm(saved));
+    setNotes([]);
+    setPushError(null);
+    setStatus("Using your Sheet's values.");
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!form) return;
-    const saved = await saveSendSettings({
+    await saveAndPush({
       dailySends: numberOrUndefined(form.dailySends),
       gapRangeMinutes: [numberOrUndefined(form.gapMin), numberOrUndefined(form.gapMax)],
       sendWindow: {
@@ -180,10 +236,7 @@ function SendingSection() {
         end: form.end,
         fallbackTimeZone: form.fallbackTimeZone.trim() || null,
       },
-    });
-    setNotes(adjustments(form, saved));
-    setForm(toForm(saved));
-    setStatus("Sending settings saved.");
+    }, form);
   }
 
   const toggleDay = (day: number) =>
@@ -197,6 +250,23 @@ function SendingSection() {
         random gap of at least {MIN_GAP_MINUTES} minutes, weekdays between {DEFAULT_WINDOW_START} and{" "}
         {DEFAULT_WINDOW_END} in the recipient's time zone. If your Gmail account is new or rarely used, start lower.
       </p>
+      {differs && sheet && (
+        <div className="notice" role="group" aria-label="Settings differ">
+          <p>
+            <strong>Your Sheet's settings differ from this browser's.</strong> Your sender uses the Sheet's.
+          </p>
+          <ul>
+            <li>Sheet: {describeSettings(sheet)}</li>
+            <li>This browser: {describeSettings(stored)}</li>
+          </ul>
+          <button type="button" onClick={() => void applySheetValues()}>
+            Use the Sheet's values
+          </button>
+          <button type="button" onClick={() => void saveAndPush(stored, toForm(stored))}>
+            Overwrite with these
+          </button>
+        </div>
+      )}
       <form onSubmit={onSubmit} noValidate>
         <div className="row">
           <div>
@@ -284,6 +354,7 @@ function SendingSection() {
         <button type="submit" className="primary">
           Save sending settings
         </button>
+        {pushError && <SenderErrorMessage error={pushError} />}
         {status && (
           <div role="status">
             <p className="status">{status}</p>

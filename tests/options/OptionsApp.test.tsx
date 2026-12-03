@@ -4,9 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
-import { loadGeminiKey, loadSendSettings, saveGeminiKey } from "@/utils/settings";
+import { clampSendSettings } from "@/shared/limits";
+import { connectSender, loadSender } from "@/utils/connection";
+import { loadGeminiKey, loadSendSettings, saveGeminiKey, saveSendSettings } from "@/utils/settings";
+import { CODE, SECRET, fakeTransport, status } from "../utils/fakeSender";
 
-beforeEach(() => fakeBrowser.reset());
+beforeEach(() => {
+  fakeBrowser.reset();
+  fakeTransport([]);
+});
 afterEach(cleanup);
 
 async function renderApp() {
@@ -51,7 +57,7 @@ describe("OptionsApp", () => {
     await user.type(gapMin, "2");
     await user.click(screen.getByLabelText("Fri"));
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
-    await screen.findByText("Sending settings saved.");
+    await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
     expect(screen.getByText(/Daily limit set to 40/)).toBeTruthy();
     expect(screen.getByText(/Gap set to 5–6 minutes \(never under 5\)/)).toBeTruthy();
     expect(daily).toHaveProperty("value", "40");
@@ -71,7 +77,7 @@ describe("OptionsApp", () => {
     await user.type(start, "10:00");
     await user.type(screen.getByLabelText("Fallback time zone"), "America/Chicago");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
-    await screen.findByText("Sending settings saved.");
+    await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
     expect(screen.queryByRole("listitem")).toBeNull();
     const stored = await loadSendSettings();
     expect(stored).toMatchObject({ dailySends: 15, sendWindow: { start: "10:00", fallbackTimeZone: "America/Chicago" } });
@@ -88,5 +94,161 @@ describe("OptionsApp", () => {
     await user.click(screen.getByRole("button", { name: "Yes, delete everything" }));
     await screen.findByText(/All Striker data in this browser was deleted/);
     expect(await browser.storage.local.get(null)).toEqual({});
+  });
+});
+
+describe("OptionsApp: connection (M3)", () => {
+  async function connected(sheet = status()) {
+    fakeTransport([{ ok: true, data: sheet }]);
+    await connectSender({ code: CODE });
+  }
+
+  it("connects with a code, shows masked details and never the secret", async () => {
+    const user = userEvent.setup();
+    const t = fakeTransport([{ ok: false, error: "unauthorized" }, { ok: true, data: status() }]);
+    render(<OptionsApp />);
+    const input = await screen.findByLabelText("Connection code");
+    expect(input).toHaveProperty("type", "password");
+    expect(screen.getByText(/Lost the code\?/)).toBeTruthy();
+
+    await user.type(input, "striker1.garbage");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a Striker connection code/);
+    expect(t.calls).toHaveLength(0);
+
+    await user.clear(input);
+    await user.type(input, CODE);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/secret doesn't match/);
+    expect(await loadSender()).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByText("Connected to your sender (version 1.1.0).");
+    expect(screen.getByText("AKfy…cdef")).toBeTruthy();
+    expect(screen.getByText("••••••••cdef")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    expect(screen.getByText("Nothing to send.")).toBeTruthy();
+  });
+
+  it("shows the checklist when Google answers with a page it can't read", async () => {
+    const user = userEvent.setup();
+    const fail = () => new TypeError("Failed to fetch");
+    fakeTransport([fail(), fail(), fail()], { probe: true });
+    render(<OptionsApp />);
+    await user.type(await screen.findByLabelText("Connection code"), CODE);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Google answered, but not with your sender's reply/);
+    expect(alert.querySelectorAll("li")).toHaveLength(3);
+  });
+
+  it("offers URL and secret as separate fields", async () => {
+    const user = userEvent.setup();
+    const t = fakeTransport([{ ok: true, data: status() }]);
+    render(<OptionsApp />);
+    await screen.findByLabelText("Connection code");
+    await user.click(screen.getByRole("button", { name: "Enter URL and secret separately" }));
+    await user.type(screen.getByLabelText("Web app URL"), "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec");
+    await user.type(screen.getByLabelText("Secret"), SECRET);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByText(/Connected to your sender/);
+    expect(t.calls[0]!.body).toMatchObject({ secret: SECRET, action: "getStatus" });
+  });
+
+  it("pushes on save and keeps what the Sheet stored", async () => {
+    const user = userEvent.setup();
+    await connected();
+    const t = fakeTransport([
+      { ok: true, data: status() },
+      { ok: true, data: { settings: clampSendSettings({ dailySends: 12, gapRangeMinutes: [6, 9] }) } },
+    ]);
+    render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    const daily = screen.getByLabelText("Emails per day");
+    await user.clear(daily);
+    await user.type(daily, "12");
+    await user.click(screen.getByRole("button", { name: "Save sending settings" }));
+    await screen.findByText("Saved and sent to your sender.");
+    expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 12 } });
+    expect(await loadSendSettings()).toMatchObject({ dailySends: 12, gapRangeMinutes: [6, 9] });
+    expect(screen.getByText(/Gap set to 6–9 minutes/)).toBeTruthy();
+  });
+
+  it("saves locally and says so when the push fails", async () => {
+    const user = userEvent.setup();
+    await connected();
+    fakeTransport([{ ok: true, data: status() }, { ok: false, error: "unauthorized" }]);
+    render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    const daily = screen.getByLabelText("Emails per day");
+    await user.clear(daily);
+    await user.type(daily, "20");
+    await user.click(screen.getByRole("button", { name: "Save sending settings" }));
+    await screen.findByText("Saved in this browser, but not sent to your sender.");
+    expect(screen.getByRole("alert").textContent).toMatch(/secret doesn't match/);
+    expect((await loadSendSettings()).dailySends).toBe(20);
+  });
+
+  it("asks when the Sheet differs, and never overwrites silently", async () => {
+    const user = userEvent.setup();
+    const sheet = clampSendSettings({ dailySends: 10, sendWindow: { start: "10:00" } });
+    await connected(status({ settings: sheet }));
+    let t = fakeTransport([{ ok: true, data: status({ settings: sheet }) }]);
+    render(<OptionsApp />);
+    const prompt = await screen.findByRole("group", { name: "Settings differ" });
+    expect(prompt.textContent).toMatch(/Sheet: 10\/day.*10:00–17:00/);
+    expect(prompt.textContent).toMatch(/This browser: 40\/day/);
+    expect(t.calls).toHaveLength(1); // only getStatus: nothing pushed yet
+
+    await user.click(screen.getByRole("button", { name: "Use the Sheet's values" }));
+    await screen.findByText("Using your Sheet's values.");
+    expect(await loadSendSettings()).toEqual(sheet);
+    expect(screen.queryByRole("group", { name: "Settings differ" })).toBeNull();
+    expect(screen.getByLabelText("Emails per day")).toHaveProperty("value", "10");
+    cleanup();
+
+    await saveSendSettings(clampSendSettings({ dailySends: 25 }));
+    t = fakeTransport([{ ok: true, data: status({ settings: sheet }) }, { ok: true, data: { settings: clampSendSettings({ dailySends: 25 }) } }]);
+    render(<OptionsApp />);
+    await screen.findByRole("group", { name: "Settings differ" });
+    await user.click(screen.getByRole("button", { name: "Overwrite with these" }));
+    await screen.findByText("Saved and sent to your sender.");
+    expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 25 } });
+    expect(screen.queryByRole("group", { name: "Settings differ" })).toBeNull();
+  });
+
+  it("flags an older sender", async () => {
+    const old = status();
+    delete (old as Partial<typeof old>).version;
+    await connected(old);
+    fakeTransport([{ ok: true, data: old }]);
+    render(<OptionsApp />);
+    expect((await screen.findByText(/Update your sender\./)).closest("[role=note]")?.textContent).toMatch(/New version/);
+  });
+
+  it("disconnects from this browser only, after confirmation", async () => {
+    const user = userEvent.setup();
+    await connected();
+    fakeTransport([{ ok: true, data: status() }]);
+    render(<OptionsApp />);
+    await user.click(await screen.findByRole("button", { name: "Disconnect…" }));
+    expect(screen.getByText(/Your Sheet keeps running/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await loadSender()).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Disconnect…" }));
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    await screen.findByLabelText("Connection code");
+    expect(await loadSender()).toBeNull();
+  });
+
+  it("can replace the connection code and cancel replacing", async () => {
+    const user = userEvent.setup();
+    await connected();
+    fakeTransport([{ ok: true, data: status() }]);
+    render(<OptionsApp />);
+    await user.click(await screen.findByRole("button", { name: "Replace connection code" }));
+    expect(screen.getByLabelText("Connection code")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("AKfy…cdef")).toBeTruthy();
   });
 });

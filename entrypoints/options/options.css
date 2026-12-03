@@ -78,3 +78,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .status { margin: 8px 0 0; color: var(--ok); }
 .error { color: var(--danger); }
 ul { padding-left: 20px; margin: 8px 0 0; }
+button.link { border: 0; background: none; color: var(--accent); padding: 6px 4px; text-decoration: underline; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.error p { margin: 8px 0 0; }
+ol { padding-left: 20px; margin: 6px 0 0; }

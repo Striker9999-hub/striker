@@ -90,7 +90,14 @@ Design, decisions and plan: `docs/m3-design.md`.
       reason and warnings; `userinfo.email` scope. 12 `INTENDED_FIXES`
       entries with behaviour tests. Left: rollout per design §2.3 and the
       live tests (§7).
-- [ ] Step 4: extension connection, options Connection section.
+- [x] Step 4: extension connection. `utils/sender.ts` (POST text/plain,
+      20 s timeout, retries only for `getStatus`/`pushSettings`, busy retry,
+      `no-cors` probe, §1.4 messages), `utils/connection.ts` (stored
+      connection, connect via `getStatus`, `MIN_SENDER_VERSION` 1.1.0),
+      options "Your sender" section (connect by code or URL + secret,
+      masked details, test, replace, disconnect, update notice), Save pushes
+      to the Sheet, and a "Sheet differs" prompt that never overwrites
+      silently. Google Workspace web app URLs are accepted.
 - [ ] Step 5: wizard page and side-panel status.
 - [ ] Step 6: live tests, fresh-account run-through.
 

@@ -7,6 +7,9 @@ that each user deploys into their own Google account. Requirements live in
 ## Layout
 
 - `entrypoints/` – extension UI (side panel, options page, background).
+  `components/` and `hooks/` hold React pieces shared by those pages;
+  `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
+  `sender.ts`, which is the only code that calls the sender).
 - `shared/` – code used by **both** the extension and Apps Script
   (`limits.ts`, `optout.ts`, `textSafety.ts`, `types.ts`, `connection.ts`,
   `statusText.ts`). Must stay free of
