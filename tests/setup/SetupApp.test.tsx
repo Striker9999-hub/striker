@@ -129,4 +129,33 @@ describe("SetupApp", () => {
     expect(screen.getByRole("button", { name: "Send test email" })).toHaveProperty("disabled", false);
     expect(await loadSender()).not.toBeNull();
   });
+
+  it("lets the user say a timed-out test email arrived, so Next becomes active", async () => {
+    const user = userEvent.setup();
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: status() }, "hang", { ok: true, data: status() }]);
+    await setupProgressItem.setValue({ step: "test", completed: [] });
+    render(<SetupApp />);
+    await click(user, "Send test email");
+    await screen.findByText(/may still have gone out/);
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "sendTestEmail", "getStatus"]);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    await click(user, "It arrived");
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", false);
+    expect(screen.queryByText(/may still have gone out/)).toBeNull();
+    await click(user, "Next");
+    expect(heading()).toMatch(/Step 10 of 10: Done/);
+    expect((await loadSetupProgress()).completed).toContain("test");
+  });
+
+  it("jumps from Welcome straight to Connect for users who already have a code", async () => {
+    const user = userEvent.setup();
+    render(<SetupApp />);
+    await click(user, "I already have a connection code");
+    expect(heading()).toMatch(/Step 6 of 10: Connect/);
+    expect(await loadSetupProgress()).toMatchObject({ step: "connect", completed: ["welcome"] });
+    await click(user, "Back");
+    expect(heading()).toMatch(/Step 5 of 10/);
+  });
 });

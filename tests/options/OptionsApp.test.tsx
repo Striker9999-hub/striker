@@ -6,6 +6,7 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
 import { clampSendSettings } from "@/shared/limits";
 import { connectSender, loadSender } from "@/utils/connection";
+import { geminiTransport } from "@/utils/gemini";
 import { loadGeminiKey, loadSendSettings, saveGeminiKey, saveSendSettings } from "@/utils/settings";
 import { CODE, SECRET, fakeTransport, status } from "../utils/fakeSender";
 
@@ -13,7 +14,11 @@ beforeEach(() => {
   fakeBrowser.reset();
   fakeTransport([]);
 });
-afterEach(cleanup);
+const realGeminiFetch = geminiTransport.fetch;
+afterEach(() => {
+  cleanup();
+  geminiTransport.fetch = realGeminiFetch;
+});
 
 async function renderApp() {
   render(<OptionsApp />);
@@ -39,6 +44,27 @@ describe("OptionsApp", () => {
     expect(await loadGeminiKey()).toBe("not-a-key");
     await user.click(screen.getByRole("button", { name: "Show key" }));
     expect(input).toHaveProperty("type", "text");
+  });
+
+  it("accepts the newer AQ. key format and tests a key without ever showing it", async () => {
+    const user = userEvent.setup();
+    const key = `AQ.Ab${"q".repeat(48)}`;
+    const seen: { url: string; init?: RequestInit }[] = [];
+    geminiTransport.fetch = async (url, init) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify({ models: [{ name: "models/x" }] }), { status: 200 });
+    };
+    await renderApp();
+    const input = screen.getByLabelText("API key");
+    await user.type(input, key);
+    expect(screen.queryByText(/usually start with/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Test key" }));
+    await screen.findByText("The key works.");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).not.toContain(key);
+    expect(input).toHaveProperty("type", "password");
+    expect(document.body.textContent).not.toContain(key);
+    expect(await loadGeminiKey()).toBe(""); // testing doesn't save
   });
 
   it("loads an existing key", async () => {

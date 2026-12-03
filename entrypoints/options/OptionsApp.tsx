@@ -9,6 +9,7 @@ import {
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
+import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
@@ -63,10 +64,22 @@ export function GeminiKeySection() {
   const [key, setKey] = useState("");
   const [show, setShow] = useState(false);
   const [status, setStatus] = useState("");
+  const [test, setTest] = useState<KeyTestResult | null>(null);
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     void loadGeminiKey().then(setKey);
   }, []);
+
+  async function onTest() {
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await testGeminiKey(key));
+    } finally {
+      setTesting(false);
+    }
+  }
 
   const warning = geminiKeyWarning(key);
 
@@ -100,6 +113,7 @@ export function GeminiKeySection() {
           onChange={(e) => {
             setKey(e.target.value);
             setStatus("");
+            setTest(null);
           }}
           aria-describedby={warning ? `${id}-warn` : undefined}
         />
@@ -114,6 +128,14 @@ export function GeminiKeySection() {
         <button type="button" onClick={() => setShow((s) => !s)} aria-pressed={show}>
           {show ? "Hide key" : "Show key"}
         </button>
+        <button type="button" onClick={() => void onTest()} disabled={testing || key.trim() === ""}>
+          {testing ? "Testing…" : "Test key"}
+        </button>
+        {test && (
+          <p className={test.ok ? "status" : "warning"} role="status">
+            {test.message}
+          </p>
+        )}
         {status && (
           <p className="status" role="status">
             {status}

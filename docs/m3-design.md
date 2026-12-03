@@ -73,8 +73,10 @@ old one stops working."
   answers through a redirect to `script.googleusercontent.com` with
   `Access-Control-Allow-Origin: *`, so an extension page can read the
   response **without host permissions** (confirmed by S1, §9).
-- 20 s timeout per attempt. In the browser a failed `fetch` is a bare
-  `TypeError`: a page can't tell "never reached Google" from "Google answered
+- 20 s timeout per attempt (60 s for `sendTestEmail`: a cold start plus the
+  send can exceed 20 s, and the email may still go out after a timeout, so
+  the wizard asks the user to check their inbox and offers "It arrived").
+  In the browser a failed `fetch` is a bare `TypeError`: a page can't tell "never reached Google" from "Google answered
   with a page CORS hides" (S1). So the retry rule is per action:
   - `getStatus` and `pushSettings` repeat safely and are retried
     automatically (up to 3 attempts, 2 s then 5 s apart).

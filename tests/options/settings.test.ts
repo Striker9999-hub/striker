@@ -37,6 +37,12 @@ describe("Gemini key", () => {
     expect(geminiKeyWarning("sk-123")).toMatch(/AIza/);
     expect(geminiKeyWarning("AIza123")).toMatch(/39 characters/);
     expect(geminiKeyWarning(`AIza ${"x".repeat(34)}`)).toMatch(/spaces/);
+    // The newer AI Studio key format: "AQ." and a variable length.
+    expect(geminiKeyWarning(`AQ.Ab${"x".repeat(48)}`)).toBeNull();
+    expect(geminiKeyWarning(`AQ.Ab${"x".repeat(80)}`)).toBeNull();
+    expect(geminiKeyWarning("AQ.Ab")).toMatch(/too short/);
+    expect(geminiKeyWarning(`AQ.Ab ${"x".repeat(48)}`)).toMatch(/spaces/);
+    expect(geminiKeyWarning("sk-123")).toMatch(/"AQ\."/);
     await saveGeminiKey("sk-123");
     expect(await loadGeminiKey()).toBe("sk-123");
   });

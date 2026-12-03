@@ -40,6 +40,8 @@ const TITLES: Record<StepId, string> = {
 interface StepProps {
   conn: SenderConnection;
   next(): void;
+  /** Jumps ahead, marking the current step done. */
+  skipTo(id: StepId): void;
 }
 
 /** M3 design §3: from "extension installed" to "test email received". */
@@ -63,9 +65,10 @@ export function SetupApp() {
     const to = STEP_IDS[index - 1];
     if (to) void go(to, null);
   };
+  const skipTo = (to: StepId) => void go(to, progress.step);
   const reachable = (id: StepId) => id === progress.step || progress.completed.includes(id);
 
-  const props: StepProps = { conn, next };
+  const props: StepProps = { conn, next, skipTo };
   const body: Record<StepId, ReactNode> = {
     welcome: <Welcome {...props} />,
     copy: <CopySheet {...props} />,
@@ -126,7 +129,7 @@ function NextButton({ next, label = "Next", disabled = false }: { next(): void; 
   );
 }
 
-function Welcome({ next }: StepProps) {
+function Welcome({ next, skipTo }: StepProps) {
   return (
     <>
       <p>Striker sends your outreach from your own Gmail, at a safe pace. To do that, it sets up two things in your Google account:</p>
@@ -139,6 +142,12 @@ function Welcome({ next }: StepProps) {
         server.
       </p>
       <NextButton next={next} label="Start" />
+      <p className="muted">
+        Already deployed your sender and copied its connection code from the Sheet?{" "}
+        <button type="button" className="link" onClick={() => skipTo("connect")}>
+          I already have a connection code
+        </button>
+      </p>
     </>
   );
 }
@@ -449,6 +458,16 @@ function TestEmail({ conn, next }: StepProps) {
       {unsure && (
         <div className="notice" role="note">
           <p>It may or may not have gone out. Check your inbox (and Spam) before sending another.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setUnsure(false);
+              setError(null);
+              setArrived(true);
+            }}
+          >
+            It arrived
+          </button>
           <button type="button" onClick={() => setUnsure(false)}>
             I checked: it didn't arrive
           </button>
@@ -466,6 +485,11 @@ function TestEmail({ conn, next }: StepProps) {
             It didn't arrive
           </button>
         </>
+      )}
+      {arrived === true && !result && (
+        <p className="status" role="status">
+          Good: sending works.
+        </p>
       )}
       {arrived === false && (
         <div className="notice" role="note">

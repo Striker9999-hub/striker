@@ -113,6 +113,12 @@ Design, decisions and plan: `docs/m3-design.md`.
       The template Sheet id is a build variable (`WXT_TEMPLATE_SHEET_ID`)
       until the release stage; without it the wizard says to copy your own
       Sheet.
+- [x] Step 5 fixes from the first live run (3 Dec 2026): a test email
+      that timed out but arrived can be confirmed with "It arrived";
+      `sendTestEmail` waits 60 s (others 20 s); the wizard has an "I already
+      have a connection code" shortcut to Connect; Gemini keys in the newer
+      `AQ.` format pass the soft check, and "Test key" makes one model-list
+      call (key in a header only, fixed messages, never shown).
 - [ ] Step 6: live tests, fresh-account run-through.
 
 ## Planned

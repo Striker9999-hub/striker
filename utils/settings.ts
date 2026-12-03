@@ -42,15 +42,19 @@ export async function deleteAllLocalData(): Promise<void> {
 }
 
 /**
- * Soft format check: Gemini keys from Google AI Studio start with "AIza" and
- * are 39 characters. Returns a warning, never blocks saving.
+ * Soft format check. Google AI Studio keys either start with "AIza" (39
+ * characters) or use the newer "AQ." format (variable length). Returns a
+ * warning, never blocks saving.
  */
 export function geminiKeyWarning(key: string): string | null {
   const k = key.trim();
   if (k === "") return null;
-  if (!k.startsWith("AIza")) return "This doesn't look like a Gemini API key (they usually start with \"AIza\"). You can still save it.";
   if (/\s/.test(k)) return "The key contains spaces. Check that you copied it correctly.";
-  if (k.length !== 39) return "Gemini API keys are usually 39 characters long. Check that you copied the whole key.";
+  if (k.startsWith("AQ.")) return k.length < 20 ? "This key looks too short. Check that you copied the whole key." : null;
+  if (!k.startsWith("AIza")) {
+    return 'This doesn\'t look like a Gemini API key (they usually start with "AIza" or "AQ."). You can still save it, and use Test key to check it.';
+  }
+  if (k.length !== 39) return "Gemini API keys that start with \"AIza\" are 39 characters long. Check that you copied the whole key.";
   return null;
 }
 

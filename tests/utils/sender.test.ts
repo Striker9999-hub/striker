@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { UNREADABLE_CHECKLIST, callSender } from "@/utils/sender";
+import { TIMEOUTS_MS, UNREADABLE_CHECKLIST, callSender, transport } from "@/utils/sender";
 import { SECRET, URL, fakeTransport, status } from "./fakeSender";
 
 const conn = { url: URL, secret: SECRET };
@@ -67,6 +67,23 @@ describe("callSender", () => {
     t = fakeTransport(["hang", "hang", "hang"]);
     expect(await callSender(conn, "getStatus")).toMatchObject({ ok: false, error: { kind: "timeout" } });
     expect(t.calls).toHaveLength(3);
+  });
+
+  it("gives a test email longer, never retries it, and says it may still have gone out", async () => {
+    expect(TIMEOUTS_MS.sendTestEmail).toBeGreaterThanOrEqual(45_000);
+    expect(TIMEOUTS_MS.sendTestEmail).toBeLessThanOrEqual(60_000);
+    expect(TIMEOUTS_MS.getStatus).toBe(20_000);
+    t = fakeTransport(["hang", "hang", "hang"]);
+    transport.timeoutMs = { getStatus: 5, pushSettings: 5, sendTestEmail: 60 };
+    const started = Date.now();
+    const r = await callSender(conn, "sendTestEmail");
+    expect(Date.now() - started).toBeGreaterThanOrEqual(50); // its own timeout, not getStatus's
+    expect(r).toMatchObject({ ok: false, error: { kind: "timeout" } });
+    if (!r.ok) expect(r.error.message).toMatch(/within 60 seconds.*may still have gone out.*check your inbox/i);
+    expect(t.calls).toHaveLength(1);
+    expect(t.sleeps).toEqual([]);
+    const s = await callSender(conn, "getStatus");
+    if (!s.ok) expect(s.error.message).toMatch(/within 20 seconds/);
   });
 
   it("retries busy once after 3 s, without using up a network retry", async () => {

@@ -47,11 +47,22 @@ export interface SenderError {
 
 export type SenderResult<T> = { ok: true; data: T } | { ok: false; error: SenderError };
 
+/**
+ * How long each action may take. A test email waits longer: Apps Script can
+ * take well over 20 s on a cold start plus the send, and a timed-out test
+ * email may still have gone out (it is never retried, §1.3).
+ */
+export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
+  getStatus: 20_000,
+  pushSettings: 20_000,
+  sendTestEmail: 60_000,
+};
+
 /** Swappable in tests; production uses the real fetch and timers. */
 export const transport = {
   fetch: (input: string, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init),
   sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
-  timeoutMs: 20_000,
+  timeoutMs: { ...TIMEOUTS_MS } as Record<SenderAction, number>,
 };
 
 /** getStatus and pushSettings repeat safely; sendTestEmail is never retried (§1.3). */
@@ -68,11 +79,10 @@ export const UNREADABLE_CHECKLIST: readonly string[] = [
   "If you updated the sender, open the Sheet → Striker → Set up / repair and allow access again.",
 ];
 
-const MESSAGES: Record<Exclude<SenderErrorKind, "other">, string> = {
+const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = {
   invalid_connection: "That isn't a Striker connection code.",
   offline: "Couldn't reach Google. Check your connection and try again.",
   unreadable: "Google answered, but not with your sender's reply. Check, in this order:",
-  timeout: "Your sender didn't answer within 20 seconds. Try again in a minute.",
   unauthorized: "The secret doesn't match. If you generated a new one, paste the new connection code.",
   busy: "The sender is busy, try again in a minute.",
   needs_update: "Your sender is older than this extension. Update it.",
@@ -101,7 +111,18 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   needs_authorization: "needs_authorization",
 };
 
+/** The timeout message names the wait that actually applied. */
+export function timeoutError(action: SenderAction): SenderError {
+  const seconds = Math.round(TIMEOUTS_MS[action] / 1000);
+  const message =
+    action === "sendTestEmail"
+      ? `Your sender didn't answer within ${seconds} seconds. The test email may still have gone out: check your inbox before sending another.`
+      : `Your sender didn't answer within ${seconds} seconds. Try again in a minute.`;
+  return { kind: "timeout", message };
+}
+
 export function senderError(kind: SenderErrorKind, code?: string): SenderError {
+  if (kind === "timeout") return timeoutError("getStatus");
   if (kind === "other") return { kind, message: `Your sender answered with an error (${code ?? "unknown"}).` };
   if (kind === "unreadable") return { kind, message: MESSAGES.unreadable, checklist: [...UNREADABLE_CHECKLIST] };
   return { kind, message: MESSAGES[kind] };
@@ -109,13 +130,17 @@ export function senderError(kind: SenderErrorKind, code?: string): SenderError {
 
 type Attempt = { kind: "reply"; value: unknown } | { kind: "network" } | { kind: "timeout" } | { kind: "not_json" };
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response | "network" | "timeout"> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response | "network" | "timeout"> {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, transport.timeoutMs);
+  }, timeoutMs);
   try {
     return await transport.fetch(url, { ...init, signal: controller.signal });
   } catch {
@@ -125,14 +150,14 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
-async function attempt(url: string, body: string): Promise<Attempt> {
+async function attempt(url: string, body: string, timeoutMs: number): Promise<Attempt> {
   const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body,
     redirect: "follow",
     credentials: "omit",
-  });
+  }, timeoutMs);
   if (res === "network" || res === "timeout") return { kind: res };
   let text: string;
   try {
@@ -149,7 +174,7 @@ async function attempt(url: string, body: string): Promise<Attempt> {
 
 /** True when Google is reachable at all (an opaque reply is enough; nothing is read). */
 async function reachable(url: string): Promise<boolean> {
-  const res = await fetchWithTimeout(url, { method: "GET", mode: "no-cors", credentials: "omit" });
+  const res = await fetchWithTimeout(url, { method: "GET", mode: "no-cors", credentials: "omit" }, transport.timeoutMs.getStatus);
   return res !== "network" && res !== "timeout";
 }
 
@@ -176,7 +201,7 @@ export async function callSender<A extends SenderAction>(
   let busyRetried = false;
 
   for (let i = 0; ; i++) {
-    const r = await attempt(connection.url, body);
+    const r = await attempt(connection.url, body, transport.timeoutMs[action]);
     if (r.kind === "reply") {
       const reply = r.value;
       if (!isRecord(reply) || typeof reply.ok !== "boolean") return { ok: false, error: senderError("unreadable") };
@@ -195,7 +220,7 @@ export async function callSender<A extends SenderAction>(
       await transport.sleep(delays[i] ?? 0);
       continue;
     }
-    if (r.kind === "timeout") return { ok: false, error: senderError("timeout") };
+    if (r.kind === "timeout") return { ok: false, error: timeoutError(action) };
     return { ok: false, error: senderError((await reachable(connection.url)) ? "unreadable" : "offline") };
   }
 }
