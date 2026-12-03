@@ -10,6 +10,7 @@ import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
 import type { SenderError } from "@/utils/sender";
+import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
 import {
   deleteAllLocalData,
@@ -30,9 +31,21 @@ const WEEKDAYS: readonly [number, string][] = [
 
 export function OptionsApp() {
   const conn = useSenderConnection();
+  const [progress, setProgress] = useState<SetupProgress | null>(null);
+  useEffect(() => {
+    void loadSetupProgress().then(setProgress);
+  }, []);
   return (
     <main>
       <h1>Striker settings</h1>
+      {progress && !isSetupComplete(progress) && (
+        <div className="notice" role="note">
+          Setup isn't finished.{" "}
+          <button type="button" className="link" onClick={() => void openSetupPage()}>
+            Open the setup guide
+          </button>
+        </div>
+      )}
       <p className="muted">
         Everything on this page is stored only in this browser. Sending settings are also sent to your own Google
         Sheet.
@@ -45,7 +58,7 @@ export function OptionsApp() {
   );
 }
 
-function GeminiKeySection() {
+export function GeminiKeySection() {
   const id = useId();
   const [key, setKey] = useState("");
   const [show, setShow] = useState(false);

@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { SetupApp } from "@/entrypoints/setup/SetupApp";
+import { clampSendSettings } from "@/shared/limits";
+import { connectSender, loadSender } from "@/utils/connection";
+import { loadSendSettings } from "@/utils/settings";
+import { loadSetupProgress, saveSetupStep, setupProgressItem, startingCapItem } from "@/utils/setup";
+import { CODE, fakeTransport, status } from "../utils/fakeSender";
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  fakeTransport([]);
+});
+afterEach(cleanup);
+
+const click = async (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
+  user.click(await screen.findByRole("button", { name }));
+const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
+
+describe("SetupApp", () => {
+  it("walks from welcome to a received test email and records everything", async () => {
+    const user = userEvent.setup();
+    const sheet = clampSendSettings({ sendWindow: { start: "10:00" } });
+    const t = fakeTransport([
+      { ok: true, data: status({ settings: sheet }) }, // connect
+      { ok: true, data: { settings: clampSendSettings({ dailySends: 10, sendWindow: { start: "10:00" } }) } }, // pace
+      { ok: true, data: { sentAt: "2026-12-03T08:00:00.000Z", to: "g•••@gmail.com" } }, // test email
+    ]);
+    render(<SetupApp />);
+    await click(user, "Start");
+    expect(heading()).toMatch(/Step 2 of 10: Copy the Sheet/);
+    expect(screen.getByText(/no template Sheet configured/)).toBeTruthy();
+    await click(user, "Done, I have my copy");
+    expect(screen.getByText(/Google hasn't verified this app/)).toBeTruthy();
+    await click(user, "Deployed");
+
+    const check = screen.getByLabelText(/Check the URL/);
+    await user.type(check, "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/dev");
+    expect(screen.getByText(/the \/dev test URL/)).toBeTruthy();
+    await user.clear(check);
+    await user.type(check, "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec");
+    expect(screen.getByText(/That's a web app URL/)).toBeTruthy();
+    await click(user, "Pasted");
+    await click(user, "I have the code");
+
+    expect(heading()).toMatch(/Connect/);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    await user.type(screen.getByLabelText("Connection code"), CODE);
+    await click(user, "Connect");
+    await screen.findByText("Connected to your sender.");
+    expect(screen.getByText("Europe/London")).toBeTruthy();
+    expect(screen.getByText("On (1 allowlisted)")).toBeTruthy();
+    await click(user, "Next");
+
+    expect(heading()).toMatch(/Sending pace/);
+    await user.click(screen.getByLabelText("Yes"));
+    expect(screen.getByLabelText("Emails per day")).toHaveProperty("value", "10");
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    await click(user, "Save to my Sheet");
+    await screen.findByText(/Saved\. Your sender now uses: 10\/day/);
+    // Only the cap changed: the Sheet's other settings were kept.
+    expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 10, sendWindow: { start: "10:00" } } });
+    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: 10 });
+    expect((await loadSendSettings()).dailySends).toBe(10);
+    await click(user, "Next");
+
+    expect(screen.getByText(/Free-tier privacy notice/)).toBeTruthy();
+    await click(user, "Next (or skip)");
+
+    await click(user, "Send test email");
+    await screen.findByText(/Sent to g•••@gmail\.com/);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    await click(user, "It didn't arrive");
+    expect(screen.getByText(/Your Spam folder/)).toBeTruthy();
+    await click(user, "I got it");
+    await click(user, "Next");
+
+    expect(screen.getByText(/DEV_MODE is on\./)).toBeTruthy();
+    await click(user, "Finish setup");
+    await screen.findByText("Setup is complete.");
+    const p = await setupProgressItem.getValue();
+    expect(p?.completedAt).toBeTruthy();
+    expect(p?.completed).toEqual(["welcome", "copy", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"]);
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "pushSettings", "sendTestEmail"]);
+  });
+
+  it("resumes at the saved step, and earlier steps stay reachable", async () => {
+    const user = userEvent.setup();
+    let p = await loadSetupProgress();
+    for (const [done, next] of [["welcome", "copy"], ["copy", "deploy"], ["deploy", "url"]] as const) p = await saveSetupStep(p, done, next);
+    render(<SetupApp />);
+    expect((await screen.findByRole("heading", { level: 2 })).textContent).toMatch(/Step 4 of 10/);
+    expect(screen.getByRole("button", { name: /^9\. Test email/ })).toHaveProperty("disabled", true);
+    await click(user, /^2\. Copy the Sheet/);
+    expect(heading()).toMatch(/Step 2 of 10/);
+  });
+
+  it("won't continue past Connect while a scope is missing or the sender is too old", async () => {
+    await connectSender({ code: CODE });
+    for (const reply of [status({ needsAuthorization: true }), { ...status(), version: "1.0.0" }]) {
+      cleanup();
+      fakeTransport([{ ok: true, data: reply }]);
+      await setupProgressItem.setValue({ step: "connect", completed: ["welcome", "copy", "deploy", "url", "code"] });
+      render(<SetupApp />);
+      await screen.findByText("Connected to your sender.");
+      expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    }
+    expect(screen.getByText(/older than this extension/)).toBeTruthy();
+  });
+
+  it("never retries a test email whose outcome is unclear, and asks to check the inbox", async () => {
+    const user = userEvent.setup();
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport(
+      [{ ok: true, data: status() }, new TypeError("Failed to fetch"), { ok: true, data: status() }],
+      { probe: true },
+    );
+    await setupProgressItem.setValue({ step: "test", completed: [] });
+    render(<SetupApp />);
+    await click(user, "Send test email");
+    await screen.findByText(/may or may not have gone out\. Check your inbox/);
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "sendTestEmail", "getStatus"]);
+    expect(screen.getByRole("button", { name: "Send test email" })).toHaveProperty("disabled", true);
+    await click(user, "I checked: it didn't arrive");
+    expect(screen.getByRole("button", { name: "Send test email" })).toHaveProperty("disabled", false);
+    expect(await loadSender()).not.toBeNull();
+  });
+});

@@ -85,3 +85,14 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .error p { margin: 8px 0 0; }
 ol { padding-left: 20px; margin: 6px 0 0; }
+.wizard { max-width: 760px; }
+.steps { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.steps button.step { margin: 0; padding: 4px 10px; font-size: 13px; }
+.steps button.step[aria-current="step"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.steps button.step:disabled { cursor: default; }
+section ol, section ul { padding-left: 20px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.notice p { margin: 0 0 4px; }
+.panel { padding: 12px; }
+.panel section { margin-top: 12px; }
+.status-line { font-weight: 600; }

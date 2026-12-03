@@ -23,7 +23,8 @@ async function renderApp() {
 describe("OptionsApp", () => {
   it("shows the free-tier privacy notice", async () => {
     await renderApp();
-    expect(screen.getByRole("note").textContent).toMatch(/free tier.*improve its products.*human reviewers/is);
+    const notice = screen.getByText(/Free-tier privacy notice/).closest("[role=note]");
+    expect(notice?.textContent).toMatch(/free tier.*improve its products.*human reviewers/is);
   });
 
   it("saves the Gemini key and warns softly on an unexpected format", async () => {
@@ -257,5 +258,20 @@ describe("OptionsApp: connection (M3)", () => {
     expect(screen.getByLabelText("Connection code")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("AKfy…cdef")).toBeTruthy();
+  });
+});
+
+describe("OptionsApp: setup banner", () => {
+  it("links to the setup guide until setup is complete", async () => {
+    const user = userEvent.setup();
+    render(<OptionsApp />);
+    await user.click(await screen.findByRole("button", { name: "Open the setup guide" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/setup.html")]);
+    cleanup();
+    const { loadSetupProgress, markSetupComplete } = await import("@/utils/setup");
+    await markSetupComplete(await loadSetupProgress());
+    render(<OptionsApp />);
+    await screen.findByLabelText("Emails per day");
+    expect(screen.queryByRole("button", { name: "Open the setup guide" })).toBeNull();
   });
 });

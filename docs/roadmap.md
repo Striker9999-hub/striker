@@ -103,7 +103,16 @@ Design, decisions and plan: `docs/m3-design.md`.
       masked details, test, replace, disconnect, update notice), Save pushes
       to the Sheet, and a "Sheet differs" prompt that never overwrites
       silently. Google Workspace web app URLs are accepted.
-- [ ] Step 5: wizard page and side-panel status.
+- [x] Step 5: setup wizard (`entrypoints/setup/`, opened on first
+      install; 10 steps incl. 3b, progress saved per step; Connect blocks on
+      an old sender or missing scope; pace step pushes only the cap and
+      records `startingCap`; test email never retried, unclear failures ask
+      to check the inbox) and side-panel status (Finish/Continue setup, then
+      status line, sent today, uncertain/authorization/update warnings,
+      refresh). Options page links to the wizard until setup is complete.
+      The template Sheet id is a build variable (`WXT_TEMPLATE_SHEET_ID`)
+      until the release stage; without it the wizard says to copy your own
+      Sheet.
 - [ ] Step 6: live tests, fresh-account run-through.
 
 ## Planned

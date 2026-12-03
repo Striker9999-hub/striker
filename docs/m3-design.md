@@ -308,7 +308,9 @@ closing the tab never loses work (NFR08). Opening Google pages uses
 The **template** is a Sheet shared "anyone with the link can view", with the
 bound script at a tagged release (`apps-script/dist` from a git tag). It holds
 no user data and is not a server, so it fits the "developer runs no server"
-principle. Its ID lives in one constant, `TEMPLATE_SHEET_ID`. Who owns it and
+principle. Its ID lives in one constant, `TEMPLATE_SHEET_ID` (`utils/setup.ts`), read from the
+build variable `WXT_TEMPLATE_SHEET_ID`; without it the copy step tells the
+user to copy their own Sheet. Who owns it and
 how releases are published is decided at the release stage; until then the
 wizard is tested against a developer-owned copy.
 

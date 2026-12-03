@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { OptionsApp } from "./OptionsApp";
-import "./options.css";
+import "@/components/striker.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

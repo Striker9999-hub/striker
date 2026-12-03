@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { App } from "@/entrypoints/sidepanel/App";
+import { connectSender } from "@/utils/connection";
+import { loadSetupProgress, markSetupComplete, saveSetupStep } from "@/utils/setup";
+import { CODE, fakeTransport, status } from "../utils/fakeSender";
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  fakeTransport([]);
+});
+afterEach(cleanup);
+
+async function complete() {
+  await markSetupComplete(await loadSetupProgress());
+}
+
+describe("side panel", () => {
+  it("offers to start or continue setup until it is complete", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Start setup" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/setup.html")]);
+    cleanup();
+    await saveSetupStep(await loadSetupProgress(), "welcome", "copy");
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Continue setup" })).toBeTruthy();
+  });
+
+  it("shows the status line, today's count and warnings", async () => {
+    await connectSender({ code: CODE });
+    await complete();
+    fakeTransport([
+      {
+        ok: true,
+        data: status({
+          idleReason: "cap reached",
+          sentToday: 10,
+          dailyCap: 10,
+          counts: { queued: 3, scheduled: 0, sending: 0, sent: 10, failed: 0, skipped: 0, uncertain: 2 },
+          needsAuthorization: true,
+        }),
+      },
+    ]);
+    render(<App />);
+    expect(await screen.findByText("Daily limit reached (10/10). Continues tomorrow.")).toBeTruthy();
+    expect(screen.getByText("Sent today: 10 of 10")).toBeTruthy();
+    expect(screen.getByText(/2 emails may or may not have gone out/)).toBeTruthy();
+    expect(screen.getByText(/Google access is incomplete/)).toBeTruthy();
+    expect(screen.getByText(/DEV_MODE is on/)).toBeTruthy();
+  });
+
+  it("never shows a past next-send time outside 'waiting for gap'", async () => {
+    await connectSender({ code: CODE });
+    await complete();
+    fakeTransport([{ ok: true, data: status({ idleReason: "outside window", nextSendAt: "2026-12-02T11:17:23.768Z" }) }]);
+    render(<App />);
+    expect(await screen.findByText("Waiting for the sending window (Mon–Fri 09:00–17:00).")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\d\d:17/);
+  });
+
+  it("explains a missing connection and errors, with a refresh", async () => {
+    const user = userEvent.setup();
+    await complete();
+    render(<App />);
+    expect(await screen.findByText(/isn't connected to your sender/)).toBeTruthy();
+    cleanup();
+
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: false, error: "unauthorized" }, { ok: true, data: status() }]);
+    render(<App />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/secret doesn't match/);
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Nothing to send.")).toBeTruthy();
+    expect(t.calls).toHaveLength(2);
+  });
+});

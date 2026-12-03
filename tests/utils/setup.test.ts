@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import {
+  isSetupComplete,
+  loadSetupProgress,
+  markSetupComplete,
+  onInstalled,
+  recordStartingCap,
+  saveSetupStep,
+  setupProgressItem,
+  startingCapItem,
+  templateCopyUrl,
+} from "@/utils/setup";
+import { deleteAllLocalData } from "@/utils/settings";
+
+beforeEach(() => fakeBrowser.reset());
+
+async function openTabs() {
+  return (await browser.tabs.query({})).map((t) => t.url).filter(Boolean);
+}
+
+describe("setup progress", () => {
+  it("starts at welcome, saves each step, and repairs a malformed store", async () => {
+    let p = await loadSetupProgress();
+    expect(p).toEqual({ step: "welcome", completed: [] });
+    p = await saveSetupStep(p, "welcome", "copy");
+    p = await saveSetupStep(p, "copy", "deploy");
+    p = await saveSetupStep(p, null, "copy"); // back
+    expect(await loadSetupProgress()).toEqual({ step: "copy", completed: ["welcome", "copy"] });
+
+    await setupProgressItem.setValue({ step: "nope", completed: ["x"] } as never);
+    expect(await loadSetupProgress()).toEqual({ step: "welcome", completed: [] });
+    await setupProgressItem.setValue({ step: "pace", completed: ["copy", "bogus", "copy"] } as never);
+    expect(await loadSetupProgress()).toEqual({ step: "pace", completed: ["copy"] });
+  });
+
+  it("marks completion and records the starting cap (NFR07)", async () => {
+    const p = await markSetupComplete(await loadSetupProgress(), new Date("2026-12-03T08:00:00Z"));
+    expect(isSetupComplete(p)).toBe(true);
+    expect(await recordStartingCap(10, new Date("2026-12-03T08:00:00Z"))).toEqual({ dailySends: 10, setAt: "2026-12-03" });
+    await deleteAllLocalData();
+    expect(await setupProgressItem.getValue()).toBeNull();
+    expect(await startingCapItem.getValue()).toBeNull();
+  });
+
+  it("builds the template copy URL only from a plausible id", () => {
+    expect(templateCopyUrl("1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789")).toBe(
+      "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/copy",
+    );
+    expect(templateCopyUrl("")).toBeNull();
+    expect(templateCopyUrl("abc/../evil")).toBeNull();
+  });
+});
+
+describe("onInstalled", () => {
+  it("opens the wizard on first install only", async () => {
+    await onInstalled({ reason: "update" });
+    expect(await openTabs()).toEqual([]);
+    await onInstalled({ reason: "install" });
+    expect(await openTabs()).toEqual([browser.runtime.getURL("/setup.html")]);
+  });
+
+  it("doesn't reopen it when setup was already completed", async () => {
+    await markSetupComplete(await loadSetupProgress());
+    await onInstalled({ reason: "install" });
+    expect(await openTabs()).toEqual([]);
+  });
+});
