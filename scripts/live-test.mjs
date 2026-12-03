@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Live M2 tests against the deployed Apps Script web app.
+ * Live M2/M3 tests against the deployed Apps Script web app.
  *
  *   node scripts/live-test.mjs <command>
  *
  * Commands: status, cancel, exclusions, resume, interrupt-setup,
- * interrupt-check, bounce.
+ * interrupt-check, bounce; M3: auth-check, m3-status, push-settings,
+ * test-email.
  *
  * Reads .env.test (gitignored). Never prints the secret. Refuses to run unless
  * the sender reports DEV_MODE on, so only DEV_ALLOWLIST addresses can get
@@ -413,6 +414,89 @@ async function testBounce() {
   if (s0.paused) await call("pause");
 }
 
+// ---------- M3 (design §7) ----------
+
+/**
+ * Between `clasp push` + new web-app version and re-authorization: the web
+ * app should answer with a Google page, not JSON (the extension shows the
+ * §1.4 checklist for it). Node can read the page; the extension can't (CORS).
+ */
+async function authCheck() {
+  const res = await fetchRetryingConnect(env.STRIKER_WEBAPP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ secret: env.STRIKER_SECRET, action: "getStatus" }),
+    redirect: "follow",
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  const title = /<title>([^<]*)<\/title>/i.exec(text)?.[1]?.trim() ?? "(no title)";
+  console.log(`HTTP ${res.status}, ${json ? "JSON" : `page "${title}"`}, CORS header: ${res.headers.get("access-control-allow-origin") ?? "none"}`);
+  check("not-yet-re-authorized sender answers with a Google page, not JSON", json === null, json ? JSON.stringify(json).slice(0, 120) : "");
+}
+
+async function m3Status() {
+  const s = await preflight();
+  check("version is 1.1.0", s.version === "1.1.0", String(s.version));
+  check("sheetTimeZone is a time zone", typeof s.sheetTimeZone === "string" && s.sheetTimeZone.length > 0, s.sheetTimeZone);
+  check("settings are the effective send settings", typeof s.settings?.dailySends === "number" && Array.isArray(s.settings?.sendWindow?.days), JSON.stringify(s.settings));
+  check("allowlistCount is a number", Number.isInteger(s.allowlistCount), String(s.allowlistCount));
+  check("status carries no email address", !/@[a-z0-9-]+\./i.test(JSON.stringify(s)));
+  return s;
+}
+
+async function testPushSettings() {
+  const s0 = await m3Status();
+  const original = s0.settings;
+  try {
+    const r = await call("pushSettings", {
+      dailySends: 500,
+      gapRangeMinutes: [1, 2],
+      sendWindow: { days: [0, 6, 3], start: "06:00", end: "22:00", fallbackTimeZone: "bogus" },
+      DEV_MODE: "FALSE",
+      DEV_ALLOWLIST: "nobody@example.invalid",
+      WEBAPP_URL: "https://example.invalid/exec",
+    });
+    check("pushSettings accepted", r.ok === true, JSON.stringify(r));
+    const got = r.data?.settings;
+    check(
+      "out-of-range values clamped",
+      got?.dailySends === 40 && got.gapRangeMinutes[0] >= 5 && got.sendWindow.start === "09:00" && got.sendWindow.end === "17:00" &&
+        JSON.stringify(got.sendWindow.days) === "[3]" && got.sendWindow.fallbackTimeZone === null,
+      JSON.stringify(got),
+    );
+    const s1 = await status();
+    check("DEV_MODE untouched", s1.devMode === true);
+    check("DEV_ALLOWLIST untouched", s1.allowlistCount === s0.allowlistCount, `${s0.allowlistCount} → ${s1.allowlistCount}`);
+    check("status reports the pushed settings", JSON.stringify(s1.settings) === JSON.stringify(got));
+    const bad = await call("pushSettings", ["not", "an", "object"]);
+    check("non-object payload rejected", bad.ok === false && bad.error === "invalid_settings", JSON.stringify(bad));
+  } finally {
+    const back = await call("pushSettings", original);
+    const ok = back.ok && JSON.stringify(back.data.settings) === JSON.stringify(original);
+    check("original settings restored", ok, JSON.stringify(back.data?.settings ?? back));
+  }
+  console.log("check by hand: Settings tab still has WEBAPP_URL, DEV_MODE and DEV_ALLOWLIST as before");
+}
+
+async function testTestEmail() {
+  const s0 = await m3Status();
+  const r = await call("sendTestEmail", { to: "nobody@example.invalid", subject: "ignored" });
+  if (!r.ok) {
+    check("sendTestEmail", false, r.error);
+    return;
+  }
+  check("reply masks the address", /^.•••@/.test(r.data.to), r.data.to);
+  const s1 = await status();
+  check("counts toward sent today", s1.sentToday === s0.sentToday + 1, `${s0.sentToday} → ${s1.sentToday}`);
+  check("nextSendAt unchanged", s1.nextSendAt === s0.nextSendAt);
+  check("pause state unchanged", s1.paused === s0.paused && s1.pauseReason === s0.pauseReason);
+  console.log(`check by hand: "Striker test email" arrived at the owner's inbox (${r.data.to}), with the opt-out line; SendLog has sending + sent rows with code test_email`);
+}
+
 const commands = {
   status: async () => {
     const s = await preflight();
@@ -426,6 +510,10 @@ const commands = {
   "interrupt-setup": interruptSetup,
   "interrupt-check": interruptCheck,
   bounce: testBounce,
+  "auth-check": authCheck,
+  "m3-status": m3Status,
+  "push-settings": testPushSettings,
+  "test-email": testTestEmail,
 };
 
 const cmd = process.argv[2];
