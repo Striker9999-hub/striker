@@ -1,8 +1,9 @@
 # M3 design: setup wizard and sender connection
 
 Status: **reviewed 2 Dec 2026, decisions recorded** (see "Decisions" at the
-end and `docs/requirements.md` §4). Spikes done (§9). Open: how the sender
-learns its `/exec` URL (§2.4), since S2 showed `getUrl()` can't.
+end and `docs/requirements.md` §4). Spikes done (§9). The sender learns its
+`/exec` URL from a `WEBAPP_URL` Settings row the user pastes (§2.4,
+decision 11).
 Covers FR01 (setup wizard) and the extension ↔ Apps Script connection; touches
 FR02, FR23, NFR07, NFR09, NFR12, NFR14, NFR19, NFR20.
 
@@ -182,11 +183,32 @@ app as a new version → resume.
 `strikerSetup` already makes the tabs, installs the trigger and shows a new
 secret once (and only when none exists yet). Changes:
 
-- It reads `ScriptApp.getService().getUrl()`. If the web app isn't deployed
-  yet, it says "Deploy the web app first (step 3 in the extension)" and stops
-  before creating the secret.
-- Otherwise it shows the **connection code** (§1.2) instead of the bare
-  secret. It is still shown once.
+- **URL source (decided, S2):** a new Settings row, `WEBAPP_URL`, empty in
+  the template. Set up / repair adds the row (empty) to an existing Settings
+  tab that lacks it. Right after deploying, the user copies the deployment's
+  web app URL and pastes it there. The sender never reads `getUrl()`.
+- Setup reads `WEBAPP_URL`, trims it and validates it with the §1.1 rule
+  (`https://script.google.com/macros/s/<id>/exec`, nothing else). If it is
+  **empty**, setup stops **before creating the secret** and explains:
+  "Paste your web app URL first. In Apps Script, Deploy → Manage
+  deployments → select the web app → copy the **Web app URL** (it ends in
+  `/exec`). Paste it into the Settings tab, row WEBAPP_URL, then run
+  Striker → Set up again." If it is **set but invalid** (a `/dev` URL, a
+  library URL, another host, a query string), setup also stops before the
+  secret and says what is wrong ("This is the /dev test URL. Use the Web
+  app URL from Manage deployments, which ends in /exec.") plus the same
+  steps.
+- Otherwise it shows the **connection code** (§1.2), built from
+  `WEBAPP_URL` and the secret, instead of the bare secret. It is still
+  shown once.
+- The sender can't check that `WEBAPP_URL` points at itself (a valid URL of
+  another or archived deployment passes the format check). The extension
+  confirms the code with `getStatus` on **Connect** (wizard step 5,
+  Connection section), and a wrong deployment surfaces as the §1.4
+  checklist or `unauthorized`.
+- `pushSettings` never writes `WEBAPP_URL` (§2.2 whitelist), and `getStatus`
+  does not return it.
+- The two-field fallback ("Enter URL and secret separately", §1.2) stays.
 - **When a secret already exists**, setup does not show the code again
   (repairing must never rotate the secret). It says: "Striker is set up. The
   connection code was shown when the secret was created and isn't stored
@@ -194,11 +216,9 @@ secret once (and only when none exists yet). Changes:
   That shows a new code; paste it into the extension, because the old one
   stops working."
 - "Generate new secret" shows a new code the same way, after its existing
-  confirmation.
-- **Spike S2 failed (§9):** `getService().getUrl()` returns the project's
-  `/dev` URL from the menu/editor, before and after any number of
-  deployments, so setup can't read the `/exec` URL itself. **Open decision:**
-  where the URL comes from instead (see §9, S2).
+  confirmation. With `WEBAPP_URL` empty or invalid it refuses **before**
+  rotating the secret, with the same explanation, so the old code keeps
+  working.
 
 ### 2.5 Sheet menu: Show status
 
@@ -212,6 +232,10 @@ It also adds a line when `uncertain` > 0: "N emails may or may not have gone
 out. Check Gmail Sent, then mark them in the Queue tab." The next-send time
 is shown only when the reason is "waiting for gap", so a past time is never
 shown as if it were due.
+
+When `WEBAPP_URL` is empty or invalid, Show status adds the same
+explanation as setup (§2.4): where to find the Web app URL and that it goes
+in the Settings tab, row WEBAPP_URL.
 
 ### 2.6 Equivalence test (decided)
 
@@ -233,7 +257,8 @@ closing the tab never loses work (NFR08). Opening Google pages uses
 | 1 | Welcome | Reads what Striker will set up (Sheet + script in **their** account, nothing sent to the developer) and that it takes about 10–15 minutes. | — |
 | 2 | Copy the template | Clicks **Make my copy**, which opens `docs.google.com/spreadsheets/d/<TEMPLATE_ID>/copy`. Copying the Sheet copies its bound script. | — (asks "Done?") |
 | 3 | Deploy the web app | Follows numbered steps with screenshots: Extensions → Apps Script → Deploy → New deployment → Web app; **Execute as: Me**, **Who has access: Anyone** → Deploy → Authorize. Explains the "Google hasn't verified this app" screen (it is their own copy: Advanced → Go to …). | — |
-| 4 | Set up and copy the code | In the Sheet, Striker → Set up. Copies the connection code. If the Sheet says a secret already exists (setup was run before), uses Striker → Generate new secret to get a code. | — |
+| 3b | Paste the URL | Copies the **Web app URL** (ends in `/exec`) from the deployment dialog, or later from Deploy → Manage deployments, and pastes it into the Settings tab, row `WEBAPP_URL`. | — |
+| 4 | Set up and copy the code | In the Sheet, Striker → Set up (it refuses until `WEBAPP_URL` is valid, §2.4). Copies the connection code. If the Sheet says a secret already exists (setup was run before), uses Striker → Generate new secret to get a code. | — |
 | 5 | Connect | Pastes the code → **Connect**. | Parses the code, calls `getStatus`, shows version, Sheet time zone, DEV_MODE and paused state. Maps errors per §1.4. |
 | 6 | Sending pace | Answers "Is this Gmail account new, or rarely used for sending?" Yes → suggested cap 10/day (NFR07), otherwise 40. Can adjust within 1–40. | `pushSettings`, shows the effective values. Records `startingCap` with today's date. |
 | 7 | AI key (optional) | Reuses the Gemini key form and free-tier notice from the options page (Gemini only in v1). Can skip. | Format warning only. |
@@ -317,7 +342,10 @@ more permissions than three guided clicks.
   (`sendTestEmail` never retried); settings diff for the "Sheet differs"
   prompt; `pushSettings` key whitelist and clamping; `sendTestEmail` cap,
   3-per-day limit, outside-window sending and masking; bounce window ignores
-  `test_email` entries; idle-reason → text mapping.
+  `test_email` entries; idle-reason → text mapping; `WEBAPP_URL` validation
+  and messages (empty, `/dev`, other host, query string, valid), and that
+  setup and Generate new secret create or rotate no secret without a valid
+  URL.
 - **Equivalence:** against the @5 reference; the new actions, setup and Show
   status texts run in the mocked runtime harness.
 - **Live** (`scripts/live-test.mjs`): `test-email`, `push-settings` (including
@@ -331,7 +359,7 @@ more permissions than three guided clicks.
 
 1. Reset the equivalence reference to the @5 bundle, empty `INTENDED_FIXES`
    (first M3 commit).
-2. ~~Spikes S2 and S1~~ done (§9); decide the URL source for §2.4.
+2. ~~Spikes S2 and S1~~ done (§9); URL source decided (§2.4, `WEBAPP_URL`).
 3. Sender: `getStatus` fields, `pushSettings`, `sendTestEmail` (bounce-check
    exclusion), connection code and lost-code text in the menu, Show status
    idle reason, `userinfo.email` scope; equivalence entries; rollout per §2.3.
@@ -377,3 +405,10 @@ sender can't build the connection code from it.
    reachability probe plus a checklist (§1.4).
 10. **Retries:** only `getStatus` and `pushSettings` retry automatically;
     `sendTestEmail` never does (§1.3).
+11. **`/exec` URL source (3 Dec 2026, after S2 failed):** the user pastes
+    the web app URL into a new Settings row `WEBAPP_URL` right after
+    deploying. The sender validates its format and builds the connection
+    code from it plus the secret; when it is empty or invalid, setup and
+    Show status explain where to find and paste it, and no secret is
+    created or rotated. The extension confirms the code with `getStatus` on
+    Connect. The two-field fallback stays (§2.4).

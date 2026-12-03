@@ -73,11 +73,16 @@ A regression test in `tests/gas/equivalence.test.ts` covers it. The live test
 now reads the sender's real window and won't start a live-send test that
 `WINDOW_END` would cut off. Equivalence: two more `INTENDED_FIXES` entries.
 
+## M3 – Setup wizard · in progress
+
+FR01: copy Sheet + script, deploy, paste the web app URL into the Settings
+tab (`WEBAPP_URL`), paste the connection code into the extension, send a
+test email to self. Push extension send settings to the Settings tab.
+Design, decisions and plan: `docs/m3-design.md`. Plan step 1 (equivalence
+reference reset to the deployed @5 bundle) is done.
+
 ## Planned
 
-- **M3 – Setup wizard (FR01):** copy Sheet + script, authorize, paste web-app
-  URL and secret, send a test email to self. Push extension send settings to
-  the Settings tab. Design and decisions: `docs/m3-design.md`.
 - **M4 – Inputs (FR03–FR08):** CSV import, column mapping and validation;
   in-browser resume extraction (PDF/DOCX) with confirmation; sample-email
   structure; preferences.
