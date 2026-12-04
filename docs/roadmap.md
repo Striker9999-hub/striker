@@ -199,7 +199,8 @@ email (FR07) and preferences (FR08) follow with their own design.
     to the weekday window for this campaign type only, FR23). Same 40/day
     cap and 5–6 min gap, review and approval first. Drafts use the first
     name and one real researched detail; identical drafts flagged; softer
-    opt-out line kept. Needs: outcome tracking (M7), research evidence (M5),
-    a sender change (new campaign type with its own window and a second
-    accepted opt-out line, never-twice check) and a design.
+    opt-out line kept. Needs: saved research (M5), drafting and review
+    (M6), outcome tracking (M7), a sender change (new campaign type with
+    its own window and a second accepted opt-out line, never-twice check)
+    and a design.
 - **Deferred (v2):** reply detection and follow-ups (FR28).
