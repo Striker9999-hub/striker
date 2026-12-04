@@ -55,12 +55,13 @@ Functional requirements define what the user can do and what Striker must do, fr
 | FR20 | Continue without the browser | Confirmed | Sending runs in the user's own Google Apps Script with a Google Sheet as queue and history. Continues when the browser is closed. No central server. |
 | FR21 | Campaign controls | Proposed | Start, pause, resume, cancel. After a pause is confirmed no new sends begin; an in-flight submission may finish. Sent emails appear in Gmail's Sent folder. |
 | FR22 | Randomized send interval | Confirmed | Random wait between sends, 5–6 minutes by default and never less than 5 minutes, checked by a 1-minute timer. Applies per account across all campaigns; restarts after a resume. |
-| FR23 | Daily cap and sending window | Proposed | Configurable daily limit (default 40/day, which is also the hard max, below the Apps Script quota of about 100/day). Weekday working hours in the recipient's time zone when known. Remainder carries over. **Exception:** the setup test email may be sent outside the window, because it goes only to the account owner (the recipient is fixed by the sender, not the request), has fixed content, and counts toward the daily cap (at most 3 a day). No other email is exempt. |
+| FR23 | Daily cap and sending window | Proposed | Configurable daily limit (default 40/day, which is also the hard max, below the Apps Script quota of about 100/day). Weekday working hours in the recipient's time zone when known. Remainder carries over. **Exception:** the setup test email may be sent outside the window, because it goes only to the account owner (the recipient is fixed by the sender, not the request), has fixed content, and counts toward the daily cap (at most 3 a day). **Exception 2 (FR29, planned M8):** warm weekend notes may be sent on Friday, Saturday and Sunday during daytime hours in the recipient's time zone; that campaign type is not limited to weekdays, and no other campaign type is. The cap and gap still apply. No other email is exempt. |
 | FR24 | Automatic protective pause | Proposed | Pause and alert on rate-limit or quota errors, revoked authorization, or a bounce threshold (e.g. 3+ bounces in the last 20 sends). |
 | FR25 | Track status and recover failures | Proposed | Statuses: queued, scheduled, sending, sent, failed, skipped, uncertain. Failure reasons and retry controls. Sent means accepted by Google, not delivered to the inbox. |
 | FR26 | Manage exclusions | Proposed | Do-not-contact list, prior-contact detection across imported lists, and flags for multiple contacts at one company. |
 | FR27 | Record outcomes | Proposed | User marks replies, positive responses, interviews and opt-outs. Opt-outs join the exclusion list automatically. |
 | FR28 | Reply detection and follow-ups | Deferred (v2) | Requires inbox read permission, which Google treats as restricted. |
+| FR29 | Warm weekend note | Confirmed (planned M8, not built) | An optional second campaign type: one short, warm, non-business note per contact. **Eligible:** contacts whose first email was sent (status `sent`) and that have not bounced, have not replied (as marked by the user, FR27, since automatic reply detection is FR28, deferred), have not opted out, and are not excluded (FR26). **Never twice:** at most one warm note per contact, ever. **When:** Friday, Saturday or Sunday only, during daytime hours in the recipient's time zone (fallback zone when unknown; exact hours set in the M8 design). This is an explicit exception to the weekday-only window for this campaign type only (FR23). **Limits unchanged:** the same daily cap (40/day total across all campaigns) and the same random 5–6 minute gap (FR22); batch review and approval before sending (FR19). **Drafts:** use the contact's first name and, where available, one real detail from saved research (FR14); drafts identical (or near-identical) across many contacts are flagged in review. **Opt-out:** a softer opt-out line, still present in every note (NFR16, NFR17); it is a second fixed line the sender accepts only for this campaign type. |
 
 ## 2. Non-functional requirements
 
@@ -79,7 +80,7 @@ Non-functional requirements set the quality, safety and operating limits Striker
 
 | ID | Requirement | Description | Acceptance |
 | --- | --- | --- | --- |
-| NFR05 | Account-safe sending | Pacing, daily cap and sending window adjust only within safe limits (hard max 40/day, minimum 5-minute gap) and can't be turned off. | A pilot campaign never exceeds the cap or sends outside the window (the FR23 test-email exception is not a campaign email). |
+| NFR05 | Account-safe sending | Pacing, daily cap and sending window adjust only within safe limits (hard max 40/day, minimum 5-minute gap) and can't be turned off. | A pilot campaign never exceeds the cap or sends outside the window (the FR23 test-email exception is not a campaign email; a warm weekend note, FR29, is checked against its own Friday–Sunday daytime window). |
 | NFR06 | Email format | Plain text, no tracking pixels, no link shorteners, at most one or two links, resume attachments off by default. | Pilot emails pass a format check. |
 | NFR07 | Gradual ramp-up | Default is 40/day. The setup wizard suggests a lower starting cap for new or rarely used Gmail accounts (10/day, adjustable up to 40) and records the date it was set. The cap is raised only while bounce and opt-out rates stay low; that rule is specified and built later (roadmap M8). | Cap increases follow the rule. |
 
@@ -135,3 +136,13 @@ Decided on 2 December 2026 (M3 design review):
 - **AI in v1:** Gemini only; "local model" removed from FR01.
 - **Connection:** one connection code (URL + secret) with a two-field fallback. The Settings tab is the source of truth for send settings; the extension pushes on Save and asks when the two differ.
 - **Template owner and release process:** deferred to the release stage.
+
+Decided on 5 December 2026 (backlog, not built):
+
+- **Warm weekend note (FR29), planned for M8:** one warm, non-business note
+  per eligible contact, never twice; Friday–Sunday daytime in the recipient's
+  time zone, as an explicit exception to the weekday-only window for this
+  campaign type only; same cap, gap, and review-and-approve rules; first name
+  plus one real researched detail; identical drafts flagged; a softer opt-out
+  line kept in every note. "Replied" means marked by the user (FR27) until
+  reply detection (FR28) exists.

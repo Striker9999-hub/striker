@@ -192,4 +192,14 @@ email (FR07) and preferences (FR08) follow with their own design.
 - **M8 – Cap ramp-up (NFR07):** raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
+  - Backlog for M8 · **warm weekend note (FR29)**, not built: one warm,
+    non-business note per contact whose first email was sent and who hasn't
+    bounced, replied (user-marked, FR27), opted out or been excluded; never
+    twice. Friday–Sunday daytime in the recipient's time zone (an exception
+    to the weekday window for this campaign type only, FR23). Same 40/day
+    cap and 5–6 min gap, review and approval first. Drafts use the first
+    name and one real researched detail; identical drafts flagged; softer
+    opt-out line kept. Needs: outcome tracking (M7), research evidence (M5),
+    a sender change (new campaign type with its own window and a second
+    accepted opt-out line, never-twice check) and a design.
 - **Deferred (v2):** reply detection and follow-ups (FR28).
