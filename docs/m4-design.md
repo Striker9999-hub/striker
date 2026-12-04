@@ -1,6 +1,6 @@
 # M4 design: contact import
 
-Status: **draft, 4 Dec 2026, awaiting review** (open decisions in §9).
+Status: **reviewed 5 Dec 2026, decisions recorded** (§9).
 Covers FR03 (import contacts), FR04 (validate and map columns) and the import
 side of FR26 (do-not-contact list, prior-contact detection, several contacts
 at one company); touches NFR09, NFR12–NFR15, NFR22.
@@ -24,7 +24,7 @@ preferences FR08) moves to a later step of M4 with its own design.
   user's own Sheet; nothing goes to the developer (NFR13).
 
 Not in M4: editing contacts after import (beyond include/exclude and
-delete), research (M5), drafting and campaigns (M6), opt-out handling from
+delete), research (M5), drafting and review (M6), campaigns and opt-out handling from
 replies (M7).
 
 ## 1. Where it lives
@@ -145,10 +145,11 @@ contact matching an exclusion is shown "On your do-not-contact list" and is
 **imported as excluded**: it can't be selected for a campaign in the
 extension, and the sender would skip it anyway.
 
-The contacts page also gets a small "Do-not-contact list" section: view the
-entries and add one (existing `addExclusion` action). Removing an entry is
-done in the Sheet, on purpose (a removal re-enables mail to someone who asked
-not to be contacted).
+The contacts page also gets a small "Do-not-contact list" section to add an
+address or `@domain` (existing `addExclusion` action). The extension never
+downloads the list (decision D1); viewing and removing entries is done in the
+Sheet's Exclusions tab, on purpose (a removal re-enables mail to someone who
+asked not to be contacted).
 
 ### 5.2 Prior contact
 
@@ -159,10 +160,11 @@ Two sources:
    later campaign step decides what to do with it.
 2. **The Sheet's Queue:** the most recent row for that address →
    "Already emailed on 1 Dec" (`sent`), "Already queued" (`queued`,
-   `scheduled`, `sending`), "Last send uncertain" (`uncertain`), or
-   "Last send failed" (`failed`). Rows with any of these are imported
-   **not selected** by default (NFR09: never contact someone twice by
-   accident); the user can select them. `skipped` rows don't count.
+   `scheduled`, `sending`), or "An earlier email may have gone out"
+   (`uncertain`: it may have been sent, NFR09). Rows with any of these are
+   imported **not selected** (decision D2: never contact someone twice by
+   accident); the user can select them. `failed` and `skipped` rows don't
+   count: nothing went out.
 
 ### 5.3 Several contacts at one company
 
@@ -172,20 +174,37 @@ with punctuation and suffixes (Inc, Ltd, LLC, GmbH, …) removed. Groups of 2+
 (within the file and across all lists) are flagged "3 contacts at
 acme.com" and shown together in the preview. This is information only: all
 are imported, nothing is deselected. A per-company limit for campaigns is an
-M6 decision.
+M7 decision.
 
 ### 5.4 Reading the Sheet: new sender action (decision D1)
 
-The extension can't read the Exclusions or Queue tabs today. A new action:
+The extension can't read the Exclusions or Queue tabs today. A new
+read-only action answers questions about addresses the extension already
+has; it never returns the Exclusions or Queue lists themselves (decision D1):
 
-    checkContacts { emails: string[] }      // normalised, ≤ 5,000
-    → { excluded: string[],                 // those matching an exclusion
-        prior: { [email]: { status, at } }, // latest Queue row per address
-        exclusions: string[] }              // the list itself, for §5.1's view
+    checkContacts { emails: string[] }       // ≤ 500 per call
+    → { matches: [ { email,                  // one of the addresses sent
+                     excluded?: true,        // matches an address or @domain exclusion
+                     prior?: "sent" | "queued" | "uncertain",
+                     at?: string } ] }       // that row's sentAt/updatedAt
+                                              // (latest row for the address)
 
-It goes through the existing secret check like every action, returns only
-data about addresses the extension already has, logs nothing about them, and
-changes nothing. This means **sender 1.3.0 and a redeploy** (`clasp push` +
+- Only addresses with something to report appear in `matches`; the others
+  are simply absent. `prior` comes from the address's most recent Queue row:
+  `sent`; `queued` for queued, scheduled or sending; `uncertain`. Failed and
+  skipped rows report nothing.
+- The extension sends the imported addresses in **batches of 500** (5,000
+  rows → at most 10 calls), one after another, and merges the matches. A
+  batch that fails stops the check; batches already answered are kept, and
+  the list shows "Checked 1,500 of 2,300 against your Sheet" with Retry.
+- The sender validates the payload (`invalid_emails` when it isn't an array
+  of strings or has more than 500 entries; entries that aren't valid
+  addresses are ignored), compares normalised addresses, takes no lock
+  (it writes nothing, like `getStatus`), and logs only counts.
+- Secret-protected like every action (`handleRequest` checks the secret
+  before dispatch). The extension may retry it (read-only).
+
+It changes nothing in the Sheet. This means **sender 1.3.0 and a redeploy** (`clasp push` +
 new deployment version), with an `INTENDED_FIXES` entry until the reference is
 reset. `MIN_SENDER_VERSION` stays 1.1.0: with an older sender, or when the
 sender can't be reached, import still works and the preview says "Couldn't
@@ -223,7 +242,8 @@ In `chrome.storage.local` (this device only, like the Gemini key), through
   may move there, decided then.
 
 Contacts are not written to the Sheet in M4. The Sheet receives an address
-only when an approved email is queued (M6), as today.
+only when a campaign starts and its approved emails are queued (M7), as
+today. Drafting and batch approval (M6) happen in the browser.
 
 ## 7. The contacts page
 
@@ -256,23 +276,25 @@ The side panel shows "Contacts: 236 in 2 lists" and "Import contacts".
   and exclusion merge; storage round trip and quota failure.
 - **Component:** the contacts page from file to import with a fake sender
   (`tests/utils/fakeSender.ts`), including an unreachable sender.
-- **Sender (1.3.0):** `checkContacts` validation (non-array, > 5,000, bad
-  entries ignored), secret required, latest-row selection, `@domain`
-  exclusions; equivalence test with the new `INTENDED_FIXES` entry.
+- **Sender (1.3.0):** `checkContacts` validation (non-array, > 500, bad
+  entries ignored), secret required, only matches returned, latest-row
+  selection, `@domain` exclusions, nothing written; equivalence test with
+  the new `INTENDED_FIXES` entries and a test against the raw 1.2.0
+  reference (`unknown_action`).
 - **Live:** `check-contacts` in `scripts/live-test.mjs` after deploying.
 
-## 9. Open decisions
+## 9. Decisions (5 Dec 2026)
 
-- **D1 – Sender update for §5:** add `checkContacts` (sender 1.3.0, one
-  redeploy), or ship M4 browser-only first (duplicates and same-company
-  across lists in this browser; no exclusion or "already emailed" check until
-  the sender is updated)? Recommended: add it; the redeploy is small and the
-  check is the main protection against emailing someone twice.
-- **D2 – Already emailed:** imported unselected (recommended), or not
-  imported at all?
-- **D3 – Generic mailboxes** (`info@`, `jobs@`): warning (recommended) or
-  rejection? `noreply@` is rejected either way.
-- **D4 – Limits:** 5,000 rows / 5 MB until the pilot sets real targets?
+- **D1 – Sender update:** yes, a read-only `checkContacts` action (sender
+  1.3.0). The extension sends the imported addresses in batches; the sender
+  returns only which of them are excluded, already sent or queued (plus
+  uncertain, which may have been sent), never the whole Exclusions or Queue
+  lists. Secret-protected as usual.
+- **D2 – Already emailed:** imported, not selected.
+- **D3 – Shared mailboxes** (`info@`, `jobs@`, `careers@`, …): warning.
+  `noreply@` / `no-reply@`: rejected.
+- **D4 – Limits:** 5,000 rows / 5 MB per file until the pilot sets real
+  targets (NFR22).
 
 ## 10. Plan
 
@@ -280,13 +302,13 @@ Each step: tests, typecheck, both builds, commit, push.
 
 1. `utils/csv.ts` parser + tests.
 2. `shared/contacts.ts`: validation, flags, company keys + tests. The email
-   rules get a copy in `shared/email.ts`, with a test that it matches
-   `apps-script/src/logic/email.ts` on the same inputs. The sender switches
-   to the shared copy only in step 6, because moving it changes the bundle
-   bytes compared with `reference/Code.js`.
+   rules move from `apps-script/src/logic/email.ts` to `shared/email.ts` so
+   the extension and the sender apply exactly the same format check. The
+   bundle's behaviour is unchanged; only its module comment moves, recorded
+   as an `INTENDED_FIXES` entry that ships with 1.3.0.
 3. Mapping detection + tests.
 4. `utils/contacts.ts` storage + tests.
 5. Contacts page (choose, map, preview, import, lists) + side-panel entry.
 6. Sender 1.3.0 `checkContacts` + `INTENDED_FIXES` + tests; extension
-   merge of the result; deploy and live test.
+   batching and merge of the result; live test once deployed.
 7. Do-not-contact section; docs ("What Striker stores"), roadmap.

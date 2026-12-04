@@ -137,9 +137,8 @@ Design, decisions and plan: `docs/m3-design.md`.
 - **M4 – Inputs (FR03–FR08):** CSV import, column mapping and validation;
   in-browser resume extraction (PDF/DOCX) with confirmation; sample-email
   structure; preferences.
-  - Contact import (FR03, FR04, FR26) · **in progress:** design drafted
-    4 Dec 2026 (`docs/m4-design.md`), awaiting review of decisions D1–D4
-    before code. Resume, sample email and preferences follow with their
+  - Contact import (FR03, FR04, FR26) · **in progress:** design
+    (`docs/m4-design.md`) reviewed 5 Dec 2026, decisions D1–D4 recorded. Resume, sample email and preferences follow with their
     own design.
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
   reader, evidence storage with dates and confidence labels.

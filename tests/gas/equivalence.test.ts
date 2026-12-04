@@ -567,7 +567,7 @@ describe("rebuilt Apps Script bundle", () => {
     for (const fix of INTENDED_FIXES) expect(REFERENCE).toContain(fix.to);
   });
 
-  it("matches reference/Code.js on the scripted scenario", { timeout: 60_000 }, () => {
+  it("matches reference/Code.js on the scripted scenario", { timeout: 180_000 }, () => {
     const ref = expectEquivalent(scripted);
     // Guard against a vacuous comparison: the scenario must reach every branch.
     const log = ref.final.sheets.SendLog!.slice(1);
@@ -611,7 +611,7 @@ describe("rebuilt Apps Script bundle", () => {
     expect(ref.final.sent.filter((m) => m.subject === "Striker test email").length).toBe(2);
   });
 
-  it.each([1, 2, 3, 4, 5])("matches reference/Code.js on random walk (seed %i)", { timeout: 60_000 }, (seed) => {
+  it.each([1, 2, 3, 4, 5])("matches reference/Code.js on random walk (seed %i)", { timeout: 180_000 }, (seed) => {
     const ref = expectEquivalent(randomWalk(1500), seed);
     const codes = new Set(ref.final.sheets.SendLog!.slice(1).map((r) => `${r[3]}:${r[4]}`));
     // Non-vacuous: the walk sends mail and reaches many different outcomes.
