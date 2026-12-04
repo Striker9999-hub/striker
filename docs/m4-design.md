@@ -1,0 +1,292 @@
+# M4 design: contact import
+
+Status: **draft, 4 Dec 2026, awaiting review** (open decisions in §9).
+Covers FR03 (import contacts), FR04 (validate and map columns) and the import
+side of FR26 (do-not-contact list, prior-contact detection, several contacts
+at one company); touches NFR09, NFR12–NFR15, NFR22.
+
+The rest of the original M4 (resume extraction FR05–FR06, sample email FR07,
+preferences FR08) moves to a later step of M4 with its own design.
+
+## Goals
+
+- The user picks a CSV, sees how its columns were mapped, fixes the mapping
+  if needed, previews every row with a clear verdict, and imports the good
+  rows into a named contact list.
+- Every rejected row has a reason the user can act on, and the rejected rows
+  can be downloaded to fix in a spreadsheet.
+- Email addresses are taken exactly as written. Striker never guesses,
+  completes, splits or repairs an address (FR04).
+- Before importing, the user sees who is on the do-not-contact list, who was
+  already emailed or queued, who is already in another list, and where
+  several contacts work at the same company.
+- No new extension permissions. Contacts stay in this browser and the
+  user's own Sheet; nothing goes to the developer (NFR13).
+
+Not in M4: editing contacts after import (beyond include/exclude and
+delete), research (M5), drafting and campaigns (M6), opt-out handling from
+replies (M7).
+
+## 1. Where it lives
+
+- A new extension page, `entrypoints/contacts/`, opened from the side panel
+  ("Import contacts" / "Contacts (N)") and the options page. The side panel
+  is too narrow for a mapping table; the page is a normal tab, like the
+  setup wizard. Opening it uses `tabs.create`/`runtime.getURL`, no
+  permission.
+- The file is read with `<input type="file" accept=".csv,text/csv">` and
+  `File.text()`. Nothing is uploaded anywhere (NFR13). The file's contents
+  are data only: no cell can change settings, recipients or sending
+  controls (NFR15).
+
+## 2. Reading the file
+
+Pure module `utils/csv.ts` (no dependency; RFC 4180 plus what spreadsheet
+exports really produce):
+
+- **Encoding:** decode as UTF-8 with `TextDecoder("utf-8", { fatal: true })`
+  and strip a BOM. If that fails, decode as windows-1252 and show "This file
+  isn't UTF-8; special characters may look wrong. In Excel, save as
+  'CSV UTF-8'."
+- **Delimiter:** comma, semicolon (Excel in many European locales) or tab,
+  picked by counting each in the first lines outside quotes; the user can
+  change it on the mapping screen.
+- Quoted fields, doubled quotes, line breaks inside quotes, CRLF/LF/CR, a
+  missing final newline, and fully blank lines (skipped, not reported).
+- **Header row:** the first non-blank row. Duplicate or empty header names
+  get "Column 3"-style names so every column can be mapped.
+- **Limits (provisional, NFR22: real targets come after the pilot):** file
+  ≤ 5 MB and ≤ 5,000 data rows, cell ≤ 2,000 characters. Over the limit →
+  a clear message and nothing imported, never a silent cut.
+- An unterminated quote is reported with its row number ("Row 41 opens a
+  quote that never closes"), and nothing is imported.
+
+## 3. Column mapping and auto-detection
+
+Fields Striker knows:
+
+| Field | Required | Header names it recognises (case, spaces, `_`, `-` ignored) |
+| --- | --- | --- |
+| Email | **yes** | email, e-mail, email address, work email, business email, mail |
+| First name | no | first name, firstname, given name |
+| Last name | no | last name, lastname, surname, family name |
+| Full name | no | name, full name, contact name, contact |
+| Company | no | company, company name, organisation/organization, employer, account |
+| Job title | no | title, job title, position, role, job |
+| Company website | no | website, company website, company url, domain, company domain, url, site |
+| Profile URL | no | linkedin, linkedin url, profile, profile url, linkedin profile |
+
+Detection, in order:
+
+1. Exact match on the normalised header name against the table.
+2. If no header matches **Email**, the column whose non-blank values are
+   ≥ 80 % valid email formats (sampled from the first 200 rows) is
+   suggested, labelled "detected from the values".
+3. Each field maps to at most one column; each column to at most one field.
+   Unmatched columns are "Ignored".
+
+The mapping screen shows every column header with two sample values and a
+dropdown (field or "Ignore"). Import is disabled until Email is mapped. The
+last mapping is remembered per header signature (the sorted, normalised
+header names), so re-importing the same export needs no clicks.
+
+If First/Last name are mapped, Full name is ignored for display but kept;
+if only Full name is mapped it is stored as-is and never split (splitting
+names is a guess).
+
+## 4. Validation
+
+Each data row gets one verdict: **ready**, **ready with warnings**, or
+**rejected**. Rejected rows are never imported. The checks are pure
+functions (`shared/contacts.ts`) so the sender can reuse the email rules.
+
+### 4.1 Rejections (row not imported)
+
+| Check | Reason shown |
+| --- | --- |
+| Email cell blank | No email address. |
+| More than one address in the cell (`,` `;` whitespace, or two `@`) | More than one address in one cell. Put each contact on its own row. |
+| Not a valid format (same strict rule as the sender, `isValidEmail`) | "bob@acme" isn't a valid email format. |
+| Display-name or `mailto:` forms (`Bob <bob@x.com>`, `mailto:bob@x.com`) | Write only the address, without a name or "mailto:". |
+| Same address earlier in this file (case-insensitive, after trimming) | Duplicate of row 12. |
+
+The address is stored trimmed and lower-cased for comparison; the original
+spelling is shown in the preview. No other change is ever made: no
+removing dots, no fixing `gmial.com`, no "did you mean". Format validity is
+not proof the mailbox exists, and the preview says so once (FR04).
+
+### 4.2 Warnings (imported, flagged)
+
+| Check | Warning shown |
+| --- | --- |
+| No name | No name: the email can't greet them by name. |
+| No company and no website | No company or website: research will be limited. |
+| Website not an http(s) URL or bare domain | Website "acme" isn't a web address; it was left out. |
+| Profile URL not an https URL | Profile link isn't a web address; it was left out. |
+| Generic mailbox (`info@`, `contact@`, `hello@`, `jobs@`, `careers@`, `hr@`, `sales@`, `support@`, `admin@`, `office@`, `team@`, `noreply@`/`no-reply@`) | Shared mailbox, not a person. `noreply@` is **rejected** instead. |
+| Personal mail domain (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, proton.me, …) | Personal address: double-check this is a work contact. |
+| Email domain ≠ website domain (both present, neither a subdomain of the other, email not personal) | Email domain doesn't match the company website. |
+| Cell starts with `=` `+` `-` `@` | Starts with a formula character; stored as plain text. (The sender already escapes cells, §6.) |
+
+Websites are normalised to `https://host` (lower-cased, no path) for the
+domain checks; the original value is kept for display. URLs are never
+fetched in M4.
+
+## 5. Exclusions, prior contact and same company (FR26)
+
+All three are **flags on the preview**, computed before import and again
+whenever the contacts page opens (lists change, the Sheet changes).
+
+### 5.1 Do-not-contact
+
+The source of truth stays the Sheet's **Exclusions** tab (address or
+`@domain`), which the sender already enforces at queue and send time. A
+contact matching an exclusion is shown "On your do-not-contact list" and is
+**imported as excluded**: it can't be selected for a campaign in the
+extension, and the sender would skip it anyway.
+
+The contacts page also gets a small "Do-not-contact list" section: view the
+entries and add one (existing `addExclusion` action). Removing an entry is
+done in the Sheet, on purpose (a removal re-enables mail to someone who asked
+not to be contacted).
+
+### 5.2 Prior contact
+
+Two sources:
+
+1. **Other contact lists in this browser:** same normalised address →
+   "Already in list 'Fintech CTOs' (imported 2 Dec)". Imported normally; the
+   later campaign step decides what to do with it.
+2. **The Sheet's Queue:** the most recent row for that address →
+   "Already emailed on 1 Dec" (`sent`), "Already queued" (`queued`,
+   `scheduled`, `sending`), "Last send uncertain" (`uncertain`), or
+   "Last send failed" (`failed`). Rows with any of these are imported
+   **not selected** by default (NFR09: never contact someone twice by
+   accident); the user can select them. `skipped` rows don't count.
+
+### 5.3 Several contacts at one company
+
+Contacts are grouped by a company key: the website host if present, else the
+email domain if it isn't a personal domain, else the lower-cased company name
+with punctuation and suffixes (Inc, Ltd, LLC, GmbH, …) removed. Groups of 2+
+(within the file and across all lists) are flagged "3 contacts at
+acme.com" and shown together in the preview. This is information only: all
+are imported, nothing is deselected. A per-company limit for campaigns is an
+M6 decision.
+
+### 5.4 Reading the Sheet: new sender action (decision D1)
+
+The extension can't read the Exclusions or Queue tabs today. A new action:
+
+    checkContacts { emails: string[] }      // normalised, ≤ 5,000
+    → { excluded: string[],                 // those matching an exclusion
+        prior: { [email]: { status, at } }, // latest Queue row per address
+        exclusions: string[] }              // the list itself, for §5.1's view
+
+It goes through the existing secret check like every action, returns only
+data about addresses the extension already has, logs nothing about them, and
+changes nothing. This means **sender 1.3.0 and a redeploy** (`clasp push` +
+new deployment version), with an `INTENDED_FIXES` entry until the reference is
+reset. `MIN_SENDER_VERSION` stays 1.1.0: with an older sender, or when the
+sender can't be reached, import still works and the preview says "Couldn't
+check your Sheet for exclusions and earlier emails" with a Retry button.
+Rows aren't treated as safe because the check failed; the warning stays on
+the list until a check succeeds.
+
+## 6. Storage
+
+In `chrome.storage.local` (this device only, like the Gemini key), through
+`utils/contacts.ts`:
+
+    contactLists: ContactList[]
+      { id, name, fileName, importedAt, mapping, counts: { imported, warned,
+        rejected, excluded }, lastSheetCheckAt?: string }
+    contacts:<listId>: Contact[]
+      { id, row, email, emailRaw, firstName?, lastName?, fullName?,
+        company?, title?, website?, profileUrl?, selected: boolean,
+        flags: Flag[] }                     // §4.2 / §5 codes, not text
+    importMappings: { [headerSignature]: Mapping }
+
+- One key per list keeps writes small and lets a list be deleted alone.
+- Rejected rows are **not stored**. The import report offers "Download
+  rejected rows (CSV)" with the original cells plus a `reason` column,
+  generated in the page as a Blob (no `downloads` permission needed).
+- Unmapped columns are not stored (NFR16: only the data each email needs).
+- `chrome.storage.local` allows 10 MB without `unlimitedStorage` (which we
+  won't request). 5,000 contacts are roughly 1.5 MB. A write that fails on
+  quota shows "Your browser's storage for Striker is full. Delete an old
+  contact list and try again." and leaves the previous data intact.
+- Delete-all already clears `storage.local` (NFR14). Each list also gets
+  "Delete list". `docs/` gains a short "What Striker stores" note listing
+  these keys (NFR14), finished in M7 with outcomes.
+- IndexedDB was considered; not needed at these sizes. M5's research evidence
+  may move there, decided then.
+
+Contacts are not written to the Sheet in M4. The Sheet receives an address
+only when an approved email is queued (M6), as today.
+
+## 7. The contacts page
+
+1. **Choose a file** (or drag it in). Name the list (defaults to the file
+   name without `.csv`).
+2. **Map columns:** the table from §3, the delimiter choice, and the
+   encoding notice if any.
+3. **Preview:** counts at the top ("212 ready · 18 with warnings · 6
+   rejected · 3 on your do-not-contact list · 4 already emailed"), filter
+   chips for each, then a table: row number, verdict, email, name, company,
+   title, and the reasons. Same-company groups are marked. Rows emailed
+   before start unselected, excluded rows can't be selected. Keyboard
+   accessible, reasons as text (not colour only).
+4. **Import:** saves the list and shows the report, with "Download rejected
+   rows" when there are any.
+5. **Lists:** each list with its counts, date, "Recheck against Sheet",
+   "Delete list". Opening a list shows the same table with the
+   select/unselect controls.
+
+The side panel shows "Contacts: 236 in 2 lists" and "Import contacts".
+
+## 8. Tests
+
+- **Unit:** CSV parser (quotes, embedded newlines, CRLF, BOM, semicolons,
+  tabs, unterminated quote, limits, windows-1252 fallback); header
+  normalisation and detection, value-based email detection, one-to-one
+  mapping; every rejection and warning in §4 including "never repaired"
+  cases (`bob@gmial.com` accepted as written, `Bob <bob@x.com>` rejected,
+  `a@x.com; b@y.com` rejected); company keys and grouping; prior-contact
+  and exclusion merge; storage round trip and quota failure.
+- **Component:** the contacts page from file to import with a fake sender
+  (`tests/utils/fakeSender.ts`), including an unreachable sender.
+- **Sender (1.3.0):** `checkContacts` validation (non-array, > 5,000, bad
+  entries ignored), secret required, latest-row selection, `@domain`
+  exclusions; equivalence test with the new `INTENDED_FIXES` entry.
+- **Live:** `check-contacts` in `scripts/live-test.mjs` after deploying.
+
+## 9. Open decisions
+
+- **D1 – Sender update for §5:** add `checkContacts` (sender 1.3.0, one
+  redeploy), or ship M4 browser-only first (duplicates and same-company
+  across lists in this browser; no exclusion or "already emailed" check until
+  the sender is updated)? Recommended: add it; the redeploy is small and the
+  check is the main protection against emailing someone twice.
+- **D2 – Already emailed:** imported unselected (recommended), or not
+  imported at all?
+- **D3 – Generic mailboxes** (`info@`, `jobs@`): warning (recommended) or
+  rejection? `noreply@` is rejected either way.
+- **D4 – Limits:** 5,000 rows / 5 MB until the pilot sets real targets?
+
+## 10. Plan
+
+Each step: tests, typecheck, both builds, commit, push.
+
+1. `utils/csv.ts` parser + tests.
+2. `shared/contacts.ts`: validation, flags, company keys + tests. The email
+   rules get a copy in `shared/email.ts`, with a test that it matches
+   `apps-script/src/logic/email.ts` on the same inputs. The sender switches
+   to the shared copy only in step 6, because moving it changes the bundle
+   bytes compared with `reference/Code.js`.
+3. Mapping detection + tests.
+4. `utils/contacts.ts` storage + tests.
+5. Contacts page (choose, map, preview, import, lists) + side-panel entry.
+6. Sender 1.3.0 `checkContacts` + `INTENDED_FIXES` + tests; extension
+   merge of the result; deploy and live test.
+7. Do-not-contact section; docs ("What Striker stores"), roadmap.
