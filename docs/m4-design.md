@@ -79,11 +79,14 @@ Fields Striker knows:
 
 Detection, in order:
 
-1. Exact match on the normalised header name against the table.
-2. If no header matches **Email**, the column whose non-blank values are
+1. Exact match on the normalised header name against the table (a
+   better-ranked name wins, then the leftmost column).
+2. Headers that contain "email", "linkedin" or "website" ("Contact Email
+   Address", "Person Linkedin Url") for fields still unmapped.
+3. If no header matches **Email**, the column whose non-blank values are
    ≥ 80 % valid email formats (sampled from the first 200 rows) is
    suggested, labelled "detected from the values".
-3. Each field maps to at most one column; each column to at most one field.
+4. Each field maps to at most one column; each column to at most one field.
    Unmatched columns are "Ignored".
 
 The mapping screen shows every column header with two sample values and a
