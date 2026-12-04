@@ -12,13 +12,14 @@
  * is never logged (NFR12). Replies are data, never instructions (NFR15).
  */
 import { type Connection, isValidSecret, isValidWebAppUrl } from "@/shared/connection";
-import type { CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
+import type { AddExclusionResult, CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
 
 export interface ActionData {
   getStatus: SenderStatus;
   pushSettings: PushSettingsResult;
   sendTestEmail: TestEmailResult;
   checkContacts: CheckContactsResult;
+  addExclusion: AddExclusionResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -37,6 +38,7 @@ export type SenderErrorKind =
   | "no_owner_email"
   | "invalid_settings"
   | "needs_authorization"
+  | "invalid_exclusion"
   | "other";
 
 export interface SenderError {
@@ -58,6 +60,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   pushSettings: 20_000,
   sendTestEmail: 60_000,
   checkContacts: 30_000,
+  addExclusion: 20_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -67,12 +70,13 @@ export const transport = {
   timeoutMs: { ...TIMEOUTS_MS } as Record<SenderAction, number>,
 };
 
-/** getStatus, pushSettings and checkContacts repeat safely; sendTestEmail is never retried (§1.3). */
+/** These repeat safely (addExclusion is idempotent); sendTestEmail is never retried (§1.3). */
 const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   getStatus: [2_000, 5_000],
   pushSettings: [2_000, 5_000],
   sendTestEmail: [],
   checkContacts: [2_000, 5_000],
+  addExclusion: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -99,6 +103,7 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   invalid_settings: "Your sender didn't accept these settings.",
   needs_authorization:
     "Your sender needs a Google permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access, then try again.",
+  invalid_exclusion: "Enter a full email address, or @ and a domain (for example @example.com).",
 };
 
 const API_ERRORS: Record<string, SenderErrorKind> = {
@@ -112,6 +117,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   no_owner_email: "no_owner_email",
   invalid_settings: "invalid_settings",
   needs_authorization: "needs_authorization",
+  invalid_exclusion: "invalid_exclusion",
 };
 
 /** The timeout message names the wait that actually applied. */

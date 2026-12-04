@@ -132,14 +132,50 @@ Design, decisions and plan: `docs/m3-design.md`.
         from the interrupt tests, resolved by hand in the Queue tab).
   - [ ] Fresh-account run-through of the wizard (§7 Manual).
 
+## M4 – Inputs · in progress
+
+FR03–FR08. Contact import first (FR03, FR04, FR26; `docs/m4-design.md`,
+decisions D1–D4 recorded 5 Dec 2026); resume extraction (FR05–FR06), sample
+email (FR07) and preferences (FR08) follow with their own design.
+
+- [x] Step 1: CSV reader (`utils/csv.ts`): comma/semicolon/tab detection,
+      quotes and line breaks, BOM, windows-1252 fallback, spreadsheet row
+      numbers; 5 MB / 5,000 rows / 2,000-character cells refused with a
+      message (D4).
+- [x] Step 2: validation (`utils/contactRules.ts`): rejected rows with
+      reasons (no email, name or mailto form, several addresses, invalid
+      format, noreply, duplicate in file), warnings (no name, no company,
+      bad website/profile link, shared mailbox (D3), personal domain, domain
+      mismatch, formula characters); addresses never repaired. The email
+      format rule moved to `shared/email.ts` so the sender and the import
+      apply the same check.
+- [x] Step 3: column mapping (`utils/columnMapping.ts`): header names,
+      telling words, then email-looking values; one-to-one; remembered per
+      header set.
+- [x] Step 4: storage (`utils/contacts.ts`): one `storage.local` key per
+      list plus an index, atomic writes, quota message; excluded never
+      selectable; already-contacted imported unselected (D2).
+- [x] Step 5: contacts page (`entrypoints/contacts/`): choose, map,
+      preview with filters, import, download rejected rows; lists with
+      select and delete; side-panel count and settings link.
+- [x] Step 6: sender 1.3.0 `checkContacts` (D1): batches of 500, answers
+      only about the addresses asked (excluded, sent, uncertain, queued;
+      every Queue row counts), never returns the lists; preview checks
+      automatically, lists can be rechecked; partial and older-sender
+      states shown. `INTENDED_FIXES` hold 1.3.0 until it is deployed.
+- [x] Step 7: do-not-contact section (adds via `addExclusion`, marks
+      matching stored contacts excluded); `docs/data.md` ("What Striker
+      stores", NFR14).
+- [ ] Deploy sender 1.3.0, run `node scripts/live-test.mjs check-contacts`,
+      then reset `reference/Code.js` to the deployed bundle and empty
+      `INTENDED_FIXES`.
+- [ ] In-browser run: import a real export, check against the Sheet.
+
 ## Planned
 
-- **M4 – Inputs (FR03–FR08):** CSV import, column mapping and validation;
-  in-browser resume extraction (PDF/DOCX) with confirmation; sample-email
-  structure; preferences.
-  - Contact import (FR03, FR04, FR26) · **in progress:** design
-    (`docs/m4-design.md`) reviewed 5 Dec 2026, decisions D1–D4 recorded. Resume, sample email and preferences follow with their
-    own design.
+- **M4 (rest) – Resume, sample email, preferences (FR05–FR08):** in-browser
+  resume extraction (PDF/DOCX) with confirmation; sample-email structure;
+  preferences.
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
   reader, evidence storage with dates and confidence labels.
 - **M6 – Drafting and review (FR16–FR19):** Gemini drafting with match

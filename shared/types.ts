@@ -148,3 +148,9 @@ export interface ContactMatch {
 export interface CheckContactsResult {
   matches: ContactMatch[];
 }
+
+/** addExclusion reply: the stored (normalised) value and how many pending rows were skipped. */
+export interface AddExclusionResult {
+  value: string;
+  skipped: number;
+}

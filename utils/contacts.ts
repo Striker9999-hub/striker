@@ -261,3 +261,27 @@ export async function rememberMapping(signature: string, mapping: Mapping): Prom
   const all = isRecord(raw) ? raw : {};
   await write({ [MAPPINGS_KEY]: { ...all, [signature]: mapping } });
 }
+
+/**
+ * Marks stored contacts matching a new do-not-contact entry (an address or
+ * "@domain") as excluded and unselected, in every list. Returns how many.
+ */
+export async function markExcluded(value: string): Promise<number> {
+  const v = value.trim().toLowerCase();
+  const hits = (email: string) => email === v || (v.startsWith("@") && email.endsWith(v));
+  let count = 0;
+  const items: Record<string, Contact[]> = {};
+  for (const list of await loadLists()) {
+    const contacts = await loadContacts(list.id);
+    let changed = false;
+    const next = contacts.map((c) => {
+      if (!hits(c.email) || c.sheet?.excluded) return c;
+      changed = true;
+      count++;
+      return { ...c, selected: false, sheet: { ...c.sheet, excluded: true as const } };
+    });
+    if (changed) items[contactsKey(list.id)] = next;
+  }
+  if (count) await write(items);
+  return count;
+}

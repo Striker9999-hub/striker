@@ -30,6 +30,7 @@ import {
 } from "@/utils/contacts";
 import { NOT_CONNECTED_MESSAGE, type SheetCheckOutcome, UNSUPPORTED_MESSAGE, checkAgainstSheet } from "@/utils/sheetCheck";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { type AddExclusionOutcome, addDoNotContact } from "@/utils/exclusions";
 import { CSV_LIMITS, DELIMITERS, type Delimiter, ENCODING_NOTICE, type CsvTable, parseCsv, readCsvFile, toCsv } from "@/utils/csv";
 
 /** M4 design §7: choose a file, map columns, preview, import; then manage lists. */
@@ -84,6 +85,7 @@ export function ContactsApp() {
             onError={setError}
           />
           <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
+          <DoNotContact />
         </>
       )}
       {stage.kind === "map" && (
@@ -680,6 +682,58 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
           All lists
         </button>
       </div>
+    </section>
+  );
+}
+
+/** FR26: add someone to the Sheet's do-not-contact list (M4 design §5.1). */
+function DoNotContact() {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<AddExclusionOutcome | null>(null);
+  const add = async () => {
+    setBusy(true);
+    try {
+      const r = await addDoNotContact(value);
+      setResult(r);
+      if (r.ok) setValue("");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="dnc-h">
+      <h2 id="dnc-h">Do-not-contact list</h2>
+      <p className="muted">
+        Striker never emails anyone on this list. It lives in your Sheet's Exclusions tab: open the Sheet to see or remove entries.
+      </p>
+      <label htmlFor="dnc-value">Email address or @domain</label>
+      <div className="row">
+        <div>
+          <input
+            id="dnc-value"
+            type="text"
+            value={value}
+            placeholder="name@example.com or @example.com"
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && value.trim()) void add();
+            }}
+          />
+        </div>
+      </div>
+      <button type="button" disabled={busy || value.trim() === ""} onClick={() => void add()}>
+        {busy ? "Adding…" : "Add to do-not-contact list"}
+      </button>
+      {result && "notConnected" in result && <p className="warning">Connect your sender in Settings first: the list lives in your Sheet.</p>}
+      {result && !("notConnected" in result) && !result.ok && <SenderErrorMessage error={result.error} />}
+      {result?.ok && (
+        <p className="status" role="status">
+          Added {result.data.value}.
+          {result.data.skipped > 0 && ` ${result.data.skipped} queued ${result.data.skipped === 1 ? "email" : "emails"} to them won't be sent.`}
+          {result.data.marked > 0 && ` ${result.data.marked} ${result.data.marked === 1 ? "contact is" : "contacts are"} now excluded in your lists.`}
+        </p>
+      )}
     </section>
   );
 }

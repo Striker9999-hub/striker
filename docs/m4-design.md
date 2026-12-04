@@ -1,6 +1,7 @@
 # M4 design: contact import
 
-Status: **reviewed 5 Dec 2026, decisions recorded** (§9).
+Status: **reviewed 5 Dec 2026, decisions recorded** (§9); steps 1–7 built
+5 Dec 2026, sender 1.3.0 awaiting deployment.
 Covers FR03 (import contacts), FR04 (validate and map columns) and the import
 side of FR26 (do-not-contact list, prior-contact detection, several contacts
 at one company); touches NFR09, NFR12–NFR15, NFR22.

@@ -251,4 +251,15 @@ describe("contacts page", () => {
       ["b@acme.com", false],
     ]);
   });
+
+  it("adds someone to the do-not-contact list from the page", async () => {
+    const user = userEvent.setup();
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: true, data: { value: "bob@acme.com", skipped: 1 } }]);
+    render(<ContactsApp />);
+    await user.type(await screen.findByLabelText("Email address or @domain"), "Bob@Acme.com{Enter}");
+    expect(await screen.findByText("Added bob@acme.com. 1 queued email to them won't be sent.")).toBeTruthy();
+    expect((screen.getByLabelText("Email address or @domain") as HTMLInputElement).value).toBe("");
+  });
 });
+
