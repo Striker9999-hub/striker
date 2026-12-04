@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import type { ValidContact } from "@/utils/contactRules";
+import {
+  type Contact,
+  type SheetInfo,
+  StorageFullError,
+  deleteList,
+  listsByEmail,
+  loadAllContacts,
+  loadContacts,
+  loadLists,
+  loadRememberedMapping,
+  mergeSheetResults,
+  rememberMapping,
+  saveNewList,
+  saveSheetCheck,
+  setSelected,
+} from "@/utils/contacts";
+import { deleteAllLocalData } from "@/utils/settings";
+
+beforeEach(() => fakeBrowser.reset());
+
+const NOW = new Date("2026-12-05T09:00:00Z");
+
+function vc(email: string, row: number, extra: Partial<ValidContact> = {}): ValidContact & { row: number } {
+  return { email, emailRaw: email, warnings: [], row, ...extra };
+}
+
+describe("saveNewList / loadContacts", () => {
+  it("stores the list and its contacts, selected by default", async () => {
+    const list = await saveNewList(
+      { name: " Fintech CTOs ", fileName: "ctos.csv", contacts: [vc("a@acme.com", 2, { fullName: "Ann" }), vc("b@beta.io", 4, { warnings: ["no_name"] })], rejected: 1 },
+      NOW,
+    );
+    expect(list).toMatchObject({
+      name: "Fintech CTOs",
+      fileName: "ctos.csv",
+      importedAt: NOW.toISOString(),
+      counts: { imported: 2, warned: 1, rejected: 1 },
+      sheetCheck: { state: "never", checked: 0 },
+    });
+    expect(await loadLists()).toEqual([list]);
+    const contacts = await loadContacts(list.id);
+    expect(contacts.map((c) => [c.email, c.row, c.selected, c.fullName])).toEqual([
+      ["a@acme.com", 2, true, "Ann"],
+      ["b@beta.io", 4, true, undefined],
+    ]);
+    expect(new Set(contacts.map((c) => c.id)).size).toBe(2);
+    // One key per list, plus the index.
+    expect(Object.keys(await browser.storage.local.get(null)).sort()).toEqual(["contactLists", `contacts:${list.id}`]);
+  });
+
+  it("starts excluded and already-contacted people unselected (§5.1, D2)", async () => {
+    const sheet = new Map<string, SheetInfo>([
+      ["x@acme.com", { excluded: true }],
+      ["s@acme.com", { prior: "sent", at: "2026-12-01T10:00:00Z" }],
+      ["u@acme.com", { prior: "uncertain" }],
+    ]);
+    const list = await saveNewList(
+      { name: "L", fileName: "l.csv", contacts: [vc("x@acme.com", 2), vc("s@acme.com", 3), vc("u@acme.com", 4), vc("ok@acme.com", 5)], rejected: 0, sheet, sheetCheck: { state: "done", checked: 4, at: NOW.toISOString() } },
+      NOW,
+    );
+    const contacts = await loadContacts(list.id);
+    expect(contacts.map((c) => [c.email, c.selected, c.sheet])).toEqual([
+      ["x@acme.com", false, { excluded: true }],
+      ["s@acme.com", false, { prior: "sent", at: "2026-12-01T10:00:00Z" }],
+      ["u@acme.com", false, { prior: "uncertain" }],
+      ["ok@acme.com", true, undefined],
+    ]);
+    expect(list.sheetCheck).toEqual({ state: "done", checked: 4, at: NOW.toISOString() });
+  });
+
+  it("leaves the previous data intact and explains when storage is full", async () => {
+    const first = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
+    const set = vi.spyOn(browser.storage.local, "set").mockRejectedValueOnce(new Error("QUOTA_BYTES quota exceeded"));
+    await expect(saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("b@acme.com", 2)], rejected: 0 }, NOW)).rejects.toBeInstanceOf(StorageFullError);
+    set.mockRestore();
+    expect(await loadLists()).toEqual([first]);
+    expect(new StorageFullError().message).toMatch(/storage for Striker is full/);
+  });
+
+  it("drops malformed stored entries instead of crashing", async () => {
+    await browser.storage.local.set({
+      contactLists: [{ id: "l1", name: "L", importedAt: "2026-12-01T00:00:00Z", sheetCheck: { state: "bogus" } }, "junk", { id: 3 }],
+      "contacts:l1": [
+        { id: "c1", row: 2, email: "a@acme.com", selected: true, sheet: { excluded: true, prior: "maybe" } },
+        { id: "c2", email: "no-row@acme.com" },
+        null,
+      ],
+    });
+    expect(await loadLists()).toEqual([
+      { id: "l1", name: "L", fileName: "", importedAt: "2026-12-01T00:00:00Z", counts: { imported: 0, warned: 0, rejected: 0 }, sheetCheck: { state: "never", checked: 0 } },
+    ]);
+    // Excluded never comes back selected, even from a tampered store.
+    expect(await loadContacts("l1")).toEqual([
+      { id: "c1", row: 2, email: "a@acme.com", emailRaw: "a@acme.com", warnings: [], selected: false, sheet: { excluded: true } },
+    ]);
+  });
+});
+
+describe("selection, deletion and delete-all", () => {
+  it("selects and unselects, but never selects an excluded contact", async () => {
+    const list = await saveNewList(
+      { name: "L", fileName: "l.csv", contacts: [vc("a@acme.com", 2), vc("x@acme.com", 3)], rejected: 0, sheet: new Map([["x@acme.com", { excluded: true as const }]]) },
+      NOW,
+    );
+    const ids = (await loadContacts(list.id)).map((c) => c.id);
+    await setSelected(list.id, ids, false);
+    expect((await loadContacts(list.id)).map((c) => c.selected)).toEqual([false, false]);
+    await setSelected(list.id, ids, true);
+    expect((await loadContacts(list.id)).map((c) => c.selected)).toEqual([true, false]);
+  });
+
+  it("deletes one list and its contacts", async () => {
+    const a = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
+    const b = await saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("b@acme.com", 2)], rejected: 0 }, NOW);
+    await deleteList(a.id);
+    expect((await loadLists()).map((l) => l.id)).toEqual([b.id]);
+    expect(await loadContacts(a.id)).toEqual([]);
+    expect(Object.keys(await browser.storage.local.get(null))).not.toContain(`contacts:${a.id}`);
+  });
+
+  it("is removed by delete-all (NFR14)", async () => {
+    await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
+    await rememberMapping("email", { email: 0 });
+    await deleteAllLocalData();
+    expect(await browser.storage.local.get(null)).toEqual({});
+  });
+});
+
+describe("mergeSheetResults", () => {
+  const c = (email: string, over: Partial<Contact> = {}): Contact => ({ id: email, row: 2, email, emailRaw: email, warnings: [], selected: true, ...over });
+
+  it("flags matches, clears addresses checked with nothing on record, and skips unchecked ones", () => {
+    const contacts = [c("x@a.com"), c("s@a.com"), c("old@a.com", { sheet: { prior: "queued" }, selected: false }), c("later@a.com", { sheet: { excluded: true }, selected: false })];
+    const checked = new Set(["x@a.com", "s@a.com", "old@a.com"]);
+    const matches = new Map<string, SheetInfo>([
+      ["x@a.com", { excluded: true }],
+      ["s@a.com", { prior: "sent", at: "2026-12-01T10:00:00Z" }],
+    ]);
+    expect(mergeSheetResults(contacts, checked, matches).map((m) => [m.email, m.selected, m.sheet])).toEqual([
+      ["x@a.com", false, { excluded: true }],
+      ["s@a.com", false, { prior: "sent", at: "2026-12-01T10:00:00Z" }],
+      ["old@a.com", false, undefined], // nothing on record now; selection stays as it was
+      ["later@a.com", false, { excluded: true }], // not checked this time: untouched
+    ]);
+  });
+
+  it("keeps the user's choice for a contact already flagged before", () => {
+    const contacts = [c("s@a.com", { sheet: { prior: "sent" }, selected: true })];
+    const out = mergeSheetResults(contacts, new Set(["s@a.com"]), new Map([["s@a.com", { prior: "sent" as const }]]));
+    expect(out[0]!.selected).toBe(true);
+  });
+
+  it("always unselects an excluded contact", () => {
+    const contacts = [c("s@a.com", { sheet: { prior: "sent" }, selected: true })];
+    const out = mergeSheetResults(contacts, new Set(["s@a.com"]), new Map([["s@a.com", { excluded: true as const, prior: "sent" as const }]]));
+    expect(out[0]).toMatchObject({ selected: false, sheet: { excluded: true, prior: "sent" } });
+  });
+
+  it("saves merged results with the list's check state", async () => {
+    const list = await saveNewList({ name: "L", fileName: "l.csv", contacts: [vc("a@acme.com", 2), vc("b@acme.com", 3)], rejected: 0 }, NOW);
+    const out = await saveSheetCheck(list.id, new Set(["a@acme.com"]), new Map([["a@acme.com", { prior: "queued" as const }]]), { state: "partial", checked: 1, at: NOW.toISOString() });
+    expect(out!.list.sheetCheck).toEqual({ state: "partial", checked: 1, at: NOW.toISOString() });
+    expect((await loadLists())[0]!.sheetCheck.state).toBe("partial");
+    expect((await loadContacts(list.id)).map((x) => [x.email, x.selected])).toEqual([
+      ["a@acme.com", false],
+      ["b@acme.com", true],
+    ]);
+    expect(await saveSheetCheck("missing", new Set(), new Map(), { state: "done", checked: 0 })).toBeNull();
+  });
+});
+
+describe("cross-list lookups and remembered mappings", () => {
+  it("finds other lists holding an address", async () => {
+    const a = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2), vc("b@acme.com", 3)], rejected: 0 }, NOW);
+    const b = await saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
+    const all = await loadAllContacts();
+    expect(all).toHaveLength(3);
+    const byEmail = listsByEmail(all);
+    expect(byEmail.get("a@acme.com")!.map((l) => l.name)).toEqual(["A", "B"]);
+    expect(listsByEmail(all, b.id).get("a@acme.com")!.map((l) => l.id)).toEqual([a.id]);
+  });
+
+  it("remembers a mapping per header signature", async () => {
+    await rememberMapping("company|email", { email: 1, company: 0 });
+    expect(await loadRememberedMapping("company|email", ["Company", "Email"])).toEqual({ email: 1, company: 0 });
+    expect(await loadRememberedMapping("company|email", ["Email"])).toBeNull(); // no longer fits
+    expect(await loadRememberedMapping("other", ["Email"])).toBeNull();
+  });
+});

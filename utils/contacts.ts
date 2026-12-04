@@ -1,0 +1,256 @@
+/**
+ * Contact lists in chrome.storage.local, this device only (M4 design §6).
+ *
+ *   contactLists          ContactList[]   (the index)
+ *   contacts:<listId>     Contact[]       (one key per list)
+ *   importMappings        { [headerSignature]: Mapping }
+ *
+ * Rejected rows and unmapped columns are never stored. Delete-all clears
+ * everything (NFR14). A list and its index entry are written in one
+ * storage.local.set call, so a failed write leaves the previous data intact.
+ */
+import { type Mapping, restoreMapping } from "./columnMapping";
+import { CONTACT_FIELDS, type ValidContact, type WarningCode } from "./contactRules";
+
+export type PriorStatus = "sent" | "queued" | "uncertain";
+
+/** What the user's Sheet says about an address (from checkContacts, sender 1.3.0). */
+export interface SheetInfo {
+  excluded?: true;
+  prior?: PriorStatus;
+  /** ISO time of that Queue row (sentAt, else updatedAt). */
+  at?: string;
+}
+
+export interface Contact extends ValidContact {
+  id: string;
+  /** Spreadsheet row in the imported file. */
+  row: number;
+  /** Chosen for campaigns. Never true while excluded. */
+  selected: boolean;
+  sheet?: SheetInfo;
+}
+
+/**
+ * never: not checked yet; partial: some batches answered; done: every address
+ * checked; unsupported: the sender is older than 1.3.0.
+ */
+export type SheetCheckState = "never" | "partial" | "done" | "unsupported";
+
+export interface ContactList {
+  id: string;
+  name: string;
+  fileName: string;
+  importedAt: string;
+  counts: { imported: number; warned: number; rejected: number };
+  sheetCheck: { state: SheetCheckState; checked: number; at?: string };
+}
+
+/** Raised when the browser refuses the write (storage full). */
+export class StorageFullError extends Error {
+  constructor() {
+    super("Your browser's storage for Striker is full. Delete an old contact list and try again.");
+    this.name = "StorageFullError";
+  }
+}
+
+const LISTS_KEY = "contactLists";
+const MAPPINGS_KEY = "importMappings";
+const contactsKey = (listId: string) => `contacts:${listId}`;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isString = (v: unknown): v is string => typeof v === "string";
+
+async function write(items: Record<string, unknown>): Promise<void> {
+  try {
+    await browser.storage.local.set(items);
+  } catch (e) {
+    if (/quota/i.test(String((e as Error)?.message ?? e))) throw new StorageFullError();
+    throw e;
+  }
+}
+
+const SHEET_STATES: readonly SheetCheckState[] = ["never", "partial", "done", "unsupported"];
+
+function parseList(v: unknown): ContactList | null {
+  if (!isRecord(v) || !isString(v.id) || !isString(v.name) || !isString(v.importedAt)) return null;
+  const counts = isRecord(v.counts) ? v.counts : {};
+  const num = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? (x as number) : 0);
+  const sc = isRecord(v.sheetCheck) ? v.sheetCheck : {};
+  const state = SHEET_STATES.includes(sc.state as SheetCheckState) ? (sc.state as SheetCheckState) : "never";
+  return {
+    id: v.id,
+    name: v.name,
+    fileName: isString(v.fileName) ? v.fileName : "",
+    importedAt: v.importedAt,
+    counts: { imported: num(counts.imported), warned: num(counts.warned), rejected: num(counts.rejected) },
+    sheetCheck: isString(sc.at) ? { state, checked: num(sc.checked), at: sc.at } : { state, checked: num(sc.checked) },
+  };
+}
+
+const PRIORS: readonly PriorStatus[] = ["sent", "queued", "uncertain"];
+
+function parseContact(v: unknown): Contact | null {
+  if (!isRecord(v) || !isString(v.id) || !isString(v.email) || !Number.isInteger(v.row)) return null;
+  const c: Contact = {
+    id: v.id,
+    row: v.row as number,
+    email: v.email,
+    emailRaw: isString(v.emailRaw) ? v.emailRaw : v.email,
+    warnings: Array.isArray(v.warnings) ? (v.warnings.filter(isString) as WarningCode[]) : [],
+    selected: v.selected === true,
+  };
+  for (const f of CONTACT_FIELDS) {
+    if (f !== "email" && isString(v[f]) && v[f] !== "") c[f] = v[f] as string;
+  }
+  if (isRecord(v.sheet)) {
+    const s: SheetInfo = {};
+    if (v.sheet.excluded === true) s.excluded = true;
+    if (PRIORS.includes(v.sheet.prior as PriorStatus)) s.prior = v.sheet.prior as PriorStatus;
+    if (isString(v.sheet.at)) s.at = v.sheet.at;
+    c.sheet = s;
+  }
+  if (c.sheet?.excluded) c.selected = false;
+  return c;
+}
+
+export async function loadLists(): Promise<ContactList[]> {
+  const raw = (await browser.storage.local.get(LISTS_KEY))[LISTS_KEY];
+  return Array.isArray(raw) ? raw.map(parseList).filter((l): l is ContactList => l !== null) : [];
+}
+
+export async function loadContacts(listId: string): Promise<Contact[]> {
+  const raw = (await browser.storage.local.get(contactsKey(listId)))[contactsKey(listId)];
+  return Array.isArray(raw) ? raw.map(parseContact).filter((c): c is Contact => c !== null) : [];
+}
+
+/** Every stored contact with its list, for cross-list checks. */
+export async function loadAllContacts(): Promise<{ list: ContactList; contact: Contact }[]> {
+  const out: { list: ContactList; contact: Contact }[] = [];
+  for (const list of await loadLists()) {
+    for (const contact of await loadContacts(list.id)) out.push({ list, contact });
+  }
+  return out;
+}
+
+export interface NewList {
+  name: string;
+  fileName: string;
+  /** Validated contacts with their spreadsheet row. */
+  contacts: readonly (ValidContact & { row: number })[];
+  rejected: number;
+  /** Sheet results already known at import time, by normalised email. */
+  sheet?: ReadonlyMap<string, SheetInfo>;
+  sheetCheck?: ContactList["sheetCheck"];
+}
+
+/**
+ * Saves a new list. Contacts the Sheet reports as excluded or already
+ * contacted start unselected (§5.1, D2); everyone else starts selected.
+ */
+export async function saveNewList(input: NewList, now = new Date()): Promise<ContactList> {
+  const id = crypto.randomUUID();
+  const contacts: Contact[] = input.contacts.map((c) => {
+    const sheet = input.sheet?.get(c.email);
+    const contact: Contact = { ...c, id: crypto.randomUUID(), selected: !sheet?.excluded && !sheet?.prior };
+    if (sheet) contact.sheet = { ...sheet };
+    return contact;
+  });
+  const list: ContactList = {
+    id,
+    name: input.name.trim() || "Contacts",
+    fileName: input.fileName,
+    importedAt: now.toISOString(),
+    counts: {
+      imported: contacts.length,
+      warned: contacts.filter((c) => c.warnings.length > 0).length,
+      rejected: input.rejected,
+    },
+    sheetCheck: input.sheetCheck ?? { state: "never", checked: 0 },
+  };
+  const lists = await loadLists();
+  await write({ [contactsKey(id)]: contacts, [LISTS_KEY]: [...lists, list] });
+  return list;
+}
+
+export async function deleteList(listId: string): Promise<void> {
+  const lists = (await loadLists()).filter((l) => l.id !== listId);
+  await browser.storage.local.set({ [LISTS_KEY]: lists });
+  await browser.storage.local.remove(contactsKey(listId));
+}
+
+/** Selects or unselects contacts; excluded contacts stay unselected. */
+export async function setSelected(listId: string, contactIds: readonly string[], selected: boolean): Promise<Contact[]> {
+  const ids = new Set(contactIds);
+  const contacts = (await loadContacts(listId)).map((c) =>
+    ids.has(c.id) ? { ...c, selected: selected && !c.sheet?.excluded } : c,
+  );
+  await write({ [contactsKey(listId)]: contacts });
+  return contacts;
+}
+
+/**
+ * Merges Sheet results for the addresses checked so far (pure). Addresses in
+ * `checked` but absent from `matches` have nothing on record. A contact that
+ * newly turns out excluded or already contacted is unselected; one the user
+ * selected after an earlier warning stays as the user chose (excluded never).
+ */
+export function mergeSheetResults(
+  contacts: readonly Contact[],
+  checked: ReadonlySet<string>,
+  matches: ReadonlyMap<string, SheetInfo>,
+): Contact[] {
+  return contacts.map((c) => {
+    if (!checked.has(c.email)) return c;
+    const info = matches.get(c.email);
+    const next: Contact = { ...c };
+    if (info && (info.excluded || info.prior)) next.sheet = { ...info };
+    else delete next.sheet;
+    const wasFlagged = Boolean(c.sheet?.excluded || c.sheet?.prior);
+    if (next.sheet?.excluded) next.selected = false;
+    else if (next.sheet?.prior && !wasFlagged) next.selected = false;
+    return next;
+  });
+}
+
+/** Saves merged Sheet results and the list's check state. */
+export async function saveSheetCheck(
+  listId: string,
+  checked: ReadonlySet<string>,
+  matches: ReadonlyMap<string, SheetInfo>,
+  sheetCheck: ContactList["sheetCheck"],
+): Promise<{ list: ContactList; contacts: Contact[] } | null> {
+  const lists = await loadLists();
+  const list = lists.find((l) => l.id === listId);
+  if (!list) return null;
+  const contacts = mergeSheetResults(await loadContacts(listId), checked, matches);
+  const updated = { ...list, sheetCheck };
+  await write({ [contactsKey(listId)]: contacts, [LISTS_KEY]: lists.map((l) => (l.id === listId ? updated : l)) });
+  return { list: updated, contacts };
+}
+
+/** Other lists that already hold each address (§5.2, first source). */
+export function listsByEmail(
+  all: readonly { list: ContactList; contact: Contact }[],
+  exceptListId?: string,
+): Map<string, ContactList[]> {
+  const out = new Map<string, ContactList[]>();
+  for (const { list, contact } of all) {
+    if (list.id === exceptListId) continue;
+    const lists = out.get(contact.email) ?? [];
+    if (!lists.some((l) => l.id === list.id)) lists.push(list);
+    out.set(contact.email, lists);
+  }
+  return out;
+}
+
+export async function loadRememberedMapping(signature: string, headers: readonly string[]): Promise<Mapping | null> {
+  const raw = (await browser.storage.local.get(MAPPINGS_KEY))[MAPPINGS_KEY];
+  return isRecord(raw) ? restoreMapping(raw[signature], headers) : null;
+}
+
+export async function rememberMapping(signature: string, mapping: Mapping): Promise<void> {
+  const raw = (await browser.storage.local.get(MAPPINGS_KEY))[MAPPINGS_KEY];
+  const all = isRecord(raw) ? raw : {};
+  await write({ [MAPPINGS_KEY]: { ...all, [signature]: mapping } });
+}

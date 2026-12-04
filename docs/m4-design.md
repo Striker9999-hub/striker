@@ -223,15 +223,24 @@ In `chrome.storage.local` (this device only, like the Gemini key), through
 `utils/contacts.ts`:
 
     contactLists: ContactList[]
-      { id, name, fileName, importedAt, mapping, counts: { imported, warned,
-        rejected, excluded }, lastSheetCheckAt?: string }
+      { id, name, fileName, importedAt,
+        counts: { imported, warned, rejected },
+        sheetCheck: { state: "never" | "partial" | "done" | "unsupported",
+                      checked: number, at?: string } }
     contacts:<listId>: Contact[]
       { id, row, email, emailRaw, firstName?, lastName?, fullName?,
         company?, title?, website?, profileUrl?, selected: boolean,
-        flags: Flag[] }                     // §4.2 / §5 codes, not text
+        warnings: WarningCode[],            // §4.2 codes, not text
+        sheet?: { excluded?: true, prior?: "sent" | "queued" | "uncertain",
+                  at?: string } }           // §5, from checkContacts
     importMappings: { [headerSignature]: Mapping }
 
-- One key per list keeps writes small and lets a list be deleted alone.
+- One key per list keeps writes small and lets a list be deleted alone. A
+  list and the index are written in one `storage.local.set` call, so a failed
+  write changes nothing. Stored entries are re-validated on read; an excluded
+  contact is never read back as selected.
+- Other-list matches (§5.2) and same-company groups (§5.3) are computed when
+  shown, not stored, so they stay right after a list is deleted.
 - Rejected rows are **not stored**. The import report offers "Download
   rejected rows (CSV)" with the original cells plus a `reason` column,
   generated in the page as a Blob (no `downloads` permission needed).
