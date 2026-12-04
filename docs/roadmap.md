@@ -125,6 +125,12 @@ Design, decisions and plan: `docs/m3-design.md`.
       went out today in the Sheet's time zone (setup retried after
       `test_limit_reached`). Live `m3-status` passed against 1.2.0.
 - [ ] Step 6: live tests, fresh-account run-through.
+  - [x] In-browser run on the developer account (4 Dec 2026): rebuilt
+        extension, Test key reports "The key works." with an `AQ.` key
+        after the diagnosis fix (`a8a08b6`); side panel shows paused state,
+        sent today, DEV_MODE and the uncertain warning (5 leftover rows
+        from the interrupt tests, resolved by hand in the Queue tab).
+  - [ ] Fresh-account run-through of the wizard (§7 Manual).
 
 ## Planned
 
