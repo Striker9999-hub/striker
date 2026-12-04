@@ -142,8 +142,8 @@ describe("contacts page", () => {
       name: "Berlin",
       fileName: "berlin.csv",
       contacts: [
-        { email: "a@acme.com", emailRaw: "A@acme.com", fullName: "Ann", warnings: [], row: 2 },
-        { email: "x@acme.com", emailRaw: "x@acme.com", warnings: ["no_name"], row: 3 },
+        { email: "a@acme.com", emailRaw: "A@acme.com", fullName: "Ann", warnings: [], info: [], row: 2 },
+        { email: "x@acme.com", emailRaw: "x@acme.com", warnings: ["no_name"], info: [], row: 3 },
       ],
       rejected: 0,
       sheet: new Map([["x@acme.com", { excluded: true as const }]]),
@@ -237,7 +237,7 @@ describe("contacts page", () => {
 
   it("rechecks a stored list and unselects newly flagged people", async () => {
     const user = userEvent.setup();
-    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], row });
+    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
     const list = await saveNewList({ name: "Berlin", fileName: "b.csv", contacts: [c("a@acme.com", 2), c("b@acme.com", 3)], rejected: 0 });
     await connectSender({ code: CODE });
     fakeTransport([{ ok: true, data: { matches: [{ email: "b@acme.com", prior: "queued" }] } }]);
@@ -260,6 +260,27 @@ describe("contacts page", () => {
     await user.type(await screen.findByLabelText("Email address or @domain"), "Bob@Acme.com{Enter}");
     expect(await screen.findByText("Added bob@acme.com. 1 queued email to them won't be sent.")).toBeTruthy();
     expect((screen.getByLabelText("Email address or @domain") as HTMLInputElement).value).toBe("");
+  });
+
+  it("imports name and mailto forms as their exact address, and labels personal addresses neutrally", async () => {
+    const user = userEvent.setup();
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: { matches: [] } }]);
+    await choose(user, csvFile("Email,Name,Company\nAnn Lee <Ann@Acme.com>,,Acme\nmailto:Bob@Gmail.com,Bob Stone,Acme\n", "forms.csv"));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/^2 ready · 0 with warnings · 0 rejected/)).toBeTruthy();
+    expect(screen.getByText('Address taken from "Ann Lee <Ann@Acme.com>".')).toBeTruthy();
+    expect(screen.getByText("Personal address.")).toBeTruthy();
+    await screen.findByText(/^Checked against your Sheet/);
+    // The Sheet check compares case-insensitively.
+    expect(t.calls.at(-1)!.body!.payload).toEqual({ emails: ["ann@acme.com", "bob@gmail.com"] });
+    await user.click(screen.getByRole("button", { name: /^Import 2 contacts/ }));
+    await screen.findByRole("heading", { name: "Imported" });
+    const [list] = await loadLists();
+    expect((await loadContacts(list!.id)).map((c) => [c.emailRaw, c.fullName, c.emailCell])).toEqual([
+      ["Ann@Acme.com", "Ann Lee", "Ann Lee <Ann@Acme.com>"],
+      ["Bob@Gmail.com", "Bob Stone", "mailto:Bob@Gmail.com"],
+    ]);
   });
 });
 

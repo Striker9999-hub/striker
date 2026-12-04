@@ -4,6 +4,8 @@ import {
   type ContactInput,
   companyKeys,
   emailProblem,
+  infoMessage,
+  readEmailCell,
   groupByCompany,
   normalizeCompanyName,
   normalizeWebAddress,
@@ -34,20 +36,23 @@ describe("emailProblem: rejections (§4.1)", () => {
     ["", "no_email"],
     ["   ", "no_email"],
     [undefined, "no_email"],
-    ["Bob <bob@x.com>", "display_name"],
-    ["<bob@x.com>", "display_name"],
-    ["mailto:bob@x.com", "display_name"],
-    ["MAILTO:bob@x.com", "display_name"],
     ["a@x.com; b@y.com", "multiple_emails"],
+    ["Ann <a@x.com>, Bob <b@y.com>", "multiple_emails"],
+    ["mailto:a@x.com,b@y.com", "multiple_emails"],
     ["a@x.com, b@y.com", "multiple_emails"],
     ["a@x.com b@y.com", "multiple_emails"],
     ["bob@acme", "invalid_format"],
     ["bob acme.com", "invalid_format"],
     ["bob @acme.com", "invalid_format"],
     ["bob@acme.com;", "invalid_format"],
+    ["Bob <bob@acme>", "invalid_format"],
+    ["Bob <bob@acme.com", "invalid_format"],
+    ["mailto:", "invalid_format"],
     ["noreply@acme.com", "noreply"],
     ["No-Reply@acme.com", "noreply"],
     ["donotreply+x@acme.com", "noreply"],
+    ["Acme <noreply@acme.com>", "noreply"],
+    ["mailto:no-reply@acme.com", "noreply"],
   ])("%j → %s", (value, code) => {
     expect(emailProblem(value)).toBe(code);
   });
@@ -57,15 +62,45 @@ describe("emailProblem: rejections (§4.1)", () => {
     expect(ok({ email: "Bob.Smith@Gmial.com" })).toMatchObject({ email: "bob.smith@gmial.com", emailRaw: "Bob.Smith@Gmial.com" });
   });
 
-  it("keeps dots and plus tags; only trims and lower-cases", () => {
+  it("keeps the address as written (only trimmed) and compares it lower-cased", () => {
     expect(ok({ email: " J.Doe+jobs@Example.ORG " })).toMatchObject({ email: "j.doe+jobs@example.org", emailRaw: "J.Doe+jobs@Example.ORG" });
+    // Invisible characters copying can add at either end count as spaces.
+    expect(ok({ email: "\u200Bann@acme.com\uFEFF\u00A0" })).toMatchObject({ emailRaw: "ann@acme.com" });
   });
 
-  it("uses exactly the sender's format rule", () => {
-    for (const v of ["a@b.co", "a@b.c", "a.b@c-d.io", "a@@b.com", "a@b", "x".repeat(250) + "@b.com"]) {
-      const accepted = emailProblem(v) === null || emailProblem(v) === "noreply";
-      expect(accepted).toBe(senderIsValidEmail(v) && !v.includes("<") && (v.match(/@/g) ?? []).length === 1);
+  it("uses exactly the sender's format rule for plain addresses", () => {
+    for (const v of ["a@b.co", "a@b.c", "a.b@c-d.io", "a@@b.com", "a@b", "x".repeat(250) + "@b.com", "a b@c.com"]) {
+      expect(emailProblem(v) === null).toBe(senderIsValidEmail(v));
     }
+  });
+});
+
+describe("readEmailCell: name and mailto forms", () => {
+  it.each([
+    ["Bob Smith <Bob@Acme.com>", "Bob@Acme.com", "Bob Smith"],
+    ['"Smith, Bob" <bob@acme.com>', "bob@acme.com", "Smith, Bob"],
+    ["Bob<bob@acme.com>", "bob@acme.com", "Bob"],
+    ["< bob@acme.com >", "bob@acme.com", undefined],
+    ["<bob@acme.com>", "bob@acme.com", undefined],
+    ["mailto:Bob@Acme.com", "Bob@Acme.com", undefined],
+    ["MAILTO:bob@acme.com?subject=Hi", "bob@acme.com", undefined],
+  ])("%j → %s", (cell, address, displayName) => {
+    expect(readEmailCell(cell)).toEqual(displayName ? { ok: true, address, extracted: true, displayName } : { ok: true, address, extracted: true });
+  });
+
+  it("imports the exact address with a note showing the original text", () => {
+    const c = ok({ email: " Bob Smith <Bob@Acme.com> ", company: "Acme" });
+    expect(c).toMatchObject({ email: "bob@acme.com", emailRaw: "Bob@Acme.com", emailCell: "Bob Smith <Bob@Acme.com>", info: ["address_extracted"] });
+    expect(infoMessage("address_extracted", c)).toBe('Address taken from "Bob Smith <Bob@Acme.com>".');
+    expect(ok({ email: "bob@acme.com" })).not.toHaveProperty("emailCell");
+  });
+
+  it("uses the name from the cell only when every name column is empty", () => {
+    expect(ok({ email: "Bob Smith <bob@acme.com>" })).toMatchObject({ fullName: "Bob Smith", warnings: ["no_company"] });
+    expect(ok({ email: "Bob Smith <bob@acme.com>", firstName: "Robert" })).toMatchObject({ firstName: "Robert" });
+    expect(ok({ email: "Bob Smith <bob@acme.com>", firstName: "Robert" })).not.toHaveProperty("fullName");
+    expect(ok({ email: "Bob Smith <bob@acme.com>", fullName: " " })).toMatchObject({ fullName: "Bob Smith" });
+    expect(ok({ email: "<bob@acme.com>" }).warnings).toContain("no_name");
   });
 });
 
@@ -81,6 +116,7 @@ describe("validateContact: warnings (§4.2)", () => {
       website: "https://acme.com/",
       profileUrl: "https://linkedin.com/in/annlee",
       warnings: [],
+      info: [],
     });
   });
 
@@ -109,8 +145,11 @@ describe("validateContact: warnings (§4.2)", () => {
     expect(ok(full).warnings).not.toContain("shared_mailbox");
   });
 
-  it("flags personal mail domains and never reports a domain mismatch for them", () => {
-    expect(ok({ ...full, email: "ann@gmail.com" }).warnings).toEqual(["personal_domain"]);
+  it("labels personal addresses neutrally, never as a warning or a domain mismatch", () => {
+    const c = ok({ ...full, email: "ann@gmail.com" });
+    expect(c.warnings).toEqual([]);
+    expect(c.info).toEqual(["personal_address"]);
+    expect(infoMessage("personal_address", c)).toBe("Personal address.");
   });
 
   it("flags an email domain that doesn't match the website, allowing subdomains", () => {
@@ -158,6 +197,21 @@ describe("validateRows", () => {
   });
 });
 
+describe("validateRows: duplicates across forms", () => {
+  it("compares the address case-insensitively, whatever form it was written in", () => {
+    const out = validateRows([
+      { row: 2, input: { email: "Ann Lee <Ann@Acme.com>" } },
+      { row: 3, input: { email: "mailto:ann@ACME.com" } },
+      { row: 4, input: { email: " ann@acme.com " } },
+    ]);
+    expect(out.map((r) => (r.verdict.ok ? r.verdict.contact.emailRaw : r.verdict.reject))).toEqual([
+      "Ann@Acme.com",
+      { code: "duplicate_in_file", firstRow: 2 },
+      { code: "duplicate_in_file", firstRow: 2 },
+    ]);
+  });
+});
+
 describe("messages", () => {
   it("explains every rejection", () => {
     expect(rejectMessage({ code: "invalid_format" }, " bob@acme ")).toBe('"bob@acme" isn\'t a valid email format.');
@@ -165,7 +219,7 @@ describe("messages", () => {
     expect(rejectMessage({ code: "no_email" })).toBe("No email address.");
   });
   it("explains every warning", () => {
-    for (const w of ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "personal_domain", "domain_mismatch", "formula_start"] as const) {
+    for (const w of ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start"] as const) {
       expect(warningMessage(w)).toMatch(/\.$/);
     }
   });

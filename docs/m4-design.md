@@ -16,8 +16,9 @@ preferences FR08) moves to a later step of M4 with its own design.
   rows into a named contact list.
 - Every rejected row has a reason the user can act on, and the rejected rows
   can be downloaded to fix in a spreadsheet.
-- Email addresses are taken exactly as written. Striker never guesses,
-  completes, splits or repairs an address (FR04).
+- Email addresses are kept exactly as written (only trimmed); comparisons
+  ignore case. "Name <addr>" and "mailto:addr" give their exact address.
+  Striker never guesses, completes, splits or repairs an address (FR04).
 - Before importing, the user sees who is on the do-not-contact list, who was
   already emailed or queued, who is already in another list, and where
   several contacts work at the same company.
@@ -102,7 +103,8 @@ names is a guess).
 ## 4. Validation
 
 Each data row gets one verdict: **ready**, **ready with warnings**, or
-**rejected**. Rejected rows are never imported. The checks are pure
+**rejected**. Rejected rows are never imported. Neutral labels (§4.3) don't
+change the verdict. The checks are pure
 functions in `utils/contactRules.ts`; the email format rule itself is
 `shared/email.ts`, the same code the sender uses.
 
@@ -111,15 +113,25 @@ functions in `utils/contactRules.ts`; the email format rule itself is
 | Check | Reason shown |
 | --- | --- |
 | Email cell blank | No email address. |
-| More than one address in the cell (`,` `;` whitespace, or two `@`) | More than one address in one cell. Put each contact on its own row. |
-| Not a valid format (same strict rule as the sender, `isValidEmail`) | "bob@acme" isn't a valid email format. |
-| Display-name or `mailto:` forms (`Bob <bob@x.com>`, `mailto:bob@x.com`) | Write only the address, without a name or "mailto:". |
-| Same address earlier in this file (case-insensitive, after trimming) | Duplicate of row 12. |
+| More than one address in the cell (two `@`, in any form) | More than one address in one cell. Put each contact on its own row. |
+| Not a valid format (same strict rule as the sender, `isValidEmail`), including inside `<…>` or after `mailto:` | "bob@acme" isn't a valid email format. |
+| A no-reply address (`noreply@`, `no-reply@`, `donotreply@`, …), in any form (D3) | A no-reply address: nobody reads it. |
+| Same address earlier in this file (case-insensitive, after trimming, whatever form it was written in) | Duplicate of row 12. |
 
-The address is stored trimmed and lower-cased for comparison; the original
-spelling is shown in the preview. No other change is ever made: no
-removing dots, no fixing `gmial.com`, no "did you mean". Format validity is
-not proof the mailbox exists, and the preview says so once (FR04).
+**Address handling (changed 5 Dec 2026 after review):**
+
+- Spaces are trimmed from both ends, including invisible ones copying can add
+  (zero-width space, BOM, non-breaking space). Nothing else is changed.
+- The address is **stored as written** (`emailRaw`, e.g. `Ann@Acme.com`) and
+  that is what is shown and later used. A lower-cased copy (`email`) is used
+  only to compare: duplicates in the file, other lists, and the Sheet check.
+- `Name <addr>`, `"Last, First" <addr>`, `<addr>` and `mailto:addr` (a
+  `?subject=…` part is dropped) import the exact address inside, with a note
+  showing the original cell (§4.3). If every name column is empty, the name
+  from `Name <addr>` becomes the full name, as written; it is never split.
+- No other change is ever made: no removing dots, no fixing `gmial.com`, no
+  "did you mean". Format validity is not proof the mailbox exists, and the
+  preview says so once (FR04).
 
 ### 4.2 Warnings (imported, flagged)
 
@@ -130,13 +142,21 @@ not proof the mailbox exists, and the preview says so once (FR04).
 | Website not an http(s) URL or bare domain | Website "acme" isn't a web address; it was left out. |
 | Profile URL not an https URL | Profile link isn't a web address; it was left out. |
 | Generic mailbox (`info@`, `contact@`, `hello@`, `jobs@`, `careers@`, `hr@`, `sales@`, `support@`, `admin@`, `office@`, `team@`, `noreply@`/`no-reply@`) | Shared mailbox, not a person. `noreply@` is **rejected** instead. |
-| Personal mail domain (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, proton.me, …) | Personal address: double-check this is a work contact. |
 | Email domain ≠ website domain (both present, neither a subdomain of the other, email not personal) | Email domain doesn't match the company website. |
 | Cell starts with `=` `+` `-` `@` | Starts with a formula character; stored as plain text. (The sender already escapes cells, §6.) |
 
 Websites are normalised to `https://host` (lower-cased, no path) for the
 domain checks; the original value is kept for display. URLs are never
 fetched in M4.
+
+### 4.3 Neutral labels (imported, not warnings)
+
+Shown in the notes; the row still counts as ready.
+
+| Case | Label shown |
+| --- | --- |
+| Personal mail domain (gmail.com, outlook.com, yahoo.com, icloud.com, proton.me, …) | Personal address. (Personal addresses often work well, so this is information only, not a warning.) |
+| Address taken from `Name <addr>` or `mailto:addr` | Address taken from "Bob Smith <bob@acme.com>". |
 
 ## 5. Exclusions, prior contact and same company (FR26)
 
@@ -230,9 +250,14 @@ In `chrome.storage.local` (this device only, like the Gemini key), through
         sheetCheck: { state: "never" | "partial" | "done" | "unsupported",
                       checked: number, at?: string } }
     contacts:<listId>: Contact[]
-      { id, row, email, emailRaw, firstName?, lastName?, fullName?,
+      { id, row,
+        email,                              // lower-cased, for comparing only
+        emailRaw,                           // as written, trimmed: shown and used
+        emailCell?,                         // the whole cell, for "Name <addr>"/mailto:
+        firstName?, lastName?, fullName?,
         company?, title?, website?, profileUrl?, selected: boolean,
         warnings: WarningCode[],            // §4.2 codes, not text
+        info: InfoCode[],                   // §4.3 codes
         sheet?: { excluded?: true, prior?: "sent" | "queued" | "uncertain",
                   at?: string } }           // §5, from checkContacts
     importMappings: { [headerSignature]: Mapping }
@@ -286,9 +311,10 @@ The side panel shows "Contacts: 236 in 2 lists" and "Import contacts".
 - **Unit:** CSV parser (quotes, embedded newlines, CRLF, BOM, semicolons,
   tabs, unterminated quote, limits, windows-1252 fallback); header
   normalisation and detection, value-based email detection, one-to-one
-  mapping; every rejection and warning in §4 including "never repaired"
-  cases (`bob@gmial.com` accepted as written, `Bob <bob@x.com>` rejected,
-  `a@x.com; b@y.com` rejected); company keys and grouping; prior-contact
+  mapping; every rejection, warning and label in §4 including "never
+  repaired" cases (`bob@gmial.com` accepted as written, `Bob <Bob@x.com>`
+  imported as `Bob@x.com` with a note, `a@x.com; b@y.com` rejected),
+  case-insensitive duplicates across forms; company keys and grouping; prior-contact
   and exclusion merge; storage round trip and quota failure.
 - **Component:** the contacts page from file to import with a fake sender
   (`tests/utils/fakeSender.ts`), including an unreachable sender.
@@ -311,6 +337,26 @@ The side panel shows "Contacts: 236 in 2 lists" and "Import contacts".
   `noreply@` / `no-reply@`: rejected.
 - **D4 – Limits:** 5,000 rows / 5 MB per file until the pilot sets real
   targets (NFR22).
+
+Changed after the first review of the built import (5 Dec 2026):
+
+- **Personal addresses:** no longer a warning; a neutral "Personal address."
+  label (§4.3).
+- **`Name <addr>` and `mailto:addr`:** imported as their exact address with
+  a note showing the original text, instead of rejected; the name fills in
+  when the name columns are empty (§4.1).
+- **Still rejected:** several addresses in one cell, `noreply@`, invalid
+  formats.
+- **Case:** addresses are stored as written and compared case-insensitively
+  for duplicates and the Sheet check.
+- **"Possibly sent":** kept (`uncertain` in §5.2 and §5.4).
+
+## Backlog
+
+- **Edit rejected rows in the preview:** fix a rejected row's cells in place
+  (e.g. correct a typo the user knows about) and re-validate it, instead of
+  downloading the rejected rows and importing them as a new list. The fix is
+  typed by the user, never suggested by Striker (FR04).
 
 ## 10. Plan
 

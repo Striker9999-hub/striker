@@ -9,6 +9,7 @@ import {
   type RowVerdict,
   type ValidContact,
   groupByCompany,
+  infoMessage,
   rejectMessage,
   validateRows,
   warningMessage,
@@ -141,7 +142,8 @@ export function sheetNotes(sheet: SheetInfo | undefined): string[] {
 /** Everything the user should read about one preview row, in order. */
 export function rowNotes(r: PreviewRow, rawEmail = r.input.email ?? ""): string[] {
   if (!r.verdict.ok) return [rejectMessage(r.verdict.reject, rawEmail)];
-  const notes = [...sheetNotes(r.sheet), ...r.verdict.contact.warnings.map(warningMessage)];
+  const contact = r.verdict.contact;
+  const notes = [...sheetNotes(r.sheet), ...contact.warnings.map(warningMessage), ...contact.info.map((i) => infoMessage(i, contact))];
   for (const l of r.otherLists) notes.push(`Already in list "${l.name}" (imported ${formatShortDate(l.importedAt)}).`);
   if (r.company) notes.push(`${r.company.size} contacts at ${r.company.label}.`);
   return notes;

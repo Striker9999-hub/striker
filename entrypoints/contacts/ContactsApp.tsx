@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CONTACT_FIELDS, type ContactField, groupByCompany, warningMessage } from "@/utils/contactRules";
+import { CONTACT_FIELDS, type ContactField, groupByCompany, infoMessage, warningMessage } from "@/utils/contactRules";
 import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField } from "@/utils/columnMapping";
 import {
   type Preview,
@@ -645,6 +645,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
             const notes = [
               ...sheetNotes(c.sheet),
               ...c.warnings.map(warningMessage),
+              ...c.info.map((i) => infoMessage(i, c)),
               ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),
             ];
             const company = companies.get(c.email);

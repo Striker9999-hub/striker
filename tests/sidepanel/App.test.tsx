@@ -87,7 +87,7 @@ describe("side panel", () => {
     await user.click(screen.getByRole("button", { name: "Import contacts" }));
     expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/contacts.html")]);
     cleanup();
-    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], row });
+    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
     await saveNewList({ name: "A", fileName: "a.csv", contacts: [c("a@x.com", 2), c("b@x.com", 3)], rejected: 0 });
     await saveNewList({ name: "B", fileName: "b.csv", contacts: [c("c@x.com", 2)], rejected: 0 });
     render(<App />);

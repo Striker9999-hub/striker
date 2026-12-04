@@ -24,7 +24,7 @@ beforeEach(() => fakeBrowser.reset());
 const NOW = new Date("2026-12-05T09:00:00Z");
 
 function vc(email: string, row: number, extra: Partial<ValidContact> = {}): ValidContact & { row: number } {
-  return { email, emailRaw: email, warnings: [], row, ...extra };
+  return { email, emailRaw: email, warnings: [], info: [], row, ...extra };
 }
 
 describe("saveNewList / loadContacts", () => {
@@ -94,7 +94,23 @@ describe("saveNewList / loadContacts", () => {
     ]);
     // Excluded never comes back selected, even from a tampered store.
     expect(await loadContacts("l1")).toEqual([
-      { id: "c1", row: 2, email: "a@acme.com", emailRaw: "a@acme.com", warnings: [], selected: false, sheet: { excluded: true } },
+      { id: "c1", row: 2, email: "a@acme.com", emailRaw: "a@acme.com", warnings: [], info: [], selected: false, sheet: { excluded: true } },
+    ]);
+  });
+});
+
+describe("stored format changes", () => {
+  it("reads an old personal_domain warning as the neutral label, and keeps the original cell", async () => {
+    await browser.storage.local.set({
+      contactLists: [{ id: "l1", name: "L", importedAt: "2026-12-04T00:00:00Z" }],
+      "contacts:l1": [
+        { id: "c1", row: 2, email: "ann@gmail.com", emailRaw: "Ann@Gmail.com", warnings: ["personal_domain", "no_company"], selected: true },
+        { id: "c2", row: 3, email: "bob@acme.com", emailRaw: "Bob@Acme.com", emailCell: "Bob <Bob@Acme.com>", warnings: [], info: ["address_extracted", "bogus"], selected: true },
+      ],
+    });
+    expect((await loadContacts("l1")).map((c) => [c.emailRaw, c.warnings, c.info, c.emailCell])).toEqual([
+      ["Ann@Gmail.com", ["no_company"], ["personal_address"], undefined],
+      ["Bob@Acme.com", [], ["address_extracted"], "Bob <Bob@Acme.com>"],
     ]);
   });
 });
@@ -130,7 +146,7 @@ describe("selection, deletion and delete-all", () => {
 });
 
 describe("mergeSheetResults", () => {
-  const c = (email: string, over: Partial<Contact> = {}): Contact => ({ id: email, row: 2, email, emailRaw: email, warnings: [], selected: true, ...over });
+  const c = (email: string, over: Partial<Contact> = {}): Contact => ({ id: email, row: 2, email, emailRaw: email, warnings: [], info: [], selected: true, ...over });
 
   it("flags matches, clears addresses checked with nothing on record, and skips unchecked ones", () => {
     const contacts = [c("x@a.com"), c("s@a.com"), c("old@a.com", { sheet: { prior: "queued" }, selected: false }), c("later@a.com", { sheet: { excluded: true }, selected: false })];

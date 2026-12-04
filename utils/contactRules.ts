@@ -1,10 +1,11 @@
 /**
  * Contact validation for the CSV import (M4 design §4, §5.3). Pure functions.
  *
- * Email addresses are taken exactly as written: they are trimmed and
- * lower-cased for comparison, and nothing else. Striker never guesses,
- * completes, splits or repairs an address (FR04). A valid format is not proof
- * the mailbox exists.
+ * Email addresses are kept exactly as written, only trimmed. Comparisons
+ * (duplicates, the Sheet check) ignore case. "Name <addr>" and "mailto:addr"
+ * cells give their exact address, with a note showing the original text.
+ * Striker never guesses, completes, splits or repairs an address (FR04). A
+ * valid format is not proof the mailbox exists.
  */
 import { isValidEmail, normalizeEmail } from "@/shared/email";
 
@@ -14,7 +15,7 @@ export type ContactField = (typeof CONTACT_FIELDS)[number];
 /** Raw cell values for one CSV row, by mapped field. */
 export type ContactInput = Partial<Record<ContactField, string>>;
 
-export type RejectCode = "no_email" | "display_name" | "multiple_emails" | "invalid_format" | "noreply" | "duplicate_in_file";
+export type RejectCode = "no_email" | "multiple_emails" | "invalid_format" | "noreply" | "duplicate_in_file";
 
 export type WarningCode =
   | "no_name"
@@ -22,9 +23,11 @@ export type WarningCode =
   | "bad_website"
   | "bad_profile_url"
   | "shared_mailbox"
-  | "personal_domain"
   | "domain_mismatch"
   | "formula_start";
+
+/** Neutral labels: shown, but not warnings (the row counts as ready). */
+export type InfoCode = "personal_address" | "address_extracted";
 
 export interface Reject {
   code: RejectCode;
@@ -34,10 +37,12 @@ export interface Reject {
 
 /** A contact that passed validation; optional fields are absent when blank. */
 export interface ValidContact {
-  /** Normalised (trimmed, lower-cased); used for every comparison. */
+  /** Lower-cased; used only for comparisons (duplicates, Sheet check). */
   email: string;
-  /** As written in the file, trimmed. */
+  /** The address exactly as written, trimmed; what is shown and used. */
   emailRaw: string;
+  /** The whole cell, when the address was taken from "Name <addr>" or "mailto:addr". */
+  emailCell?: string;
   firstName?: string;
   lastName?: string;
   fullName?: string;
@@ -47,6 +52,7 @@ export interface ValidContact {
   website?: string;
   profileUrl?: string;
   warnings: WarningCode[];
+  info: InfoCode[];
 }
 
 export type RowVerdict = { ok: true; contact: ValidContact } | { ok: false; reject: Reject };
@@ -71,8 +77,13 @@ export const PERSONAL_DOMAINS: ReadonlySet<string> = new Set([
 
 const FORMULA_START = /^[=+\-@]/;
 
+/** Trims spaces, including invisible ones copying can add at either end. */
+export function trimCell(value: string | undefined): string {
+  return (value ?? "").replace(/^[\s\u200B-\u200D\u2060\uFEFF]+|[\s\u200B-\u200D\u2060\uFEFF]+$/g, "");
+}
+
 function clean(value: string | undefined): string | undefined {
-  const v = value?.trim();
+  const v = trimCell(value);
   return v ? v : undefined;
 }
 
@@ -89,15 +100,45 @@ export function isPersonalDomain(domain: string): boolean {
   return PERSONAL_DOMAINS.has(domain.toLowerCase());
 }
 
+export type EmailCell =
+  | { ok: true; address: string; extracted: boolean; displayName?: string }
+  | { ok: false; code: RejectCode };
+
+const DISPLAY_FORM = /^(?:"([^"]*)"|([^"<>]*?))\s*<\s*([^<>\s]+)\s*>$/;
+const MAILTO = /^mailto:([^?\s]+)(\?.*)?$/i;
+
+/**
+ * Reads the email cell. A plain address is kept as written (trimmed);
+ * "Name <addr>", "<addr>" and "mailto:addr" give their exact address. Several
+ * addresses, invalid formats and no-reply addresses are rejected.
+ */
+export function readEmailCell(raw: string | undefined): EmailCell {
+  const v = trimCell(raw);
+  if (v === "") return { ok: false, code: "no_email" };
+  if ((v.match(/@/g) ?? []).length > 1) return { ok: false, code: "multiple_emails" };
+  let address = v;
+  let extracted = false;
+  let displayName: string | undefined;
+  const display = DISPLAY_FORM.exec(v);
+  const mailto = MAILTO.exec(v);
+  if (display) {
+    address = display[3]!;
+    extracted = true;
+    const name = trimCell(display[1] ?? display[2]);
+    if (name) displayName = name;
+  } else if (mailto) {
+    address = mailto[1]!;
+    extracted = true;
+  }
+  if (!isValidEmail(address)) return { ok: false, code: "invalid_format" };
+  if (NOREPLY.has(localPart(normalizeEmail(address)))) return { ok: false, code: "noreply" };
+  return displayName ? { ok: true, address, extracted, displayName } : { ok: true, address, extracted };
+}
+
 /** Checks the email cell alone; returns the reject code or null. */
 export function emailProblem(raw: string | undefined): RejectCode | null {
-  const v = raw?.trim() ?? "";
-  if (v === "") return "no_email";
-  if (/^mailto:/i.test(v) || (v.includes("<") && v.includes(">"))) return "display_name";
-  if ((v.match(/@/g) ?? []).length > 1) return "multiple_emails";
-  if (!isValidEmail(v)) return "invalid_format";
-  if (NOREPLY.has(localPart(normalizeEmail(v)))) return "noreply";
-  return null;
+  const cell = readEmailCell(raw);
+  return cell.ok ? null : cell.code;
 }
 
 /**
@@ -132,19 +173,24 @@ function sameOrSubdomain(a: string, b: string): boolean {
 
 /** Validates one row's values (no duplicate check; see validateRows). */
 export function validateContact(input: ContactInput): RowVerdict {
-  const problem = emailProblem(input.email);
-  if (problem) return { ok: false, reject: { code: problem } };
-  const emailRaw = input.email!.trim();
-  const email = normalizeEmail(emailRaw);
-  const contact: ValidContact = { email, emailRaw, warnings: [] };
+  const cell = readEmailCell(input.email);
+  if (!cell.ok) return { ok: false, reject: { code: cell.code } };
+  const contact: ValidContact = { email: normalizeEmail(cell.address), emailRaw: cell.address, warnings: [], info: [] };
   const warn = (w: WarningCode) => {
     if (!contact.warnings.includes(w)) contact.warnings.push(w);
   };
+  if (cell.extracted) {
+    contact.emailCell = trimCell(input.email);
+    contact.info.push("address_extracted");
+  }
+  const email = contact.email;
 
   for (const f of ["firstName", "lastName", "fullName", "company", "title"] as const) {
     const v = clean(input[f]);
     if (v !== undefined) contact[f] = v;
   }
+  // The name in "Name <addr>" fills in only when every name column is empty.
+  if (cell.displayName && !contact.firstName && !contact.lastName && !contact.fullName) contact.fullName = cell.displayName;
   const websiteRaw = clean(input.website);
   if (websiteRaw !== undefined) {
     const w = normalizeWebAddress(websiteRaw);
@@ -162,7 +208,7 @@ export function validateContact(input: ContactInput): RowVerdict {
   if (!contact.company && !contact.website) warn("no_company");
   if (SHARED_MAILBOXES.has(localPart(email))) warn("shared_mailbox");
   const domain = emailDomain(email);
-  if (isPersonalDomain(domain)) warn("personal_domain");
+  if (isPersonalDomain(domain)) contact.info.push("personal_address");
   else {
     const host = webHost(contact.website);
     if (host && !sameOrSubdomain(domain, host)) warn("domain_mismatch");
@@ -190,12 +236,10 @@ export function validateRows(rows: readonly { row: number; input: ContactInput }
 
 /** What the user reads for a rejected row (§4.1). */
 export function rejectMessage(reject: Reject, rawEmail = ""): string {
-  const shown = rawEmail.trim();
+  const shown = trimCell(rawEmail);
   switch (reject.code) {
     case "no_email":
       return "No email address.";
-    case "display_name":
-      return 'Write only the address, without a name or "mailto:".';
     case "multiple_emails":
       return "More than one address in one cell. Put each contact on its own row.";
     case "invalid_format":
@@ -220,12 +264,20 @@ export function warningMessage(code: WarningCode): string {
       return "The profile link isn't a web address, so it was left out.";
     case "shared_mailbox":
       return "Shared mailbox, not a person.";
-    case "personal_domain":
-      return "Personal address: check that this is a work contact.";
     case "domain_mismatch":
       return "The email domain doesn't match the company website.";
     case "formula_start":
       return "A cell starts with = + - or @; it's kept as plain text.";
+  }
+}
+
+/** Neutral labels (§4.3). */
+export function infoMessage(code: InfoCode, contact: Pick<ValidContact, "emailCell">): string {
+  switch (code) {
+    case "personal_address":
+      return "Personal address.";
+    case "address_extracted":
+      return `Address taken from "${contact.emailCell ?? ""}".`;
   }
 }
 

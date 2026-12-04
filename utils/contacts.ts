@@ -10,7 +10,10 @@
  * storage.local.set call, so a failed write leaves the previous data intact.
  */
 import { type Mapping, restoreMapping } from "./columnMapping";
-import { CONTACT_FIELDS, type ValidContact, type WarningCode } from "./contactRules";
+import { CONTACT_FIELDS, type InfoCode, type ValidContact, type WarningCode } from "./contactRules";
+
+const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start"];
+const INFOS: readonly InfoCode[] = ["personal_address", "address_extracted"];
 
 export type PriorStatus = "sent" | "queued" | "uncertain";
 
@@ -104,9 +107,13 @@ function parseContact(v: unknown): Contact | null {
     row: v.row as number,
     email: v.email,
     emailRaw: isString(v.emailRaw) ? v.emailRaw : v.email,
-    warnings: Array.isArray(v.warnings) ? (v.warnings.filter(isString) as WarningCode[]) : [],
+    warnings: Array.isArray(v.warnings) ? (v.warnings.filter((w) => isString(w) && WARNINGS.includes(w as WarningCode)) as WarningCode[]) : [],
+    info: Array.isArray(v.info) ? (v.info.filter((i) => isString(i) && INFOS.includes(i as InfoCode)) as InfoCode[]) : [],
     selected: v.selected === true,
   };
+  // Lists imported before 5 Dec 2026 stored "personal_domain" as a warning.
+  if (Array.isArray(v.warnings) && v.warnings.includes("personal_domain") && !c.info.includes("personal_address")) c.info.push("personal_address");
+  if (isString(v.emailCell) && v.emailCell !== "") c.emailCell = v.emailCell;
   for (const f of CONTACT_FIELDS) {
     if (f !== "email" && isString(v[f]) && v[f] !== "") c[f] = v[f] as string;
   }

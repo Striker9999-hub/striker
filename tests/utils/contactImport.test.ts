@@ -30,7 +30,7 @@ const list = (id: string, name: string): ContactList => ({
 });
 const stored = (email: string, l: ContactList, extra: Partial<Contact> = {}) => ({
   list: l,
-  contact: { id: email, row: 2, email, emailRaw: email, warnings: [], selected: true, ...extra } as Contact,
+  contact: { id: email, row: 2, email, emailRaw: email, warnings: [], info: [], selected: true, ...extra } as Contact,
 });
 
 describe("buildPreview", () => {

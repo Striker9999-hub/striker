@@ -19,7 +19,7 @@ describe("exclusionValue", () => {
 });
 
 describe("addDoNotContact", () => {
-  const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], row });
+  const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
 
   it("refuses an invalid entry without any request", async () => {
     const t = fakeTransport([]);

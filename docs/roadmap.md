@@ -170,7 +170,12 @@ email (FR07) and preferences (FR08) follow with their own design.
       (queued and excluded addresses reported, nothing else returned, > 500
       refused, queue unchanged). `reference/Code.js` reset to the live
       bundle (byte-identical to the build), `INTENDED_FIXES` empty.
+- [x] Import rules after review (5 Dec 2026): personal addresses are a
+      neutral label, not a warning; `Name <addr>` and `mailto:addr` import
+      the exact address with a note (name used when name columns are
+      empty); addresses stored as written, compared case-insensitively.
 - [ ] In-browser run: import a real export, check against the Sheet.
+- Backlog: edit rejected rows directly in the preview (design §Backlog).
 
 ## Planned
 

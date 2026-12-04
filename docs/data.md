@@ -18,7 +18,7 @@ to other devices.
 | `sender` | Your web app URL, the setup secret, when you connected, the last check | To call your own sender. The secret is never shown in full or logged. |
 | `setupProgress`, `startingCap` | Setup wizard progress; the starting daily cap and its date | Resume setup; the later cap ramp-up (M8). |
 | `contactLists` | Each imported list: name, file name, date, counts, when it was last checked against your Sheet | The contacts page. |
-| `contacts:<list id>` | The imported contacts: email (as written and normalised), name, company, job title, company website, profile link (only the columns you matched), the row number, warnings, whether they're selected, and what your Sheet said about them | Research and drafting (M5–M6). |
+| `contacts:<list id>` | The imported contacts: email (as written, plus a lower-cased copy for comparing, plus the original cell when it was a "Name <addr>" or "mailto:" form), name, company, job title, company website, profile link (only the columns you matched), the row number, warnings, whether they're selected, and what your Sheet said about them | Research and drafting (M5–M6). |
 | `importMappings` | Which column held which field, per set of CSV headers | Re-importing the same export needs no clicks. Holds header names only, no contact data. |
 
 Not stored: rejected CSV rows (you can download them right after the import),
