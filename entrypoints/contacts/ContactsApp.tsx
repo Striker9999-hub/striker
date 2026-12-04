@@ -11,6 +11,7 @@ import {
   rejectedRows,
   rowNotes,
   sheetNotes,
+  withSheetResults,
 } from "@/utils/contactImport";
 import {
   type Contact,
@@ -24,8 +25,11 @@ import {
   loadRememberedMapping,
   rememberMapping,
   saveNewList,
+  saveSheetCheck,
   setSelected,
 } from "@/utils/contacts";
+import { NOT_CONNECTED_MESSAGE, type SheetCheckOutcome, UNSUPPORTED_MESSAGE, checkAgainstSheet } from "@/utils/sheetCheck";
+import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { CSV_LIMITS, DELIMITERS, type Delimiter, ENCODING_NOTICE, type CsvTable, parseCsv, readCsvFile, toCsv } from "@/utils/csv";
 
 /** M4 design §7: choose a file, map columns, preview, import; then manage lists. */
@@ -98,11 +102,20 @@ export function ContactsApp() {
           draft={stage.draft}
           preview={stage.preview}
           onBack={() => setStage({ kind: "map", draft: stage.draft })}
-          onImport={async () => {
+          onImport={async (preview, outcome) => {
             setError(null);
-            const { draft, preview } = stage;
+            const { draft } = stage;
             try {
-              const list = await saveNewList({ name: draft.name, fileName: draft.fileName, contacts: contactsToImport(preview), rejected: preview.counts.rejected });
+              const list = await saveNewList({
+                name: draft.name,
+                fileName: draft.fileName,
+                contacts: contactsToImport(preview),
+                rejected: preview.counts.rejected,
+                ...(outcome && {
+                  sheet: outcome.matches,
+                  sheetCheck: { state: outcome.state, checked: outcome.checked.size, ...(outcome.state === "never" ? {} : { at: new Date().toISOString() }) },
+                }),
+              });
               await rememberMapping(headerSignature(draft.table.headers), draft.mapping).catch(() => undefined);
               setStage({ kind: "done", list, rejected: rejectedRows(draft.table, preview) });
             } catch (e) {
@@ -249,7 +262,7 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
   );
 }
 
-type Filter = "all" | "ready" | "warned" | "rejected" | "other" | "company";
+type Filter = "all" | "ready" | "warned" | "rejected" | "excluded" | "prior" | "other" | "company";
 
 function matches(r: PreviewRow, f: Filter): boolean {
   switch (f) {
@@ -261,6 +274,10 @@ function matches(r: PreviewRow, f: Filter): boolean {
       return r.verdict.ok && r.verdict.contact.warnings.length > 0;
     case "rejected":
       return !r.verdict.ok;
+    case "excluded":
+      return r.sheet?.excluded === true;
+    case "prior":
+      return !r.sheet?.excluded && r.sheet?.prior !== undefined;
     case "other":
       return r.otherLists.length > 0;
     case "company":
@@ -268,10 +285,69 @@ function matches(r: PreviewRow, f: Filter): boolean {
   }
 }
 
-function PreviewStep({ draft, preview, onBack, onImport }: { draft: Draft; preview: Preview; onBack: () => void; onImport: () => Promise<void> }) {
+type Check = { kind: "checking"; checked: number; total: number } | { kind: "finished"; outcome: SheetCheckOutcome };
+
+/** Runs checkContacts for the valid rows and keeps the progress (§5.4). */
+function useSheetCheck(emails: readonly string[]) {
+  const [check, setCheck] = useState<Check | null>(null);
+  const run = useCallback(async () => {
+    if (emails.length === 0) return setCheck(null);
+    setCheck({ kind: "checking", checked: 0, total: new Set(emails).size });
+    const outcome = await checkAgainstSheet(emails, (checked, total) => setCheck({ kind: "checking", checked, total }));
+    setCheck({ kind: "finished", outcome });
+  }, [emails]);
+  return { check, run };
+}
+
+function SheetCheckStatus({ check, onRetry }: { check: Check | null; onRetry: () => void }) {
+  if (check === null) return null;
+  if (check.kind === "checking") {
+    return (
+      <p className="muted" role="status" aria-busy="true">
+        Checking against your Sheet… {check.checked.toLocaleString("en-US")} of {check.total.toLocaleString("en-US")}
+      </p>
+    );
+  }
+  const o = check.outcome;
+  if (o.notConnected) return <p className="warning">{NOT_CONNECTED_MESSAGE}</p>;
+  if (o.state === "unsupported") return <p className="warning">{UNSUPPORTED_MESSAGE}</p>;
+  if (o.state === "done") return <p className="status">Checked against your Sheet: do-not-contact list and earlier emails.</p>;
+  return (
+    <div className="warning">
+      <p>
+        {o.checked.size > 0
+          ? `Checked ${o.checked.size.toLocaleString("en-US")} of ${o.total.toLocaleString("en-US")} against your Sheet. The rest weren't checked for the do-not-contact list and earlier emails.`
+          : "Couldn't check these contacts against your Sheet for the do-not-contact list and earlier emails."}
+      </p>
+      {o.error && <SenderErrorMessage error={o.error} />}
+      <button type="button" onClick={onRetry}>
+        Check again
+      </button>
+    </div>
+  );
+}
+
+function PreviewStep({
+  draft,
+  preview: base,
+  onBack,
+  onImport,
+}: {
+  draft: Draft;
+  preview: Preview;
+  onBack: () => void;
+  onImport: (preview: Preview, outcome: SheetCheckOutcome | null) => Promise<void>;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState(false);
+  const emails = useMemo(() => contactsToImport(base).map((c) => c.email), [base]);
+  const { check, run } = useSheetCheck(emails);
+  useEffect(() => {
+    void run();
+  }, [run]);
+  const outcome = check?.kind === "finished" ? check.outcome : null;
+  const preview = useMemo(() => (outcome ? withSheetResults(base, outcome.matches) : base), [base, outcome]);
   const c = preview.counts;
   const rows = useMemo(() => preview.rows.filter((r) => matches(r, filter)), [preview, filter]);
   const chips: [Filter, string, number][] = [
@@ -279,18 +355,25 @@ function PreviewStep({ draft, preview, onBack, onImport }: { draft: Draft; previ
     ["ready", "Ready", c.ready],
     ["warned", "With warnings", c.warned],
     ["rejected", "Rejected", c.rejected],
+    ["excluded", "Do-not-contact", c.excluded],
+    ["prior", "Already contacted", c.prior],
     ["other", "In other lists", c.inOtherLists],
     ["company", "Same company", c.sameCompany],
   ];
   const importable = c.ready + c.warned;
+  const checking = check?.kind === "checking";
   return (
     <section aria-labelledby="preview-h">
       <h2 id="preview-h">Preview</h2>
       <p className="status-line">
         {c.ready} ready · {c.warned} with warnings · {c.rejected} rejected
+        {outcome && outcome.checked.size > 0 && ` · ${c.excluded} on your do-not-contact list · ${c.prior} already contacted`}
       </p>
       <p className="muted">A valid format doesn't prove the mailbox exists. Striker imports addresses exactly as written and never corrects them.</p>
-      <p className="muted">Not checked against your Sheet yet (do-not-contact list and earlier emails).</p>
+      <SheetCheckStatus check={check} onRetry={() => void run()} />
+      {(c.excluded > 0 || c.prior > 0) && (
+        <p className="muted">People on your do-not-contact list are imported but can't be selected. People already contacted are imported unselected.</p>
+      )}
       <div className="chips" role="group" aria-label="Show">
         {chips.map(([f, label, n]) => (
           <button key={f} type="button" aria-pressed={filter === f} onClick={() => (setFilter(f), setShown(PAGE))}>
@@ -311,11 +394,11 @@ function PreviewStep({ draft, preview, onBack, onImport }: { draft: Draft; previ
         <button
           type="button"
           className="primary"
-          disabled={busy || importable === 0}
+          disabled={busy || checking || importable === 0}
           onClick={async () => {
             setBusy(true);
             try {
-              await onImport();
+              await onImport(preview, outcome);
             } finally {
               setBusy(false);
             }
@@ -480,6 +563,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
   const [others, setOthers] = useState<Map<string, ContactList[]>>(new Map());
   const [companies, setCompanies] = useState<Map<string, { label: string; size: number }>>(new Map());
   const [shown, setShown] = useState(PAGE);
+  const [check, setCheck] = useState<Check | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -510,6 +594,21 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
   }
   const selectedCount = contacts.filter((c) => c.selected).length;
   const select = async (ids: string[], on: boolean) => setContacts(await setSelected(listId, ids, on));
+  const recheck = async () => {
+    setCheck({ kind: "checking", checked: 0, total: contacts.length });
+    const outcome = await checkAgainstSheet(
+      contacts.map((c) => c.email),
+      (checked, total) => setCheck({ kind: "checking", checked, total }),
+    );
+    setCheck({ kind: "finished", outcome });
+    if (outcome.checked.size === 0 && outcome.state !== "unsupported") return;
+    const sheetCheck = { state: outcome.state, checked: outcome.checked.size, at: new Date().toISOString() };
+    const saved = await saveSheetCheck(listId, outcome.checked, outcome.matches, sheetCheck);
+    if (saved) {
+      setList(saved.list);
+      setContacts(saved.contacts);
+    }
+  };
   return (
     <section aria-labelledby="list-h">
       <h2 id="list-h">{list.name}</h2>
@@ -518,6 +617,10 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
         {list.fileName && ` from ${list.fileName}`}
       </p>
       <p className="muted">{sheetState(list)}.</p>
+      <SheetCheckStatus check={check} onRetry={() => void recheck()} />
+      <button type="button" disabled={check?.kind === "checking"} onClick={() => void recheck()}>
+        {list.sheetCheck.state === "never" ? "Check against Sheet" : "Check against Sheet again"}
+      </button>
       <button type="button" onClick={() => void select(contacts.map((c) => c.id), true)}>
         Select all
       </button>

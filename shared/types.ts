@@ -55,7 +55,8 @@ export type ApiAction =
   | "getStatus"
   | "addExclusion"
   | "pushSettings"
-  | "sendTestEmail";
+  | "sendTestEmail"
+  | "checkContacts";
 
 export interface ApiRequest {
   secret: string;
@@ -122,4 +123,28 @@ export interface PushSettingsResult {
 export interface TestEmailResult {
   sentAt: string;
   to: string;
+}
+
+/** checkContacts: at most this many addresses per call (M4 design §5.4). */
+export const CHECK_CONTACTS_MAX = 500;
+
+export interface CheckContactsPayload {
+  emails: string[];
+}
+
+/** What the Sheet holds about an address; "queued" covers queued, scheduled and sending. */
+export type PriorContact = "sent" | "uncertain" | "queued";
+
+/** Only addresses with something to report appear (since 1.3.0). */
+export interface ContactMatch {
+  /** Normalised (trimmed, lower-cased), as compared. */
+  email: string;
+  excluded?: true;
+  prior?: PriorContact;
+  /** sentAt of the latest sent row, else updatedAt of the row reported. */
+  at?: string;
+}
+
+export interface CheckContactsResult {
+  matches: ContactMatch[];
 }

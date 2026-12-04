@@ -2,6 +2,7 @@ import { maskEmail } from "../../shared/connection";
 import { type SendSettingsInput, clampSendSettings } from "../../shared/limits";
 import { STATUS_REASONS, type ApiAction, type ApiResponse, type SenderStatus } from "../../shared/types";
 import { capReached, countSendsToday } from "./logic/cap";
+import { checkContacts } from "./logic/contactCheck";
 import { isValidEmail } from "../../shared/email";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
@@ -45,6 +46,7 @@ const ACTIONS: readonly ApiAction[] = [
   "addExclusion",
   "pushSettings",
   "sendTestEmail",
+  "checkContacts",
 ];
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -74,6 +76,19 @@ export function handleRequest(body: string): ApiResponse {
       return { ok: true, data: getStatus(new Date()) };
     } catch {
       console.log("request failed: getStatus");
+      return { ok: false, error: "internal_error" };
+    }
+  }
+
+  // Read-only like getStatus, so no lock (M4 design §5.4).
+  if (action === "checkContacts") {
+    try {
+      const checked = checkContacts(request.payload, readQueue(), readExclusions());
+      if ("error" in checked) return { ok: false, error: checked.error };
+      console.log(`checked contacts: ${checked.result.matches.length} matches`);
+      return { ok: true, data: checked.result };
+    } catch {
+      console.log("request failed: checkContacts");
       return { ok: false, error: "internal_error" };
     }
   }

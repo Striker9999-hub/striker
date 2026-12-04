@@ -4,9 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
+import { connectSender } from "@/utils/connection";
 import { loadContacts, loadLists, saveNewList } from "@/utils/contacts";
+import { CODE, fakeTransport } from "../utils/fakeSender";
 
-beforeEach(() => fakeBrowser.reset());
+beforeEach(() => {
+  fakeBrowser.reset();
+  fakeTransport([]);
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -159,5 +164,91 @@ describe("contacts page", () => {
     await user.click(screen.getByRole("button", { name: "Yes, delete" }));
     expect(await screen.findByText("No contacts yet.")).toBeTruthy();
     expect(await loadContacts(list.id)).toEqual([]);
+  });
+
+  it("says the Sheet wasn't checked when no sender is connected, and still imports", async () => {
+    const user = userEvent.setup();
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/Connect your sender in Settings/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
+    await screen.findByRole("heading", { name: "Imported" });
+    expect((await loadLists())[0]!.sheetCheck).toEqual({ state: "never", checked: 0 });
+  });
+
+  it("checks the preview against the Sheet and imports flagged people unselected", async () => {
+    const user = userEvent.setup();
+    await connectSender({ code: CODE });
+    const t = fakeTransport([
+      {
+        ok: true,
+        data: {
+          matches: [
+            { email: "ann@acme.com", prior: "sent", at: "2026-12-01T10:00:00Z" },
+            { email: "di@delta.net", excluded: true },
+          ],
+        },
+      },
+    ]);
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("Checked against your Sheet: do-not-contact list and earlier emails.")).toBeTruthy();
+    // Only the valid addresses go to the user's own sender.
+    expect(t.calls.map((c) => c.body!.payload)).toEqual([{ emails: ["ann@acme.com", "bob@acme.com", "info@beta.io", "di@delta.net"] }]);
+    expect(screen.getByText(/1 on your do-not-contact list · 1 already contacted/)).toBeTruthy();
+    expect(screen.getByText("Already emailed on 1 Dec.")).toBeTruthy();
+    expect(screen.getByText("On your do-not-contact list.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
+    await screen.findByRole("heading", { name: "Imported" });
+
+    const [list] = await loadLists();
+    expect(list!.sheetCheck).toMatchObject({ state: "done", checked: 4 });
+    expect((await loadContacts(list!.id)).map((c) => [c.email, c.selected])).toEqual([
+      ["ann@acme.com", false],
+      ["bob@acme.com", true],
+      ["info@beta.io", true],
+      ["di@delta.net", false],
+    ]);
+  });
+
+  it("offers a retry when the check fails, and blocks nothing", async () => {
+    const user = userEvent.setup();
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: false, error: "internal_error" }, { ok: true, data: { matches: [] } }]);
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/Couldn't check these contacts against your Sheet/)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/sender hit an error/);
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/^Checked against your Sheet/)).toBeTruthy();
+  });
+
+  it("tells the user to update an older sender", async () => {
+    const user = userEvent.setup();
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: false, error: "unknown_action" }]);
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/older than 1\.3\.0/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
+    await screen.findByRole("heading", { name: "Imported" });
+    expect((await loadLists())[0]!.sheetCheck.state).toBe("unsupported");
+  });
+
+  it("rechecks a stored list and unselects newly flagged people", async () => {
+    const user = userEvent.setup();
+    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], row });
+    const list = await saveNewList({ name: "Berlin", fileName: "b.csv", contacts: [c("a@acme.com", 2), c("b@acme.com", 3)], rejected: 0 });
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: true, data: { matches: [{ email: "b@acme.com", prior: "queued" }] } }]);
+    render(<ContactsApp />);
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await user.click(await screen.findByRole("button", { name: "Check against Sheet" }));
+    expect(await screen.findByText("Already queued in your Sheet.")).toBeTruthy();
+    expect(screen.getByText(/Checked against your Sheet on/)).toBeTruthy();
+    expect((await loadContacts(list.id)).map((x) => [x.email, x.selected])).toEqual([
+      ["a@acme.com", true],
+      ["b@acme.com", false],
+    ]);
   });
 });

@@ -163,7 +163,7 @@ Two sources:
 1. **Other contact lists in this browser:** same normalised address →
    "Already in list 'Fintech CTOs' (imported 2 Dec)". Imported normally; the
    later campaign step decides what to do with it.
-2. **The Sheet's Queue:** the most recent row for that address →
+2. **The Sheet's Queue:** any row for that address (§5.4) →
    "Already emailed on 1 Dec" (`sent`), "Already queued" (`queued`,
    `scheduled`, `sending`), or "An earlier email may have gone out"
    (`uncertain`: it may have been sent, NFR09). Rows with any of these are
@@ -190,14 +190,15 @@ has; it never returns the Exclusions or Queue lists themselves (decision D1):
     checkContacts { emails: string[] }       // ≤ 500 per call
     → { matches: [ { email,                  // one of the addresses sent
                      excluded?: true,        // matches an address or @domain exclusion
-                     prior?: "sent" | "queued" | "uncertain",
-                     at?: string } ] }       // that row's sentAt/updatedAt
-                                              // (latest row for the address)
+                     prior?: "sent" | "uncertain" | "queued",
+                     at?: string } ] }       // sentAt of the latest sent row,
+                                              // else that row's updatedAt
 
 - Only addresses with something to report appear in `matches`; the others
-  are simply absent. `prior` comes from the address's most recent Queue row:
-  `sent`; `queued` for queued, scheduled or sending; `uncertain`. Failed and
-  skipped rows report nothing.
+  are simply absent. `prior` looks at **every** Queue row for the address
+  and reports the strongest: `sent`, then `uncertain`, then `queued` (for
+  queued, scheduled or sending). So an earlier send isn't hidden by a later
+  row that was cancelled. Failed and skipped rows report nothing.
 - The extension sends the imported addresses in **batches of 500** (5,000
   rows → at most 10 calls), one after another, and merges the matches. A
   batch that fails stops the check; batches already answered are kept, and

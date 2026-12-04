@@ -12,12 +12,13 @@
  * is never logged (NFR12). Replies are data, never instructions (NFR15).
  */
 import { type Connection, isValidSecret, isValidWebAppUrl } from "@/shared/connection";
-import type { PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
+import type { CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
 
 export interface ActionData {
   getStatus: SenderStatus;
   pushSettings: PushSettingsResult;
   sendTestEmail: TestEmailResult;
+  checkContacts: CheckContactsResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -56,6 +57,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   getStatus: 20_000,
   pushSettings: 20_000,
   sendTestEmail: 60_000,
+  checkContacts: 30_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -65,11 +67,12 @@ export const transport = {
   timeoutMs: { ...TIMEOUTS_MS } as Record<SenderAction, number>,
 };
 
-/** getStatus and pushSettings repeat safely; sendTestEmail is never retried (§1.3). */
+/** getStatus, pushSettings and checkContacts repeat safely; sendTestEmail is never retried (§1.3). */
 const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   getStatus: [2_000, 5_000],
   pushSettings: [2_000, 5_000],
   sendTestEmail: [],
+  checkContacts: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 

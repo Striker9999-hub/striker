@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.2.0); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.2.0): sender 1.3.0; see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -894,7 +894,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.2.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.2.0",
+        version: "1.3.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1141,7 +1141,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.2.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.3.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1155,5 +1155,114 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
     rt.now += 24 * 60 * MIN; // a day later it still reports the time; the extension decides "today"
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(third);
     expect(JSON.stringify(call(rt, "getStatus").data)).not.toContain("@");
+  });
+});
+
+describe("1.3.0: checkContacts (intended fix, not yet deployed)", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: { matches: Record<string, unknown>[] }; error?: string } };
+  const check = (rt: GasRuntime, payload?: unknown) => (api(rt, "checkContacts", payload) as Reply).response;
+
+  function ready(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 9 });
+    rt.setUp();
+    return rt;
+  }
+
+  /** Queue rows in every status the check cares about, plus exclusions. */
+  function seeded(): GasRuntime {
+    const rt = ready(rebuilt);
+    const items = [
+      item("s1", "sent@acme.example"),
+      item("s2", "Sent@Acme.example"), // the same person queued again, later cancelled
+      item("u1", "unsure@acme.example"),
+      item("q1", "waiting@acme.example"),
+      item("f1", "failed@acme.example"),
+      item("k1", "skipped@acme.example"),
+      item("x1", "both@blocked.example"),
+    ];
+    expect(api(rt, "addToQueue", { batchId: "b", approvedAt, items })).toMatchObject({ response: { ok: true } });
+    const set = (i: number, status: string, extra: Record<string, string> = {}) => {
+      rt.setQueueCell(i, "status", status);
+      for (const [k, v] of Object.entries(extra)) rt.setQueueCell(i, k, v);
+    };
+    set(0, "sent", { sentAt: "2026-12-01T10:00:00.000Z" });
+    set(1, "skipped", { updatedAt: "2026-12-03T10:00:00.000Z" });
+    set(2, "uncertain", { updatedAt: "2026-12-02T09:00:00.000Z" });
+    set(4, "failed");
+    set(5, "skipped");
+    set(6, "sent", { sentAt: "2026-11-30T08:00:00.000Z" });
+    expect(api(rt, "addExclusion", { value: "@blocked.example" })).toMatchObject({ response: { ok: true } });
+    expect(api(rt, "addExclusion", { value: "nope@acme.example" })).toMatchObject({ response: { ok: true } });
+    return rt;
+  }
+
+  it("is unknown to the deployed 1.2.0 reference", () => {
+    expect(check(ready(REFERENCE_RAW), { emails: ["a@b.co"] })).toEqual({ ok: false, error: "unknown_action" });
+  });
+
+  it("reports only the asked addresses that are excluded, sent, uncertain or queued", () => {
+    const rt = seeded();
+    const waitingAt = rt.queueRows()[3]!.updatedAt;
+    const r = check(rt, {
+      emails: [
+        " SENT@acme.example ",
+        "unsure@acme.example",
+        "waiting@acme.example",
+        "failed@acme.example",
+        "skipped@acme.example",
+        "both@blocked.example",
+        "new@blocked.example",
+        "nope@acme.example",
+        "stranger@acme.example",
+        "not an address",
+      ],
+    });
+    expect(r).toEqual({
+      ok: true,
+      data: {
+        matches: [
+          // A later cancelled row doesn't hide the earlier send.
+          { email: "sent@acme.example", prior: "sent", at: "2026-12-01T10:00:00.000Z" },
+          { email: "unsure@acme.example", prior: "uncertain", at: "2026-12-02T09:00:00.000Z" },
+          { email: "waiting@acme.example", prior: "queued", at: waitingAt },
+          { email: "both@blocked.example", excluded: true, prior: "sent", at: "2026-11-30T08:00:00.000Z" },
+          { email: "new@blocked.example", excluded: true },
+          { email: "nope@acme.example", excluded: true },
+        ],
+      },
+    });
+  });
+
+  it("never returns the Exclusions or Queue lists", () => {
+    const rt = seeded();
+    const r = check(rt, { emails: ["stranger@acme.example"] });
+    expect(r).toEqual({ ok: true, data: { matches: [] } });
+    // Only what was asked about: not the "@blocked.example" entry, not other Queue rows.
+    expect(check(rt, { emails: ["new@blocked.example"] })).toEqual({ ok: true, data: { matches: [{ email: "new@blocked.example", excluded: true }] } });
+  });
+
+  it("validates the payload", () => {
+    const rt = seeded();
+    for (const bad of [undefined, null, {}, { emails: "a@b.co" }, { emails: [1] }, { emails: Array.from({ length: 501 }, (_, i) => `p${i}@x.co`) }]) {
+      expect(check(rt, bad)).toEqual({ ok: false, error: "invalid_emails" });
+    }
+    expect(check(rt, { emails: Array.from({ length: 500 }, (_, i) => `p${i}@x.co`) })).toEqual({ ok: true, data: { matches: [] } });
+    expect(check(rt, { emails: [] })).toEqual({ ok: true, data: { matches: [] } });
+  });
+
+  it("requires the secret and changes nothing", () => {
+    const rt = seeded();
+    expect(rt.doPost({ secret: "0".repeat(64), action: "checkContacts", payload: { emails: ["sent@acme.example"] } })).toMatchObject({
+      response: { ok: false, error: "unauthorized" },
+    });
+    const withoutLogs = () => JSON.stringify({ ...rt.snapshot(), logs: [] });
+    const before = withoutLogs();
+    const logCount = rt.logs.length;
+    check(rt, { emails: ["sent@acme.example", "new@blocked.example"] });
+    check(rt, { emails: [1] });
+    expect(withoutLogs()).toBe(before);
+    // Logs hold only counts, never an address.
+    expect(rt.logs.slice(logCount)).toEqual(["checked contacts: 2 matches"]);
   });
 });

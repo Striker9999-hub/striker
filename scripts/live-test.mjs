@@ -6,7 +6,7 @@
  *
  * Commands: status, cancel, exclusions, resume, interrupt-setup,
  * interrupt-check, bounce; M3: auth-check, m3-status, push-settings,
- * test-email.
+ * test-email; M4: check-contacts (sender 1.3.0).
  *
  * Reads .env.test (gitignored). Never prints the secret. Refuses to run unless
  * the sender reports DEV_MODE on, so only DEV_ALLOWLIST addresses can get
@@ -520,6 +520,36 @@ async function testTestEmail() {
   console.log(`check by hand: "Striker test email" arrived at the owner's inbox (${r.data.to}), with the opt-out line; SendLog has sending + sent rows with code test_email`);
 }
 
+/** M4 (sender 1.3.0): checkContacts answers only about the addresses asked. */
+async function testCheckContacts() {
+  const s0 = await preflight();
+  check("sender is 1.3.0 or newer", /^1\.(3|[4-9])\.|^[2-9]\./.test(s0.version ?? ""), s0.version);
+  await whilePaused(s0, async () => {
+    const C = `live-${runId}-K`;
+    const d = `check-${runId}.invalid`;
+    const added = await addToQueue([item("k1", `queued@${d}`, C, "check k1")]);
+    check("queued 1 row at a test domain", added.added === 1, JSON.stringify(added));
+    const rx = await call("addExclusion", { value: `blocked@${d}` });
+    check("added a test exclusion", rx.ok, JSON.stringify(rx));
+
+    const before = await status();
+    const r = await call("checkContacts", { emails: [` QUEUED@${d} `, `blocked@${d}`, `stranger@${d}`, "not an address"] });
+    const byEmail = Object.fromEntries((r.ok ? r.data.matches : []).map((m) => [m.email, m]));
+    check("answers ok", r.ok, JSON.stringify(r));
+    check("reports the queued address as queued", byEmail[`queued@${d}`]?.prior === "queued", JSON.stringify(byEmail[`queued@${d}`]));
+    check("reports the excluded address", byEmail[`blocked@${d}`]?.excluded === true, JSON.stringify(byEmail[`blocked@${d}`]));
+    check("returns nothing else", r.ok && r.data.matches.length === 2 && !byEmail[`stranger@${d}`], JSON.stringify(r.data));
+    const big = await call("checkContacts", { emails: Array.from({ length: 501 }, (_, i) => `p${i}@${d}`) });
+    check("more than 500 addresses are refused", big.ok === false && big.error === "invalid_emails", JSON.stringify(big));
+    const after = await status();
+    check("changes nothing (queue counts unchanged)", JSON.stringify(after.counts) === JSON.stringify(before.counts), `${JSON.stringify(before.counts)} → ${JSON.stringify(after.counts)}`);
+
+    const rc = await call("cancel", { campaignId: C });
+    check("cleanup: cancel the test row", rc.ok && rc.data.cancelled === 1, JSON.stringify(rc));
+    console.log(`note: the Exclusions tab now has "blocked@${d}" (reserved .invalid domain); delete it if you like.`);
+  });
+}
+
 const commands = {
   status: async () => {
     const s = await preflight();
@@ -537,6 +567,7 @@ const commands = {
   "m3-status": m3Status,
   "push-settings": testPushSettings,
   "test-email": testTestEmail,
+  "check-contacts": testCheckContacts,
 };
 
 const cmd = process.argv[2];
