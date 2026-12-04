@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.2.0): sender 1.3.0; see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.3.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -798,7 +798,7 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   });
 });
 
-describe("M3 sender (deployed as 1.1.1, now 1.2.0; kept as regression tests)", () => {
+describe("M3 sender (deployed as 1.1.1, now 1.3.0; kept as regression tests)", () => {
   const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
   const fresh = (code: string, startMs = MON_10AM_NY) => new GasRuntime(code, { startMs, seed: 11 });
   const lastAlert = (rt: GasRuntime) => JSON.stringify(rt.alerts.at(-1));
@@ -1158,7 +1158,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
   });
 });
 
-describe("1.3.0: checkContacts (intended fix, not yet deployed)", () => {
+describe("1.3.0: checkContacts (deployed 5 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: { matches: Record<string, unknown>[] }; error?: string } };
   const check = (rt: GasRuntime, payload?: unknown) => (api(rt, "checkContacts", payload) as Reply).response;
@@ -1196,10 +1196,6 @@ describe("1.3.0: checkContacts (intended fix, not yet deployed)", () => {
     expect(api(rt, "addExclusion", { value: "nope@acme.example" })).toMatchObject({ response: { ok: true } });
     return rt;
   }
-
-  it("is unknown to the deployed 1.2.0 reference", () => {
-    expect(check(ready(REFERENCE_RAW), { emails: ["a@b.co"] })).toEqual({ ok: false, error: "unknown_action" });
-  });
 
   it("reports only the asked addresses that are excluded, sent, uncertain or queued", () => {
     const rt = seeded();

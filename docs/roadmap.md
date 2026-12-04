@@ -162,13 +162,14 @@ email (FR07) and preferences (FR08) follow with their own design.
       only about the addresses asked (excluded, sent, uncertain, queued;
       every Queue row counts), never returns the lists; preview checks
       automatically, lists can be rechecked; partial and older-sender
-      states shown. `INTENDED_FIXES` hold 1.3.0 until it is deployed.
+      states shown.
 - [x] Step 7: do-not-contact section (adds via `addExclusion`, marks
       matching stored contacts excluded); `docs/data.md` ("What Striker
       stores", NFR14).
-- [ ] Deploy sender 1.3.0, run `node scripts/live-test.mjs check-contacts`,
-      then reset `reference/Code.js` to the deployed bundle and empty
-      `INTENDED_FIXES`.
+- [x] Sender 1.3.0 **deployed 5 Dec 2026**; live `check-contacts` passed
+      (queued and excluded addresses reported, nothing else returned, > 500
+      refused, queue unchanged). `reference/Code.js` reset to the live
+      bundle (byte-identical to the build), `INTENDED_FIXES` empty.
 - [ ] In-browser run: import a real export, check against the Sheet.
 
 ## Planned

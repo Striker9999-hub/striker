@@ -243,8 +243,9 @@ var Striker = (() => {
     sheetsError: "sheets_error_value"
     // subject/body is a Sheets error such as #ERROR!
   };
+  var CHECK_CONTACTS_MAX = 500;
 
-  // apps-script/src/logic/email.ts
+  // shared/email.ts
   function normalizeEmail(value) {
     return value.trim().toLowerCase();
   }
@@ -1010,6 +1011,45 @@ var Striker = (() => {
     }
   }
 
+  // apps-script/src/logic/contactCheck.ts
+  var RANK = { queued: 1, uncertain: 2, sent: 3 };
+  function priorOf(status) {
+    if (status === "sent") return "sent";
+    if (status === "uncertain") return "uncertain";
+    if (status === "queued" || status === "scheduled" || status === "sending") return "queued";
+    return null;
+  }
+  function checkContacts(payload, rows, exclusions) {
+    const emails = typeof payload === "object" && payload !== null ? payload.emails : void 0;
+    if (!Array.isArray(emails) || emails.length > CHECK_CONTACTS_MAX || !emails.every((e) => typeof e === "string")) {
+      return { error: "invalid_emails" };
+    }
+    const wanted = /* @__PURE__ */ new Set();
+    for (const e of emails) if (isValidEmail(e)) wanted.add(normalizeEmail(e));
+    const prior = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const to = normalizeEmail(row.to);
+      if (!wanted.has(to)) continue;
+      const p = priorOf(row.status);
+      if (p === null) continue;
+      const at = p === "sent" && row.sentAt ? row.sentAt : row.updatedAt;
+      const best = prior.get(to);
+      if (!best || RANK[p] > RANK[best.prior] || RANK[p] === RANK[best.prior] && at > best.at) prior.set(to, { prior: p, at });
+    }
+    const matches = [];
+    for (const email of wanted) {
+      const m = { email };
+      if (isExcluded(email, exclusions)) m.excluded = true;
+      const p = prior.get(email);
+      if (p) {
+        m.prior = p.prior;
+        if (p.at) m.at = p.at;
+      }
+      if (m.excluded || m.prior) matches.push(m);
+    }
+    return { result: { matches } };
+  }
+
   // apps-script/src/logic/testEmail.ts
   var TEST_EMAIL_CODE = "test_email";
   var MAX_TEST_EMAILS_PER_DAY = 3;
@@ -1062,7 +1102,7 @@ var Striker = (() => {
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.2.0";
+  var SENDER_VERSION = "1.3.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1073,7 +1113,8 @@ var Striker = (() => {
     "getStatus",
     "addExclusion",
     "pushSettings",
-    "sendTestEmail"
+    "sendTestEmail",
+    "checkContacts"
   ];
   function isRecord3(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -1095,6 +1136,17 @@ var Striker = (() => {
         return { ok: true, data: getStatus(/* @__PURE__ */ new Date()) };
       } catch {
         console.log("request failed: getStatus");
+        return { ok: false, error: "internal_error" };
+      }
+    }
+    if (action === "checkContacts") {
+      try {
+        const checked = checkContacts(request.payload, readQueue(), readExclusions());
+        if ("error" in checked) return { ok: false, error: checked.error };
+        console.log(`checked contacts: ${checked.result.matches.length} matches`);
+        return { ok: true, data: checked.result };
+      } catch {
+        console.log("request failed: checkContacts");
         return { ok: false, error: "internal_error" };
       }
     }
