@@ -1,4 +1,4 @@
-import { normalizeEmail } from "./email";
+import { normalizeEmail } from "../../../shared/email";
 import type { LogEntry } from "./rows";
 
 /** FR24: pause when 3+ of the last 20 sent recipients bounced. */

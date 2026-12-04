@@ -99,7 +99,8 @@ names is a guess).
 
 Each data row gets one verdict: **ready**, **ready with warnings**, or
 **rejected**. Rejected rows are never imported. The checks are pure
-functions (`shared/contacts.ts`) so the sender can reuse the email rules.
+functions in `utils/contactRules.ts`; the email format rule itself is
+`shared/email.ts`, the same code the sender uses.
 
 ### 4.1 Rejections (row not imported)
 
@@ -302,7 +303,7 @@ The side panel shows "Contacts: 236 in 2 lists" and "Import contacts".
 Each step: tests, typecheck, both builds, commit, push.
 
 1. `utils/csv.ts` parser + tests.
-2. `shared/contacts.ts`: validation, flags, company keys + tests. The email
+2. `utils/contactRules.ts`: validation, flags, company keys + tests. The email
    rules move from `apps-script/src/logic/email.ts` to `shared/email.ts` so
    the extension and the sender apply exactly the same format check. The
    bundle's behaviour is unchanged; only its module comment moves, recorded

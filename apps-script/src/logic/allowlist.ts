@@ -1,4 +1,4 @@
-import { isValidEmail, normalizeEmail } from "./email";
+import { isValidEmail, normalizeEmail } from "../../../shared/email";
 
 /** DEV_MODE is on unless the cell says FALSE (fail safe: blank or typo = on). */
 export function isDevModeOn(value: unknown): boolean {

@@ -2,7 +2,7 @@ import { maskEmail } from "../../shared/connection";
 import { type SendSettingsInput, clampSendSettings } from "../../shared/limits";
 import { STATUS_REASONS, type ApiAction, type ApiResponse, type SenderStatus } from "../../shared/types";
 import { capReached, countSendsToday } from "./logic/cap";
-import { isValidEmail } from "./logic/email";
+import { isValidEmail } from "../../shared/email";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
 import { idleReason } from "./logic/plan";

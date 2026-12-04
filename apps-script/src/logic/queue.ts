@@ -3,7 +3,7 @@ import { hasOptOutLine } from "../../../shared/optout";
 import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
 import { type AddToQueueResult, QUEUE_STATUSES, type QueueStatus, STATUS_REASONS } from "../../../shared/types";
 import { isSheetsError } from "./cells";
-import { isValidEmail, normalizeEmail } from "./email";
+import { isValidEmail, normalizeEmail } from "../../../shared/email";
 import { isExcluded } from "./exclusions";
 import { type Digest, contentHash } from "./integrity";
 import { type QueueRow, isPending } from "./rows";

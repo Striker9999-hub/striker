@@ -4,7 +4,7 @@ import { isAllowedRecipient, isDevModeOn, parseAllowlist } from "@/apps-script/s
 import { countBouncedRecipients, bounceThresholdReached, recentSentRecipients } from "@/apps-script/src/logic/bounces";
 import { capReached, countSendsToday } from "@/apps-script/src/logic/cap";
 import { escapeCell, isSheetsError, unescapeCell } from "@/apps-script/src/logic/cells";
-import { isValidEmail } from "@/apps-script/src/logic/email";
+import { isValidEmail } from "@/shared/email";
 import { classifyError, outcomeForError } from "@/apps-script/src/logic/errors";
 import { isExcluded, normalizeExclusion } from "@/apps-script/src/logic/exclusions";
 import { computeNextSendAt, gapPassed } from "@/apps-script/src/logic/gap";

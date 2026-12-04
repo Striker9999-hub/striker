@@ -1,4 +1,4 @@
-import { isValidEmail, normalizeEmail } from "./email";
+import { isValidEmail, normalizeEmail } from "../../../shared/email";
 
 const DOMAIN_RE = /^@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 

@@ -12,7 +12,7 @@ that each user deploys into their own Google account. Requirements live in
   `sender.ts`, which is the only code that calls the sender).
 - `shared/` – code used by **both** the extension and Apps Script
   (`limits.ts`, `optout.ts`, `textSafety.ts`, `types.ts`, `connection.ts`,
-  `statusText.ts`). Must stay free of
+  `statusText.ts`, `email.ts`). Must stay free of
   browser and Apps Script globals.
 - `apps-script/src/` – Apps Script sources. `logic/` is pure and unit-tested;
   `sheet.ts`, `state.ts`, `sender.ts`, `digest.ts` wrap Google services;
