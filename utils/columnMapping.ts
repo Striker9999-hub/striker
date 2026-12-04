@@ -17,6 +17,11 @@ export const FIELD_LABELS: Readonly<Record<ContactField, string>> = {
   title: "Job title",
   website: "Company website",
   profileUrl: "Profile URL",
+  location: "Location",
+  city: "City",
+  region: "State / province",
+  country: "Country",
+  timeZone: "Time zone",
 };
 
 /** Header names per field, already normalised, best match first. */
@@ -29,6 +34,11 @@ const SYNONYMS: Readonly<Record<ContactField, readonly string[]>> = {
   title: ["title", "jobtitle", "position", "role", "job", "designation"],
   website: ["website", "companywebsite", "companyurl", "domain", "companydomain", "url", "site", "web", "homepage"],
   profileUrl: ["linkedin", "linkedinurl", "profile", "profileurl", "linkedinprofile", "linkedinprofileurl", "personlinkedinurl"],
+  location: ["location", "personlocation", "contactlocation", "basedin", "geography", "geo"],
+  city: ["city", "personcity", "contactcity", "town"],
+  region: ["state", "province", "stateprovince", "stateorprovince", "region", "personstate", "contactstate"],
+  country: ["country", "personcountry", "contactcountry", "countryname"],
+  timeZone: ["timezone", "tz", "ianatimezone", "timezonename", "persontimezone"],
 };
 
 /** Second pass: a header that contains one of these words. */

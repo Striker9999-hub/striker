@@ -12,10 +12,12 @@ import {
   loadLists,
   loadRememberedMapping,
   mergeSheetResults,
+  recipientTimeZone,
   rememberMapping,
   saveNewList,
   saveSheetCheck,
   setSelected,
+  withDefaultZone,
 } from "@/utils/contacts";
 import { deleteAllLocalData } from "@/utils/settings";
 
@@ -204,5 +206,54 @@ describe("cross-list lookups and remembered mappings", () => {
     expect(await loadRememberedMapping("company|email", ["Company", "Email"])).toEqual({ email: 1, company: 0 });
     expect(await loadRememberedMapping("company|email", ["Email"])).toBeNull(); // no longer fits
     expect(await loadRememberedMapping("other", ["Email"])).toBeNull();
+  });
+});
+
+describe("time zones (§3.2, §3.4)", () => {
+  it("fills in the list default only where the contact has no zone of its own, and stores both", async () => {
+    const list = await saveNewList(
+      {
+        name: "CEOs",
+        fileName: "ceos.csv",
+        contacts: [vc("a@acme.de", 2, { timeZone: "Europe/Berlin", timeZoneSource: "location", location: "Berlin" }), vc("b@acme.com", 3)],
+        rejected: 0,
+        defaultTimeZone: "America/New_York",
+      },
+      NOW,
+    );
+    expect(list.defaultTimeZone).toBe("America/New_York");
+    expect((await loadLists())[0]!.defaultTimeZone).toBe("America/New_York");
+    const contacts = await loadContacts(list.id);
+    expect(contacts.map((c) => [c.email, c.timeZone, c.timeZoneSource])).toEqual([
+      ["a@acme.de", "Europe/Berlin", "location"],
+      ["b@acme.com", "America/New_York", "list_default"],
+    ]);
+    expect(contacts.map(recipientTimeZone)).toEqual(["Europe/Berlin", "America/New_York"]);
+  });
+
+  it("leaves contacts without a zone to the Sheet fallback when no default is chosen", async () => {
+    const list = await saveNewList({ name: "L", fileName: "l.csv", contacts: [vc("b@acme.com", 2)], rejected: 0, defaultTimeZone: "Not/AZone" }, NOW);
+    expect(list).not.toHaveProperty("defaultTimeZone");
+    const [c] = await loadContacts(list.id);
+    expect(c).not.toHaveProperty("timeZone");
+    expect(recipientTimeZone(c!)).toBeUndefined();
+    expect(withDefaultZone(c!, undefined)).toBe(c);
+  });
+
+  it("drops invalid stored zones instead of passing them to the sender", async () => {
+    await browser.storage.local.set({
+      contactLists: [{ id: "l1", name: "L", importedAt: "2026-12-05T00:00:00Z", defaultTimeZone: "Mars/Olympus" }],
+      "contacts:l1": [
+        { id: "c1", row: 2, email: "a@x.com", timeZone: "Mars/Olympus", timeZoneSource: "location", selected: true },
+        { id: "c2", row: 3, email: "b@x.com", timeZone: "Europe/Paris", timeZoneSource: "bogus", selected: true },
+        { id: "c3", row: 4, email: "c@x.com", timeZone: "europe/paris", timeZoneSource: "time_zone", timeZoneIssue: { reason: "several_zones", place: "Texas" }, selected: true },
+      ],
+    });
+    expect((await loadLists())[0]).not.toHaveProperty("defaultTimeZone");
+    expect((await loadContacts("l1")).map((c) => [c.timeZone, c.timeZoneSource, c.timeZoneIssue])).toEqual([
+      [undefined, undefined, undefined],
+      [undefined, undefined, undefined],
+      ["Europe/Paris", "time_zone", { ok: false, reason: "several_zones", place: "Texas" }],
+    ]);
   });
 });

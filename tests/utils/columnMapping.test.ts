@@ -106,3 +106,13 @@ describe("applyMapping", () => {
     expect(applyMapping({ email: 5 }, ["x"])).toEqual({ email: "" });
   });
 });
+
+describe("detectMapping: location and time zone columns", () => {
+  it("maps Location, City, State, Country and Time Zone, but not company locations", () => {
+    const headers = ["Email", "City", "State", "Country", "Time Zone", "Company City", "Company Country", "Location"];
+    expect(detectMapping(headers, []).mapping).toEqual({ email: 0, city: 1, region: 2, country: 3, timeZone: 4, location: 7 });
+  });
+  it("accepts province and person-prefixed headers", () => {
+    expect(detectMapping(["Email", "Province", "Person Country", "TZ"], []).mapping).toEqual({ email: 0, region: 1, country: 2, timeZone: 3 });
+  });
+});

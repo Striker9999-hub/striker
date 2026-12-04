@@ -100,6 +100,87 @@ If First/Last name are mapped, Full name is ignored for display but kept;
 if only Full name is mapped it is stored as-is and never split (splitting
 names is a guess).
 
+### 3.1 Recipient time zones (added 5 Dec 2026)
+
+Contacts can be anywhere (US, Europe, Australia, …), and the sender sends
+only inside the window in each recipient's own time zone (FR23). Optional
+columns:
+
+| Field | Header names it recognises |
+| --- | --- |
+| Location | location, person location, based in, geography |
+| City | city, person city, town |
+| State / province | state, province, region, state/province |
+| Country | country, person country |
+| Time zone | time zone, timezone, tz, IANA time zone |
+
+"Company City", "Company Country" and the like are **not** matched: a
+company's head office says nothing about where the person works.
+
+Resolution (`utils/timeZones.ts`, data in `utils/tzData.ts`), per contact:
+
+1. **Time zone column** holding a valid IANA name (`Europe/Berlin`, any case)
+   wins. Abbreviations and offsets (`PST`, `CET`, `GMT+1`) are not read: they
+   are ambiguous or ignore daylight saving.
+2. **Location**, or City, State and Country joined in that order ("Austin,
+   TX, USA"). An IANA name in the location is accepted too.
+   - A **single-zone country** maps from its name alone ("UK", "Germany",
+     "Japan", "Kazakhstan").
+   - A **multi-zone country** (US, Canada, Australia, Brazil, Mexico, Russia,
+     Indonesia, and also Spain, Portugal, Chile, Ecuador, New Zealand, DR
+     Congo and Mongolia because of outlying regions) maps only when a
+     **state/province whose zones keep the same time today** ("Colorado",
+     "Queensland", "Alberta", "SP") or a **known city** ("Austin, TX", "Sydney,
+     NSW", "El Paso, Texas", "Madrid, Spain") settles it. States that span
+     zones (Texas, Florida, Arizona, NSW, Western Australia, Ontario, BC,
+     Pernambuco, Chihuahua, …) need a city.
+   - Two-letter codes are read in context: "Boston, MA" is Massachusetts
+     (Boston is a known US city), "Belém, PA" is Pará in Brazil, "PA" alone
+     is ambiguous. ISO country codes are not read (they clash with US state
+     codes), except common forms such as UK, US, USA, UAE, NZ.
+   - A city alone resolves only when it is listed in one country and isn't a
+     common duplicate name (London → Europe/London; Portland, Cambridge,
+     Victoria, Georgia, Washington → ambiguous).
+   - "Greater … Area", "… Metropolitan Area", accents and dots are ignored
+     ("Greater São Paulo Area" → São Paulo).
+3. Otherwise the contact has **no zone of its own**. When a location or time
+   zone was given but couldn't be read, the row gets the warning
+   `location_unclear` with the reason ("\"Texas\" spans more than one time
+   zone; add a city to pin it down."). It is never guessed.
+
+The resolved zone names are long-standing IANA names (`Europe/Kiev`, not
+`Europe/Kyiv`) because the sender's Apps Script runtime may have older time
+zone data, and an unknown name would silently fall back.
+
+### 3.2 List default time zone
+
+On the mapping screen the user may choose a **default time zone for the
+list**, from a searchable list of all IANA zones with common ones first (US
+Eastern, Central, Mountain, Mountain without DST (Phoenix), Pacific; London;
+Berlin; Paris; Sydney; Melbourne; Perth; Singapore). Contacts without a zone
+of their own get it at import (`timeZoneSource: "list_default"`). Left empty,
+those contacts have no zone and the sender applies `FALLBACK_TZ`, else the
+Sheet's own time zone, as today (the Sheet-wide last resort). An entry that
+isn't a valid zone blocks Preview with a message.
+
+### 3.3 In the preview and the list
+
+A "Time zone" column shows, per contact, the zone (by city, e.g. "Berlin"),
+why ("from the location", "from the time zone column", "list default",
+"Sheet fallback"), and the local send window from the saved send settings,
+e.g. "Mon–Fri 09:00–17:00 Berlin". A summary line counts contacts with their
+own zone, on the list default or Sheet fallback, and with an unclear
+location.
+
+### 3.4 Stored per contact
+
+Each contact stores `location` (as written), `timeZone` (IANA) and
+`timeZoneSource`; the list stores `defaultTimeZone`. When a campaign queues
+emails (M7), each item carries `recipientTimeZone` = the contact's stored
+zone (`recipientTimeZone()` in `utils/contacts.ts`); with none, the field is
+left out and the sender's fallback applies. Stored zones are re-validated on
+read, so an invalid one never reaches the sender.
+
 ## 4. Validation
 
 Each data row gets one verdict: **ready**, **ready with warnings**, or
@@ -144,6 +225,7 @@ functions in `utils/contactRules.ts`; the email format rule itself is
 | Generic mailbox (`info@`, `contact@`, `hello@`, `jobs@`, `careers@`, `hr@`, `sales@`, `support@`, `admin@`, `office@`, `team@`, `noreply@`/`no-reply@`) | Shared mailbox, not a person. `noreply@` is **rejected** instead. |
 | Email domain ≠ website domain (both present, neither a subdomain of the other, email not personal) | Email domain doesn't match the company website. |
 | Cell starts with `=` `+` `-` `@` | Starts with a formula character; stored as plain text. (The sender already escapes cells, §6.) |
+| Location or time zone given but no zone could be read (§3.1) | "Texas" spans more than one time zone; add a city to pin it down. The list default applies. |
 
 Websites are normalised to `https://host` (lower-cased, no path) for the
 domain checks; the original value is kept for display. URLs are never
@@ -245,7 +327,7 @@ In `chrome.storage.local` (this device only, like the Gemini key), through
 `utils/contacts.ts`:
 
     contactLists: ContactList[]
-      { id, name, fileName, importedAt,
+      { id, name, fileName, importedAt, defaultTimeZone?,
         counts: { imported, warned, rejected },
         sheetCheck: { state: "never" | "partial" | "done" | "unsupported",
                       checked: number, at?: string } }
@@ -256,6 +338,8 @@ In `chrome.storage.local` (this device only, like the Gemini key), through
         emailCell?,                         // the whole cell, for "Name <addr>"/mailto:
         firstName?, lastName?, fullName?,
         company?, title?, website?, profileUrl?, selected: boolean,
+        location?, timeZone?, timeZoneSource?,   // §3.1–§3.4
+        timeZoneIssue?,                     // why the location gave no zone
         warnings: WarningCode[],            // §4.2 codes, not text
         info: InfoCode[],                   // §4.3 codes
         sheet?: { excluded?: true, prior?: "sent" | "queued" | "uncertain",

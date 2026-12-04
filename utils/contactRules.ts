@@ -8,8 +8,12 @@
  * valid format is not proof the mailbox exists.
  */
 import { isValidEmail, normalizeEmail } from "@/shared/email";
+import { type ZoneResult, resolveTimeZone, zoneProblemMessage } from "./timeZones";
 
-export const CONTACT_FIELDS = ["email", "firstName", "lastName", "fullName", "company", "title", "website", "profileUrl"] as const;
+export const CONTACT_FIELDS = [
+  "email", "firstName", "lastName", "fullName", "company", "title", "website", "profileUrl",
+  "location", "city", "region", "country", "timeZone",
+] as const;
 export type ContactField = (typeof CONTACT_FIELDS)[number];
 
 /** Raw cell values for one CSV row, by mapped field. */
@@ -24,7 +28,8 @@ export type WarningCode =
   | "bad_profile_url"
   | "shared_mailbox"
   | "domain_mismatch"
-  | "formula_start";
+  | "formula_start"
+  | "location_unclear";
 
 /** Neutral labels: shown, but not warnings (the row counts as ready). */
 export type InfoCode = "personal_address" | "address_extracted";
@@ -51,9 +56,19 @@ export interface ValidContact {
   /** https://host/path form; absent when the cell wasn't a web address. */
   website?: string;
   profileUrl?: string;
+  /** The location as written (Location, or City, State, Country joined). */
+  location?: string;
+  /** IANA zone from the contact's own columns (§3.1); else the list default applies. */
+  timeZone?: string;
+  timeZoneSource?: TimeZoneSource;
+  /** Why the location gave no zone (with location_unclear). */
+  timeZoneIssue?: Extract<ZoneResult, { ok: false }>;
   warnings: WarningCode[];
   info: InfoCode[];
 }
+
+/** Where a contact's time zone came from (§3.3). The Sheet fallback is the absence of a zone. */
+export type TimeZoneSource = "time_zone" | "location" | "list_default";
 
 export type RowVerdict = { ok: true; contact: ValidContact } | { ok: false; reject: Reject };
 
@@ -213,7 +228,18 @@ export function validateContact(input: ContactInput): RowVerdict {
     const host = webHost(contact.website);
     if (host && !sameOrSubdomain(domain, host)) warn("domain_mismatch");
   }
-  const texts = [contact.firstName, contact.lastName, contact.fullName, contact.company, contact.title];
+  const places = [input.location, input.city, input.region, input.country].map(clean).filter((p): p is string => p !== undefined);
+  if (places.length) contact.location = places.join(", ");
+  const zone = resolveTimeZone({ timeZone: clean(input.timeZone), places });
+  if (zone?.ok) {
+    contact.timeZone = zone.zone;
+    contact.timeZoneSource = zone.via === "time_zone" ? "time_zone" : "location";
+  } else if (zone) {
+    contact.timeZoneIssue = zone;
+    warn("location_unclear");
+  }
+
+  const texts = [contact.firstName, contact.lastName, contact.fullName, contact.company, contact.title, contact.location];
   if (texts.some((t) => t !== undefined && FORMULA_START.test(t))) warn("formula_start");
   return { ok: true, contact };
 }
@@ -268,7 +294,14 @@ export function warningMessage(code: WarningCode): string {
       return "The email domain doesn't match the company website.";
     case "formula_start":
       return "A cell starts with = + - or @; it's kept as plain text.";
+    case "location_unclear":
+      return "The location doesn't settle a time zone, so the list default applies.";
   }
+}
+
+/** The warning text with the specific reason, when there is one. */
+export function locationNote(contact: Pick<ValidContact, "timeZoneIssue">): string {
+  return contact.timeZoneIssue ? `${zoneProblemMessage(contact.timeZoneIssue)} The list default applies.` : warningMessage("location_unclear");
 }
 
 /** Neutral labels (§4.3). */

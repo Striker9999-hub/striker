@@ -174,6 +174,14 @@ email (FR07) and preferences (FR08) follow with their own design.
       neutral label, not a warning; `Name <addr>` and `mailto:addr` import
       the exact address with a note (name used when name columns are
       empty); addresses stored as written, compared case-insensitively.
+- [x] Worldwide time zones (5 Dec 2026): optional Location / City /
+      State / Country / Time zone columns; IANA names and place text
+      resolved per contact (single-zone countries by name, multi-zone
+      countries only via an unambiguous state, province or city, else
+      unknown with a reason); per-list default time zone from a searchable
+      list (common zones first), `FALLBACK_TZ` stays the last resort;
+      preview shows each zone, its source and the local send window; zone
+      stored per contact for `recipientTimeZone` (M7).
 - [ ] In-browser run: import a real export, check against the Sheet.
 - Backlog: edit rejected rows directly in the preview (design §Backlog).
 

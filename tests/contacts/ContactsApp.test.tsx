@@ -282,5 +282,56 @@ describe("contacts page", () => {
       ["Bob@Gmail.com", "Bob Stone", "mailto:Bob@Gmail.com"],
     ]);
   });
+
+  it("shows each contact's time zone, its source and the local window, and stores the list default", async () => {
+    const user = userEvent.setup();
+    await choose(
+      user,
+      csvFile(
+        [
+          "Name,Email,Company,Location",
+          "Ann,ann@acme.de,Acme,\"Berlin, Germany\"",
+          "Bob,bob@beta.com,Beta,\"Austin, TX\"",
+          "Cy,cy@gamma.com,Gamma,Texas",
+          "Di,di@delta.com,Delta,",
+        ].join("\n"),
+        "ceos.csv",
+      ),
+    );
+    expect((screen.getByLabelText("Field for column Location") as HTMLSelectElement).value).toBe("location");
+    const picker = screen.getByLabelText("Default time zone for this list");
+    await user.type(picker, "Mars/Olympus");
+    expect(screen.getByText("Choose a time zone from the list, like Europe/Berlin.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(picker);
+    await user.type(picker, "America/New_York");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByText("Mon–Fri 09:00–17:00 Berlin")).toBeTruthy();
+    expect(screen.getByText("Mon–Fri 09:00–17:00 Chicago")).toBeTruthy();
+    expect(screen.getAllByText("from the location")).toHaveLength(2);
+    expect(screen.getAllByText("list default")).toHaveLength(2);
+    expect(screen.getByText(/^Time zones: 2 from their own columns · 2 on the list default \(New York\) · 1 with a location/)).toBeTruthy();
+    expect(screen.getByText(/"Texas" spans more than one time zone/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
+    await screen.findByRole("heading", { name: "Imported" });
+    const [list] = await loadLists();
+    expect(list!.defaultTimeZone).toBe("America/New_York");
+    expect((await loadContacts(list!.id)).map((c) => [c.email, c.timeZone, c.timeZoneSource])).toEqual([
+      ["ann@acme.de", "Europe/Berlin", "location"],
+      ["bob@beta.com", "America/Chicago", "location"],
+      ["cy@gamma.com", "America/New_York", "list_default"],
+      ["di@delta.com", "America/New_York", "list_default"],
+    ]);
+  });
+
+  it("names the Sheet fallback when no list default is chosen", async () => {
+    const user = userEvent.setup();
+    await choose(user, csvFile("Email,Name,Company\nann@acme.com,Ann,Acme\n", "plain.csv"));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("Sheet fallback")).toBeTruthy();
+    expect(screen.getByText(/on the Sheet fallback \(the Sheet's time zone\)/)).toBeTruthy();
+  });
 });
 

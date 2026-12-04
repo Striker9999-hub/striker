@@ -5,6 +5,7 @@ import {
   companyKeys,
   emailProblem,
   infoMessage,
+  locationNote,
   readEmailCell,
   groupByCompany,
   normalizeCompanyName,
@@ -260,5 +261,46 @@ describe("company grouping (§5.3)", () => {
     expect(groupByCompany([{ email: "a@gmail.com", company: "Beta Labs" }, { email: "b@outlook.com", company: "beta labs ltd" }])).toEqual([
       { members: [0, 1], label: "Beta Labs" },
     ]);
+  });
+});
+
+describe("validateContact: time zones (§3.1)", () => {
+  it("stores the zone from the location, with its source", () => {
+    expect(ok({ email: "a@acme.de", fullName: "Ann", location: "Berlin, Germany", company: "Acme" })).toMatchObject({
+      location: "Berlin, Germany",
+      timeZone: "Europe/Berlin",
+      timeZoneSource: "location",
+      warnings: [],
+    });
+  });
+
+  it("joins City, State and Country, and lets a valid Time zone column win", () => {
+    expect(ok({ email: "a@acme.com", city: "Austin", region: "TX", country: "USA", company: "Acme" })).toMatchObject({
+      location: "Austin, TX, USA",
+      timeZone: "America/Chicago",
+      timeZoneSource: "location",
+    });
+    expect(ok({ email: "a@acme.com", city: "Austin", region: "TX", timeZone: "America/Denver", company: "Acme" })).toMatchObject({
+      timeZone: "America/Denver",
+      timeZoneSource: "time_zone",
+    });
+  });
+
+  it("warns, with the reason, when the location doesn't settle a zone", () => {
+    const c = ok({ email: "a@acme.com", fullName: "Ann", location: "Texas", company: "Acme" });
+    expect(c).not.toHaveProperty("timeZone");
+    expect(c.warnings).toEqual(["location_unclear"]);
+    expect(locationNote(c)).toBe('"Texas" spans more than one time zone; add a city to pin it down. The list default applies.');
+  });
+
+  it("has no zone and no warning without location columns", () => {
+    const c = ok({ email: "a@acme.com", fullName: "Ann", company: "Acme" });
+    expect(c).not.toHaveProperty("timeZone");
+    expect(c).not.toHaveProperty("location");
+    expect(c.warnings).toEqual([]);
+  });
+
+  it("flags formula characters in a location", () => {
+    expect(ok({ email: "a@acme.com", company: "Acme", location: "=Berlin" }).warnings).toContain("formula_start");
   });
 });

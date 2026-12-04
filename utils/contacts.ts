@@ -10,9 +10,13 @@
  * storage.local.set call, so a failed write leaves the previous data intact.
  */
 import { type Mapping, restoreMapping } from "./columnMapping";
-import { CONTACT_FIELDS, type InfoCode, type ValidContact, type WarningCode } from "./contactRules";
+import { type InfoCode, type TimeZoneSource, type ValidContact, type WarningCode } from "./contactRules";
+import { ianaZone } from "./timeZones";
 
-const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start"];
+const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start", "location_unclear"];
+const TEXT_FIELDS = ["firstName", "lastName", "fullName", "company", "title", "website", "profileUrl", "location"] as const;
+const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "list_default"];
+const ISSUE_REASONS = ["several_zones", "ambiguous", "unrecognized", "invalid_time_zone"] as const;
 const INFOS: readonly InfoCode[] = ["personal_address", "address_extracted"];
 
 export type PriorStatus = "sent" | "queued" | "uncertain";
@@ -45,6 +49,8 @@ export interface ContactList {
   name: string;
   fileName: string;
   importedAt: string;
+  /** IANA zone for contacts whose own columns gave none (§3.2); absent = Sheet fallback. */
+  defaultTimeZone?: string;
   counts: { imported: number; warned: number; rejected: number };
   sheetCheck: { state: SheetCheckState; checked: number; at?: string };
 }
@@ -88,11 +94,13 @@ function parseList(v: unknown): ContactList | null {
   const num = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? (x as number) : 0);
   const sc = isRecord(v.sheetCheck) ? v.sheetCheck : {};
   const state = SHEET_STATES.includes(sc.state as SheetCheckState) ? (sc.state as SheetCheckState) : "never";
+  const defaultTimeZone = isString(v.defaultTimeZone) ? ianaZone(v.defaultTimeZone) : null;
   return {
     id: v.id,
     name: v.name,
     fileName: isString(v.fileName) ? v.fileName : "",
     importedAt: v.importedAt,
+    ...(defaultTimeZone ? { defaultTimeZone } : {}),
     counts: { imported: num(counts.imported), warned: num(counts.warned), rejected: num(counts.rejected) },
     sheetCheck: isString(sc.at) ? { state, checked: num(sc.checked), at: sc.at } : { state, checked: num(sc.checked) },
   };
@@ -114,8 +122,20 @@ function parseContact(v: unknown): Contact | null {
   // Lists imported before 5 Dec 2026 stored "personal_domain" as a warning.
   if (Array.isArray(v.warnings) && v.warnings.includes("personal_domain") && !c.info.includes("personal_address")) c.info.push("personal_address");
   if (isString(v.emailCell) && v.emailCell !== "") c.emailCell = v.emailCell;
-  for (const f of CONTACT_FIELDS) {
-    if (f !== "email" && isString(v[f]) && v[f] !== "") c[f] = v[f] as string;
+  for (const f of TEXT_FIELDS) {
+    if (isString(v[f]) && v[f] !== "") c[f] = v[f] as string;
+  }
+  const zone = isString(v.timeZone) ? ianaZone(v.timeZone) : null;
+  if (zone && ZONE_SOURCES.includes(v.timeZoneSource as TimeZoneSource)) {
+    c.timeZone = zone;
+    c.timeZoneSource = v.timeZoneSource as TimeZoneSource;
+  }
+  if (isRecord(v.timeZoneIssue) && ISSUE_REASONS.includes(v.timeZoneIssue.reason as (typeof ISSUE_REASONS)[number])) {
+    c.timeZoneIssue = {
+      ok: false,
+      reason: v.timeZoneIssue.reason as (typeof ISSUE_REASONS)[number],
+      ...(isString(v.timeZoneIssue.place) ? { place: v.timeZoneIssue.place } : {}),
+    };
   }
   if (isRecord(v.sheet)) {
     const s: SheetInfo = {};
@@ -156,6 +176,8 @@ export interface NewList {
   /** Sheet results already known at import time, by normalised email. */
   sheet?: ReadonlyMap<string, SheetInfo>;
   sheetCheck?: ContactList["sheetCheck"];
+  /** Applied to contacts whose own columns gave no zone (§3.2). */
+  defaultTimeZone?: string;
 }
 
 /**
@@ -164,9 +186,10 @@ export interface NewList {
  */
 export async function saveNewList(input: NewList, now = new Date()): Promise<ContactList> {
   const id = crypto.randomUUID();
+  const defaultTimeZone = ianaZone(input.defaultTimeZone) ?? undefined;
   const contacts: Contact[] = input.contacts.map((c) => {
     const sheet = input.sheet?.get(c.email);
-    const contact: Contact = { ...c, id: crypto.randomUUID(), selected: !sheet?.excluded && !sheet?.prior };
+    const contact: Contact = { ...withDefaultZone(c, defaultTimeZone), id: crypto.randomUUID(), selected: !sheet?.excluded && !sheet?.prior };
     if (sheet) contact.sheet = { ...sheet };
     return contact;
   });
@@ -175,6 +198,7 @@ export async function saveNewList(input: NewList, now = new Date()): Promise<Con
     name: input.name.trim() || "Contacts",
     fileName: input.fileName,
     importedAt: now.toISOString(),
+    ...(defaultTimeZone ? { defaultTimeZone } : {}),
     counts: {
       imported: contacts.length,
       warned: contacts.filter((c) => c.warnings.length > 0).length,
@@ -185,6 +209,20 @@ export async function saveNewList(input: NewList, now = new Date()): Promise<Con
   const lists = await loadLists();
   await write({ [contactsKey(id)]: contacts, [LISTS_KEY]: [...lists, list] });
   return list;
+}
+
+/** The contact with the list default filled in when its own columns gave no zone. */
+export function withDefaultZone<C extends ValidContact>(c: C, defaultTimeZone: string | undefined): C {
+  if (c.timeZone || !defaultTimeZone) return c;
+  return { ...c, timeZone: defaultTimeZone, timeZoneSource: "list_default" };
+}
+
+/**
+ * recipientTimeZone for a queued email (M7): the contact's stored zone, or
+ * undefined so the sender uses FALLBACK_TZ, else the Sheet's time zone.
+ */
+export function recipientTimeZone(c: Pick<Contact, "timeZone">): string | undefined {
+  return c.timeZone && ianaZone(c.timeZone) ? c.timeZone : undefined;
 }
 
 export async function deleteList(listId: string): Promise<void> {

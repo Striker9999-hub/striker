@@ -10,6 +10,7 @@ import {
   type ValidContact,
   groupByCompany,
   infoMessage,
+  locationNote,
   rejectMessage,
   validateRows,
   warningMessage,
@@ -143,7 +144,8 @@ export function sheetNotes(sheet: SheetInfo | undefined): string[] {
 export function rowNotes(r: PreviewRow, rawEmail = r.input.email ?? ""): string[] {
   if (!r.verdict.ok) return [rejectMessage(r.verdict.reject, rawEmail)];
   const contact = r.verdict.contact;
-  const notes = [...sheetNotes(r.sheet), ...contact.warnings.map(warningMessage), ...contact.info.map((i) => infoMessage(i, contact))];
+  const warnings = contact.warnings.map((w) => (w === "location_unclear" ? locationNote(contact) : warningMessage(w)));
+  const notes = [...sheetNotes(r.sheet), ...warnings, ...contact.info.map((i) => infoMessage(i, contact))];
   for (const l of r.otherLists) notes.push(`Already in list "${l.name}" (imported ${formatShortDate(l.importedAt)}).`);
   if (r.company) notes.push(`${r.company.size} contacts at ${r.company.label}.`);
   return notes;

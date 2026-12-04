@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CONTACT_FIELDS, type ContactField, groupByCompany, infoMessage, warningMessage } from "@/utils/contactRules";
+import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
+import { ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
+import { loadSendSettings } from "@/utils/settings";
+import type { SendWindow } from "@/shared/limits";
 import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField } from "@/utils/columnMapping";
 import {
   type Preview,
@@ -27,6 +30,7 @@ import {
   saveNewList,
   saveSheetCheck,
   setSelected,
+  withDefaultZone,
 } from "@/utils/contacts";
 import { NOT_CONNECTED_MESSAGE, type SheetCheckOutcome, UNSUPPORTED_MESSAGE, checkAgainstSheet } from "@/utils/sheetCheck";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
@@ -43,6 +47,8 @@ interface Draft {
   table: CsvTable;
   mapping: Mapping;
   emailFromValues: boolean;
+  /** Text in the default time zone box; "" = Sheet fallback (§3.2). */
+  defaultTimeZone: string;
 }
 
 type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; list: ContactList; rejected: string[][] } | { kind: "list"; listId: string };
@@ -113,6 +119,7 @@ export function ContactsApp() {
                 fileName: draft.fileName,
                 contacts: contactsToImport(preview),
                 rejected: preview.counts.rejected,
+                ...(ianaZone(draft.defaultTimeZone) ? { defaultTimeZone: ianaZone(draft.defaultTimeZone)! } : {}),
                 ...(outcome && {
                   sheet: outcome.matches,
                   sheetCheck: { state: outcome.state, checked: outcome.checked.size, ...(outcome.state === "never" ? {} : { at: new Date().toISOString() }) },
@@ -152,6 +159,7 @@ function ChooseFile({ onReady, onError }: { onReady: (d: Draft) => void; onError
         table: r.table,
         mapping: remembered ?? detected.mapping,
         emailFromValues: remembered ? false : detected.emailFromValues,
+        defaultTimeZone: "",
       });
     } finally {
       setBusy(false);
@@ -250,6 +258,7 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
           })}
         </tbody>
       </table>
+      <DefaultZonePicker value={draft.defaultTimeZone} onChange={(defaultTimeZone) => onChange({ ...draft, defaultTimeZone })} />
       {mapping.email === undefined && <p className="warning">Choose the column that holds email addresses.</p>}
       {mapping.fullName !== undefined && mapping.firstName === undefined && mapping.lastName === undefined && (
         <p className="muted">Full names are kept as written; Striker doesn't split them.</p>
@@ -257,7 +266,12 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
       <button type="button" onClick={onBack}>
         Cancel
       </button>
-      <button type="button" className="primary" disabled={mapping.email === undefined} onClick={() => void onPreview(draft)}>
+      <button
+        type="button"
+        className="primary"
+        disabled={mapping.email === undefined || (draft.defaultTimeZone.trim() !== "" && !ianaZone(draft.defaultTimeZone))}
+        onClick={() => void onPreview(draft)}
+      >
         Preview
       </button>
     </section>
@@ -364,6 +378,7 @@ function PreviewStep({
   ];
   const importable = c.ready + c.warned;
   const checking = check?.kind === "checking";
+  const ctx = useZoneContext();
   return (
     <section aria-labelledby="preview-h">
       <h2 id="preview-h">Preview</h2>
@@ -383,7 +398,8 @@ function PreviewStep({
           </button>
         ))}
       </div>
-      <PreviewTable rows={rows.slice(0, shown)} />
+      <ZoneSummary rows={preview.rows} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
+      <PreviewTable rows={rows.slice(0, shown)} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
       {rows.length > shown && (
         <button type="button" onClick={() => setShown(shown + PAGE)}>
           Show more ({rows.length - shown} left)
@@ -413,7 +429,7 @@ function PreviewStep({
   );
 }
 
-function PreviewTable({ rows }: { rows: PreviewRow[] }) {
+function PreviewTable({ rows, defaultZone, ctx }: { rows: PreviewRow[]; defaultZone?: string; ctx: ZoneContext | null }) {
   return (
     <table className="grid">
       <thead>
@@ -423,6 +439,7 @@ function PreviewTable({ rows }: { rows: PreviewRow[] }) {
           <th scope="col">Email</th>
           <th scope="col">Name</th>
           <th scope="col">Company</th>
+          <th scope="col">Time zone</th>
           <th scope="col">Notes</th>
         </tr>
       </thead>
@@ -437,6 +454,7 @@ function PreviewTable({ rows }: { rows: PreviewRow[] }) {
               <td className="wrap">{r.input.email?.trim()}</td>
               <td>{v.ok ? displayName(v.contact) : ""}</td>
               <td>{v.ok ? v.contact.company ?? "" : ""}</td>
+              <td>{v.ok && <ZoneCell contact={withDefaultZone(v.contact, defaultZone)} ctx={ctx} />}</td>
               <td>
                 <Notes notes={rowNotes(r)} />
               </td>
@@ -566,6 +584,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
   const [companies, setCompanies] = useState<Map<string, { label: string; size: number }>>(new Map());
   const [shown, setShown] = useState(PAGE);
   const [check, setCheck] = useState<Check | null>(null);
+  const ctx = useZoneContext();
 
   useEffect(() => {
     void (async () => {
@@ -637,6 +656,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
             <th scope="col">Name</th>
             <th scope="col">Company</th>
             <th scope="col">Job title</th>
+            <th scope="col">Time zone</th>
             <th scope="col">Notes</th>
           </tr>
         </thead>
@@ -644,7 +664,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
           {contacts.slice(0, shown).map((c) => {
             const notes = [
               ...sheetNotes(c.sheet),
-              ...c.warnings.map(warningMessage),
+              ...c.warnings.map((w) => (w === "location_unclear" ? locationNote(c) : warningMessage(w))),
               ...c.info.map((i) => infoMessage(i, c)),
               ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),
             ];
@@ -665,6 +685,9 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
                 <td>{displayName(c)}</td>
                 <td>{c.company ?? ""}</td>
                 <td>{c.title ?? ""}</td>
+                <td>
+                  <ZoneCell contact={c} ctx={ctx} />
+                </td>
                 <td>
                   <Notes notes={notes} />
                 </td>
@@ -736,5 +759,93 @@ function DoNotContact() {
         </p>
       )}
     </section>
+  );
+}
+
+interface ZoneContext {
+  window: SendWindow;
+  /** FALLBACK_TZ as last pushed to the Sheet; null = the Sheet's own time zone. */
+  fallback: string | null;
+}
+
+/** The send window and Sheet fallback as saved in this browser's settings. */
+function useZoneContext(): ZoneContext | null {
+  const [ctx, setCtx] = useState<ZoneContext | null>(null);
+  useEffect(() => {
+    void loadSendSettings().then((s) => setCtx({ window: s.sendWindow, fallback: s.sendWindow.fallbackTimeZone ?? null }));
+  }, []);
+  return ctx;
+}
+
+const ZONE_SOURCE_LABELS = { time_zone: "from the time zone column", location: "from the location", list_default: "list default" } as const;
+
+/** §3.3: the zone, why, and the local send window. */
+function ZoneCell({ contact, ctx }: { contact: Pick<ValidContact, "timeZone" | "timeZoneSource">; ctx: ZoneContext | null }) {
+  const zone = contact.timeZone;
+  if (zone) {
+    return (
+      <>
+        <span title={zone}>{zoneCity(zone)}</span>
+        <div className="muted">{ZONE_SOURCE_LABELS[contact.timeZoneSource ?? "location"]}</div>
+        {ctx && <div className="muted">{localWindowText(ctx.window, zone)}</div>}
+      </>
+    );
+  }
+  return (
+    <>
+      <span>Sheet fallback</span>
+      <div className="muted">{ctx?.fallback ? zoneCity(ctx.fallback) : "the Sheet's time zone"}</div>
+      {ctx?.fallback && <div className="muted">{localWindowText(ctx.window, ctx.fallback)}</div>}
+    </>
+  );
+}
+
+function ZoneSummary({ rows, defaultZone, ctx }: { rows: PreviewRow[]; defaultZone?: string; ctx: ZoneContext | null }) {
+  let own = 0;
+  let unclear = 0;
+  let rest = 0;
+  for (const r of rows) {
+    if (!r.verdict.ok) continue;
+    if (r.verdict.contact.timeZone) own++;
+    else {
+      rest++;
+      if (r.verdict.contact.warnings.includes("location_unclear")) unclear++;
+    }
+  }
+  const fallbackName = ctx?.fallback ? zoneCity(ctx.fallback) : "the Sheet's time zone";
+  return (
+    <p className="muted">
+      Time zones: {own} from their own columns · {rest} {defaultZone ? `on the list default (${zoneCity(defaultZone)})` : `on the Sheet fallback (${fallbackName})`}
+      {unclear > 0 && ` · ${unclear} with a location that doesn't settle a time zone`}
+    </p>
+  );
+}
+
+/** §3.2: searchable list of IANA zones, common ones first. */
+function DefaultZonePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const choices = useMemo(() => zoneChoices(), []);
+  const invalid = value.trim() !== "" && !ianaZone(value);
+  return (
+    <>
+      <label htmlFor="default-tz">Default time zone for this list</label>
+      <input
+        id="default-tz"
+        type="text"
+        list="tz-choices"
+        value={value}
+        placeholder="Type to search, e.g. America/New_York or Europe/Berlin"
+        aria-invalid={invalid}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <datalist id="tz-choices">
+        {choices.map((c) => (
+          <option key={c.zone} value={c.zone}>
+            {c.label}
+          </option>
+        ))}
+      </datalist>
+      <p className="muted">For contacts whose location or time zone column doesn't settle one. Leave it empty to use your Sheet's fallback (FALLBACK_TZ, else the Sheet's own time zone).</p>
+      {invalid && <p className="error">Choose a time zone from the list, like Europe/Berlin.</p>}
+    </>
   );
 }
