@@ -1,0 +1,582 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CONTACT_FIELDS, type ContactField, groupByCompany, warningMessage } from "@/utils/contactRules";
+import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField } from "@/utils/columnMapping";
+import {
+  type Preview,
+  type PreviewRow,
+  buildPreview,
+  contactsToImport,
+  displayName,
+  formatShortDate,
+  rejectedRows,
+  rowNotes,
+  sheetNotes,
+} from "@/utils/contactImport";
+import {
+  type Contact,
+  type ContactList,
+  StorageFullError,
+  deleteList,
+  listsByEmail,
+  loadAllContacts,
+  loadContacts,
+  loadLists,
+  loadRememberedMapping,
+  rememberMapping,
+  saveNewList,
+  setSelected,
+} from "@/utils/contacts";
+import { CSV_LIMITS, DELIMITERS, type Delimiter, ENCODING_NOTICE, type CsvTable, parseCsv, readCsvFile, toCsv } from "@/utils/csv";
+
+/** M4 design §7: choose a file, map columns, preview, import; then manage lists. */
+
+interface Draft {
+  fileName: string;
+  name: string;
+  text: string;
+  encoding: "utf-8" | "windows-1252";
+  table: CsvTable;
+  mapping: Mapping;
+  emailFromValues: boolean;
+}
+
+type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; list: ContactList; rejected: string[][] } | { kind: "list"; listId: string };
+
+const DELIMITER_LABELS: Record<Delimiter, string> = { ",": "Comma (,)", ";": "Semicolon (;)", "\t": "Tab" };
+const PAGE = 200;
+
+export function ContactsApp() {
+  const [stage, setStage] = useState<Stage>({ kind: "lists" });
+  const [lists, setLists] = useState<ContactList[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => setLists(await loadLists()), []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const goHome = () => {
+    setError(null);
+    setStage({ kind: "lists" });
+    void refresh();
+  };
+
+  return (
+    <main className="wide">
+      <h1>Contacts</h1>
+      <p className="muted">Contacts stay in this browser. Nothing is uploaded to the developer.</p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {stage.kind === "lists" && (
+        <>
+          <ChooseFile
+            onReady={(draft) => {
+              setError(null);
+              setStage({ kind: "map", draft });
+            }}
+            onError={setError}
+          />
+          <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
+        </>
+      )}
+      {stage.kind === "map" && (
+        <MapColumns
+          draft={stage.draft}
+          onBack={goHome}
+          onChange={(draft) => setStage({ kind: "map", draft })}
+          onPreview={async (draft) => {
+            const preview = buildPreview(draft.table, draft.mapping, await loadAllContacts());
+            setStage({ kind: "preview", draft, preview });
+          }}
+        />
+      )}
+      {stage.kind === "preview" && (
+        <PreviewStep
+          draft={stage.draft}
+          preview={stage.preview}
+          onBack={() => setStage({ kind: "map", draft: stage.draft })}
+          onImport={async () => {
+            setError(null);
+            const { draft, preview } = stage;
+            try {
+              const list = await saveNewList({ name: draft.name, fileName: draft.fileName, contacts: contactsToImport(preview), rejected: preview.counts.rejected });
+              await rememberMapping(headerSignature(draft.table.headers), draft.mapping).catch(() => undefined);
+              setStage({ kind: "done", list, rejected: rejectedRows(draft.table, preview) });
+            } catch (e) {
+              setError(e instanceof StorageFullError ? e.message : "Couldn't save the contacts. Try again.");
+            }
+          }}
+        />
+      )}
+      {stage.kind === "done" && <Done list={stage.list} rejected={stage.rejected} onHome={goHome} onOpen={() => setStage({ kind: "list", listId: stage.list.id })} />}
+      {stage.kind === "list" && <ListView listId={stage.listId} onBack={goHome} />}
+    </main>
+  );
+}
+
+function ChooseFile({ onReady, onError }: { onReady: (d: Draft) => void; onError: (m: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    onError(null);
+    try {
+      const r = await readCsvFile(file);
+      if (!r.ok) return onError(r.error.message);
+      if (!("table" in r) || !r.text || !r.encoding) return onError("Couldn't read this file.");
+      const remembered = await loadRememberedMapping(headerSignature(r.table.headers), r.table.headers);
+      const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
+      onReady({
+        fileName: file.name,
+        name: file.name.replace(/\.csv$/i, ""),
+        text: r.text,
+        encoding: r.encoding,
+        table: r.table,
+        mapping: remembered ?? detected.mapping,
+        emailFromValues: remembered ? false : detected.emailFromValues,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="import-h">
+      <h2 id="import-h">Import contacts</h2>
+      <p>
+        Choose a CSV file with an email address on each row, and names, companies, job titles, company websites and profile links where you have them. Up to{" "}
+        {CSV_LIMITS.maxRows.toLocaleString("en-US")} contacts and {CSV_LIMITS.maxBytes / (1024 * 1024)} MB per file.
+      </p>
+      <label htmlFor="csv-file">CSV file</label>
+      <input id="csv-file" type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => void choose(e.target.files?.[0])} />
+    </section>
+  );
+}
+
+function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBack: () => void; onChange: (d: Draft) => void; onPreview: (d: Draft) => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null);
+  const { table, mapping } = draft;
+  const samples = (col: number) =>
+    table.rows
+      .map((r) => r.cells[col]?.trim() ?? "")
+      .filter(Boolean)
+      .slice(0, 2);
+
+  const changeDelimiter = (d: Delimiter) => {
+    const r = parseCsv(draft.text, d);
+    if (!r.ok) return setError(r.error.message);
+    setError(null);
+    const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
+    onChange({ ...draft, table: r.table, mapping: detected.mapping, emailFromValues: detected.emailFromValues });
+  };
+
+  return (
+    <section aria-labelledby="map-h">
+      <h2 id="map-h">Match the columns</h2>
+      <p>
+        {draft.fileName}: {table.rows.length.toLocaleString("en-US")} rows. Check what each column holds. Only the matched columns are kept.
+      </p>
+      {draft.encoding === "windows-1252" && (
+        <div className="notice" role="note">
+          {ENCODING_NOTICE}
+        </div>
+      )}
+      <label htmlFor="list-name">List name</label>
+      <input id="list-name" type="text" value={draft.name} onChange={(e) => onChange({ ...draft, name: e.target.value })} />
+      <label htmlFor="delimiter">Columns are separated by</label>
+      <select id="delimiter" value={table.delimiter} onChange={(e) => changeDelimiter(e.target.value as Delimiter)}>
+        {DELIMITERS.map((d) => (
+          <option key={d} value={d}>
+            {DELIMITER_LABELS[d]}
+          </option>
+        ))}
+      </select>
+      {error && <p className="error">{error}</p>}
+      <table className="grid">
+        <thead>
+          <tr>
+            <th scope="col">Column in your file</th>
+            <th scope="col">Examples</th>
+            <th scope="col">Striker field</th>
+          </tr>
+        </thead>
+        <tbody>
+          {table.headers.map((h, col) => {
+            const field = fieldForColumn(mapping, col);
+            return (
+              <tr key={col}>
+                <th scope="row">{h}</th>
+                <td className="muted">{samples(col).join(", ")}</td>
+                <td>
+                  <select
+                    aria-label={`Field for column ${h}`}
+                    value={field ?? ""}
+                    onChange={(e) => {
+                      const f = e.target.value as ContactField | "";
+                      let next = field ? setField(mapping, field, null) : mapping;
+                      if (f) next = setField(next, f, col);
+                      onChange({ ...draft, mapping: next, emailFromValues: draft.emailFromValues && next.email === mapping.email });
+                    }}
+                  >
+                    <option value="">Ignore</option>
+                    {CONTACT_FIELDS.map((f) => (
+                      <option key={f} value={f}>
+                        {FIELD_LABELS[f]}
+                        {f === "email" ? " (required)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {field === "email" && draft.emailFromValues && <span className="muted"> detected from the values</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {mapping.email === undefined && <p className="warning">Choose the column that holds email addresses.</p>}
+      {mapping.fullName !== undefined && mapping.firstName === undefined && mapping.lastName === undefined && (
+        <p className="muted">Full names are kept as written; Striker doesn't split them.</p>
+      )}
+      <button type="button" onClick={onBack}>
+        Cancel
+      </button>
+      <button type="button" className="primary" disabled={mapping.email === undefined} onClick={() => void onPreview(draft)}>
+        Preview
+      </button>
+    </section>
+  );
+}
+
+type Filter = "all" | "ready" | "warned" | "rejected" | "other" | "company";
+
+function matches(r: PreviewRow, f: Filter): boolean {
+  switch (f) {
+    case "all":
+      return true;
+    case "ready":
+      return r.verdict.ok && r.verdict.contact.warnings.length === 0;
+    case "warned":
+      return r.verdict.ok && r.verdict.contact.warnings.length > 0;
+    case "rejected":
+      return !r.verdict.ok;
+    case "other":
+      return r.otherLists.length > 0;
+    case "company":
+      return r.company !== undefined;
+  }
+}
+
+function PreviewStep({ draft, preview, onBack, onImport }: { draft: Draft; preview: Preview; onBack: () => void; onImport: () => Promise<void> }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [shown, setShown] = useState(PAGE);
+  const [busy, setBusy] = useState(false);
+  const c = preview.counts;
+  const rows = useMemo(() => preview.rows.filter((r) => matches(r, filter)), [preview, filter]);
+  const chips: [Filter, string, number][] = [
+    ["all", "All", c.total],
+    ["ready", "Ready", c.ready],
+    ["warned", "With warnings", c.warned],
+    ["rejected", "Rejected", c.rejected],
+    ["other", "In other lists", c.inOtherLists],
+    ["company", "Same company", c.sameCompany],
+  ];
+  const importable = c.ready + c.warned;
+  return (
+    <section aria-labelledby="preview-h">
+      <h2 id="preview-h">Preview</h2>
+      <p className="status-line">
+        {c.ready} ready · {c.warned} with warnings · {c.rejected} rejected
+      </p>
+      <p className="muted">A valid format doesn't prove the mailbox exists. Striker imports addresses exactly as written and never corrects them.</p>
+      <p className="muted">Not checked against your Sheet yet (do-not-contact list and earlier emails).</p>
+      <div className="chips" role="group" aria-label="Show">
+        {chips.map(([f, label, n]) => (
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => (setFilter(f), setShown(PAGE))}>
+            {label} ({n})
+          </button>
+        ))}
+      </div>
+      <PreviewTable rows={rows.slice(0, shown)} />
+      {rows.length > shown && (
+        <button type="button" onClick={() => setShown(shown + PAGE)}>
+          Show more ({rows.length - shown} left)
+        </button>
+      )}
+      <div>
+        <button type="button" onClick={onBack}>
+          Back
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || importable === 0}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onImport();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Import {importable} {importable === 1 ? "contact" : "contacts"} into "{draft.name.trim() || "Contacts"}"
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function PreviewTable({ rows }: { rows: PreviewRow[] }) {
+  return (
+    <table className="grid">
+      <thead>
+        <tr>
+          <th scope="col">Row</th>
+          <th scope="col">Result</th>
+          <th scope="col">Email</th>
+          <th scope="col">Name</th>
+          <th scope="col">Company</th>
+          <th scope="col">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const v = r.verdict;
+          const verdict = !v.ok ? "Rejected" : v.contact.warnings.length ? "Warning" : "Ready";
+          return (
+            <tr key={r.row} className={v.ok ? undefined : "rejected"}>
+              <td>{r.row}</td>
+              <td>{verdict}</td>
+              <td className="wrap">{r.input.email?.trim()}</td>
+              <td>{v.ok ? displayName(v.contact) : ""}</td>
+              <td>{v.ok ? v.contact.company ?? "" : ""}</td>
+              <td>
+                <Notes notes={rowNotes(r)} />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Notes({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  if (notes.length === 1) return <>{notes[0]}</>;
+  return (
+    <ul className="notes">
+      {notes.map((n) => (
+        <li key={n}>{n}</li>
+      ))}
+    </ul>
+  );
+}
+
+function downloadCsv(rows: string[][], fileName: string) {
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+function Done({ list, rejected, onHome, onOpen }: { list: ContactList; rejected: string[][]; onHome: () => void; onOpen: () => void }) {
+  const n = list.counts.imported;
+  return (
+    <section aria-labelledby="done-h">
+      <h2 id="done-h">Imported</h2>
+      <p className="status" role="status">
+        {n} {n === 1 ? "contact" : "contacts"} imported into "{list.name}".
+        {list.counts.rejected > 0 && ` ${list.counts.rejected} rejected rows were not imported.`}
+      </p>
+      {rejected.length > 1 && (
+        <>
+          <p>Fix the rejected rows in a spreadsheet and import them as a new list.</p>
+          <button type="button" onClick={() => downloadCsv(rejected, `${list.name} - rejected rows.csv`)}>
+            Download rejected rows (CSV)
+          </button>
+        </>
+      )}
+      <div>
+        <button type="button" onClick={onHome}>
+          All lists
+        </button>
+        <button type="button" className="primary" onClick={onOpen}>
+          Open the list
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function sheetState(list: ContactList): string {
+  switch (list.sheetCheck.state) {
+    case "never":
+      return "Not checked against your Sheet yet";
+    case "partial":
+      return `Checked ${list.sheetCheck.checked} of ${list.counts.imported} against your Sheet`;
+    case "done":
+      return `Checked against your Sheet on ${formatShortDate(list.sheetCheck.at)}`;
+    case "unsupported":
+      return "Not checked: update your sender to check against your Sheet";
+  }
+}
+
+function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  if (lists === null) return <p aria-busy="true">Loading…</p>;
+  return (
+    <section aria-labelledby="lists-h">
+      <h2 id="lists-h">Your lists</h2>
+      {lists.length === 0 ? (
+        <p className="muted">No contacts yet.</p>
+      ) : (
+        <ul className="lists">
+          {lists.map((l) => (
+            <li key={l.id}>
+              <strong>{l.name}</strong> · {l.counts.imported} {l.counts.imported === 1 ? "contact" : "contacts"} · imported {formatShortDate(l.importedAt)}
+              <div className="muted">{sheetState(l)}</div>
+              <button type="button" onClick={() => onOpen(l.id)}>
+                Open
+              </button>
+              {confirming === l.id ? (
+                <>
+                  <span>Delete "{l.name}" from this browser?</span>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={async () => {
+                      await deleteList(l.id);
+                      setConfirming(null);
+                      await onChanged();
+                    }}
+                  >
+                    Yes, delete
+                  </button>
+                  <button type="button" onClick={() => setConfirming(null)}>
+                    Keep it
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="danger" onClick={() => setConfirming(l.id)}>
+                  Delete list
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
+  const [list, setList] = useState<ContactList | null>(null);
+  const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [others, setOthers] = useState<Map<string, ContactList[]>>(new Map());
+  const [companies, setCompanies] = useState<Map<string, { label: string; size: number }>>(new Map());
+  const [shown, setShown] = useState(PAGE);
+
+  useEffect(() => {
+    void (async () => {
+      const lists = await loadLists();
+      setList(lists.find((l) => l.id === listId) ?? null);
+      const own = await loadContacts(listId);
+      setContacts(own);
+      const all = await loadAllContacts();
+      setOthers(listsByEmail(all, listId));
+      const unique = new Map(all.map(({ contact }) => [contact.email, contact]));
+      const everyone = [...unique.values()];
+      const groups = new Map<string, { label: string; size: number }>();
+      for (const g of groupByCompany(everyone)) for (const m of g.members) groups.set(everyone[m]!.email, { label: g.label, size: g.members.length });
+      setCompanies(groups);
+    })();
+  }, [listId]);
+
+  if (contacts === null) return <p aria-busy="true">Loading…</p>;
+  if (list === null) {
+    return (
+      <section>
+        <p>This list no longer exists.</p>
+        <button type="button" onClick={onBack}>
+          All lists
+        </button>
+      </section>
+    );
+  }
+  const selectedCount = contacts.filter((c) => c.selected).length;
+  const select = async (ids: string[], on: boolean) => setContacts(await setSelected(listId, ids, on));
+  return (
+    <section aria-labelledby="list-h">
+      <h2 id="list-h">{list.name}</h2>
+      <p>
+        {contacts.length} contacts · {selectedCount} selected for campaigns · imported {formatShortDate(list.importedAt)}
+        {list.fileName && ` from ${list.fileName}`}
+      </p>
+      <p className="muted">{sheetState(list)}.</p>
+      <button type="button" onClick={() => void select(contacts.map((c) => c.id), true)}>
+        Select all
+      </button>
+      <button type="button" onClick={() => void select(contacts.map((c) => c.id), false)}>
+        Select none
+      </button>
+      <table className="grid">
+        <thead>
+          <tr>
+            <th scope="col">Use</th>
+            <th scope="col">Email</th>
+            <th scope="col">Name</th>
+            <th scope="col">Company</th>
+            <th scope="col">Job title</th>
+            <th scope="col">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {contacts.slice(0, shown).map((c) => {
+            const notes = [
+              ...sheetNotes(c.sheet),
+              ...c.warnings.map(warningMessage),
+              ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),
+            ];
+            const company = companies.get(c.email);
+            if (company) notes.push(`${company.size} contacts at ${company.label}.`);
+            return (
+              <tr key={c.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Use ${c.emailRaw}`}
+                    checked={c.selected}
+                    disabled={c.sheet?.excluded === true}
+                    onChange={(e) => void select([c.id], e.target.checked)}
+                  />
+                </td>
+                <td className="wrap">{c.emailRaw}</td>
+                <td>{displayName(c)}</td>
+                <td>{c.company ?? ""}</td>
+                <td>{c.title ?? ""}</td>
+                <td>
+                  <Notes notes={notes} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {contacts.length > shown && (
+        <button type="button" onClick={() => setShown(shown + PAGE)}>
+          Show more ({contacts.length - shown} left)
+        </button>
+      )}
+      <div>
+        <button type="button" onClick={onBack}>
+          All lists
+        </button>
+      </div>
+    </section>
+  );
+}

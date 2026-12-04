@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { App } from "@/entrypoints/sidepanel/App";
 import { connectSender } from "@/utils/connection";
+import { saveNewList } from "@/utils/contacts";
 import { loadSetupProgress, markSetupComplete, saveSetupStep } from "@/utils/setup";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
@@ -76,5 +77,21 @@ describe("side panel", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Nothing to send.")).toBeTruthy();
     expect(t.calls).toHaveLength(2);
+  });
+
+  it("shows the contact count and opens the contacts page", async () => {
+    const user = userEvent.setup();
+    await complete();
+    render(<App />);
+    expect(await screen.findByText("No contacts yet.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Import contacts" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/contacts.html")]);
+    cleanup();
+    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], row });
+    await saveNewList({ name: "A", fileName: "a.csv", contacts: [c("a@x.com", 2), c("b@x.com", 3)], rejected: 0 });
+    await saveNewList({ name: "B", fileName: "b.csv", contacts: [c("c@x.com", 2)], rejected: 0 });
+    render(<App />);
+    expect(await screen.findByText("3 contacts in 2 lists")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open contacts" })).toBeTruthy();
   });
 });

@@ -54,6 +54,13 @@ export class StorageFullError extends Error {
   }
 }
 
+export const CONTACTS_PAGE = "/contacts.html";
+
+/** Opens the contacts page in a new tab (tabs.create needs no permission). */
+export async function openContactsPage(): Promise<void> {
+  await browser.tabs.create({ url: browser.runtime.getURL(CONTACTS_PAGE) });
+}
+
 const LISTS_KEY = "contactLists";
 const MAPPINGS_KEY = "importMappings";
 const contactsKey = (listId: string) => `contacts:${listId}`;

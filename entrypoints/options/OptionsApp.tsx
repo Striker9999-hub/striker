@@ -11,6 +11,7 @@ import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderCon
 import { describeSettings, settingsDiffer } from "@/utils/connection";
 import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
+import { openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
 import {
@@ -52,6 +53,13 @@ export function OptionsApp() {
         Sheet.
       </p>
       <ConnectionSection conn={conn} />
+      <section aria-labelledby="contacts-h">
+        <h2 id="contacts-h">Contacts</h2>
+        <p className="muted">Import contact lists from CSV files and choose who to include in campaigns.</p>
+        <button type="button" onClick={() => void openContactsPage()}>
+          Open contacts
+        </button>
+      </section>
       <GeminiKeySection />
       <SendingSection conn={conn} />
       <DeleteSection />
@@ -422,7 +430,7 @@ function DeleteSection() {
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Delete all data</h2>
       <p className="muted">
-        Removes your Gemini key, settings and anything else Striker stored in this browser. Your queue and send history
+        Removes your Gemini key, settings, contact lists and anything else Striker stored in this browser. Your queue and send history
         live in your own Google Sheet: to remove them, delete that Sheet in Google Drive. Keep the Exclusions tab if you
         want opt-outs to stay honoured.
       </p>

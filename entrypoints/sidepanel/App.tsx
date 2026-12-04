@@ -3,6 +3,7 @@ import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
 import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
 import { isSenderVersionSupported } from "@/utils/connection";
+import { type ContactList, loadLists, openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 
 /** M3 design §5: "Finish setup" until setup is complete, then a read-only status block. */
@@ -18,7 +19,10 @@ export function App() {
       {progress === null ? (
         <p aria-busy="true">Loading…</p>
       ) : isSetupComplete(progress) ? (
-        <SenderStatus />
+        <>
+          <SenderStatus />
+          <ContactsSummary />
+        </>
       ) : (
         <section aria-labelledby="setup-h">
           <h2 id="setup-h">Finish setup</h2>
@@ -80,6 +84,29 @@ function SenderStatus() {
       {error && <SenderErrorMessage error={error} />}
       <button type="button" onClick={() => void conn.check()} disabled={busy}>
         {busy ? "Checking…" : "Refresh"}
+      </button>
+    </section>
+  );
+}
+
+/** M4 design §7: contact count and the way into the contacts page. */
+function ContactsSummary() {
+  const [lists, setLists] = useState<ContactList[] | null>(null);
+  useEffect(() => {
+    void loadLists().then(setLists);
+  }, []);
+  if (lists === null) return null;
+  const total = lists.reduce((n, l) => n + l.counts.imported, 0);
+  return (
+    <section aria-labelledby="contacts-h">
+      <h2 id="contacts-h">Contacts</h2>
+      <p>
+        {lists.length === 0
+          ? "No contacts yet."
+          : `${total} ${total === 1 ? "contact" : "contacts"} in ${lists.length} ${lists.length === 1 ? "list" : "lists"}`}
+      </p>
+      <button type="button" className="primary" onClick={() => void openContactsPage()}>
+        {lists.length === 0 ? "Import contacts" : "Open contacts"}
       </button>
     </section>
   );
