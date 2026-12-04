@@ -53,8 +53,9 @@ exports really produce):
   change it on the mapping screen.
 - Quoted fields, doubled quotes, line breaks inside quotes, CRLF/LF/CR, a
   missing final newline, and fully blank lines (skipped, not reported).
-- **Header row:** the first non-blank row. Duplicate or empty header names
-  get "Column 3"-style names so every column can be mapped.
+- **Header row:** the first non-blank row. Empty header names become
+  "Column 3", repeated ones "Email (column 4)", so every column can be
+  mapped. Rows are numbered as a spreadsheet shows them.
 - **Limits (provisional, NFR22: real targets come after the pilot):** file
   ≤ 5 MB and ≤ 5,000 data rows, cell ≤ 2,000 characters. Over the limit →
   a clear message and nothing imported, never a silent cut.
