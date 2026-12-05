@@ -30,6 +30,7 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }
