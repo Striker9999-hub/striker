@@ -47,6 +47,7 @@ Functional requirements define what the user can do and what Striker must do, fr
 | FR17 | Explain the match | Proposed | Show the company fact, supporting experience, recipient relevance, location fit and unknowns such as hiring status. Both advertised roles and speculative outreach are supported; speculative emails never claim the company is hiring. |
 | FR18 | Produce and revise drafts | Proposed | Editable subject and plain-text body with one or two strong connections, a low-effort call to action and a polite opt-out line. Edit, regenerate, skip; manual edits preserved. |
 | FR19 | Review before sending | Proposed | Show each draft with evidence, recipient and sender. Flag unsupported claims, placeholders, wrong names and generic or repeated content. Batch approval required before a campaign starts. |
+| FR30 | Template mode | Confirmed (planned M6, not built) | An alternative to AI drafts: the user writes one email (subject and body) with placeholders `{first_name}`, `{last_name}`, `{company}`, `{job_title}` and an optional `{personal_line}`; Striker fills them per contact from the imported list (FR03). **Missing fields:** a contact missing a field the template uses is flagged; for each placeholder the user chooses to skip those contacts or use a fallback (e.g. `Hi there,` for the greeting). A raw placeholder is never sent: unknown or unfilled placeholders block approval. **Same controls as AI drafts:** per-contact review and batch approval (FR19), the opt-out line (NFR16, NFR17), the link limit (NFR06: at most 2 per email, at most 1 in the signature), the daily cap and the random gap (FR22, NFR05). **Spam risk:** when many contacts would get an identical body, review warns that identical emails raise spam risk and suggests filling `{personal_line}` (written by the user or drafted from saved research, FR14). Claims in the user's own template are the user's responsibility; text Striker adds (`{personal_line}` drafts) follows NFR01. |
 
 ### 1.4 Sending, pacing and outcomes
 
@@ -144,6 +145,23 @@ Decided on 5 December 2026 (contact import):
   through an unambiguous state, province or city; unclear locations are
   flagged and fall back to the list's default time zone, then `FALLBACK_TZ`,
   which stays the Sheet-wide last resort (FR23).
+
+Decided on 6 December 2026 (M4 profile and M6 planning):
+
+- **Resume, sample email, preferences (FR05–FR08):** resume text is read in
+  the browser and structured by Gemini with the user's key; every item
+  carries a quote checked against the resume, and the user confirms the
+  profile. Obvious contact details (phone, email, street address, date of
+  birth) are removed before the text is sent, and the user sees what was
+  removed. A one-time notice must be accepted first. Only the confirmed
+  profile is kept; the file and its text are discarded. One sample email,
+  structure detected locally, tone picked by the user. At most 1 link in
+  the signature and 2 per email.
+- **Template mode (FR30), planned for M6:** the user's own email with
+  placeholders, filled per contact, with the same review, approval,
+  opt-out, link, cap and gap rules as AI drafts.
+- **Weekend days in Settings:** shown disabled with a note that weekends
+  are only for warm weekend notes (FR29, M8). Sending rules unchanged.
 
 Decided on 5 December 2026 (backlog, not built):
 

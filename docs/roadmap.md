@@ -197,8 +197,17 @@ email (FR07) and preferences (FR08) follow with their own design.
   preferences.
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
   reader, evidence storage with dates and confidence labels.
-- **M6 – Drafting and review (FR16–FR19):** Gemini drafting with match
+- **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
   explanation, flags for unsupported claims, batch approval.
+  - **Template mode (FR30)**, planned, not built: the user writes one
+    subject and body with `{first_name}`, `{last_name}`, `{company}`,
+    `{job_title}` and optional `{personal_line}`; filled per contact from
+    the imported list. Contacts missing a used field are flagged, and the
+    user picks skip or a fallback per placeholder (e.g. "Hi there,"); a raw
+    placeholder is never sent. Same review, batch approval, opt-out line,
+    link limits (2 per email, 1 in the signature), daily cap and gap as AI
+    drafts. Review warns when many contacts get an identical body and
+    suggests filling `{personal_line}`. Needs a design with the rest of M6.
 - **M7 – Campaign controls and outcomes (FR21, FR25–FR27, NFR21):** side-panel
   progress, pause/resume/cancel, retries, outcome tracking, opt-outs to
   exclusions.
