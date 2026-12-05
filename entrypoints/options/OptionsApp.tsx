@@ -31,6 +31,13 @@ const WEEKDAYS: readonly [number, string][] = [
   [5, "Fri"],
 ];
 
+/** Shown but never selectable: weekends are reserved for FR29 (M8). */
+const WEEKEND: readonly [number, string][] = [
+  [6, "Sat"],
+  [0, "Sun"],
+];
+export const WEEKEND_NOTE = "Weekend sending is only for warm weekend notes (FR29, coming in M8). Regular emails send Mon–Fri.";
+
 export function OptionsApp() {
   const conn = useSenderConnection();
   const [progress, setProgress] = useState<SetupProgress | null>(null);
@@ -355,6 +362,15 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
               {name}
             </label>
           ))}
+          {WEEKEND.map(([day, name]) => (
+            <label key={day} className="muted">
+              <input type="checkbox" checked={false} disabled aria-describedby={`${id}-weekend`} readOnly />
+              {name}
+            </label>
+          ))}
+          <p id={`${id}-weekend`} className="muted">
+            {WEEKEND_NOTE}
+          </p>
         </fieldset>
         <div className="row">
           <div>

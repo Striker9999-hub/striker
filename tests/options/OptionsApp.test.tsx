@@ -94,6 +94,23 @@ describe("OptionsApp", () => {
     expect(stored.sendWindow.days).toEqual([1, 2, 3, 4]);
   });
 
+  it("shows Saturday and Sunday as disabled with the FR29 note", async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    for (const name of ["Sat", "Sun"]) {
+      const box = screen.getByLabelText(name) as HTMLInputElement;
+      expect(box.disabled).toBe(true);
+      expect(box.checked).toBe(false);
+      expect(box.getAttribute("aria-describedby")).toBeTruthy();
+      await user.click(box);
+      expect(box.checked).toBe(false);
+    }
+    expect(screen.getByText("Weekend sending is only for warm weekend notes (FR29, coming in M8). Regular emails send Mon–Fri.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Save sending settings" }));
+    await screen.findByText(/Saved in this browser/);
+    expect((await loadSendSettings()).sendWindow.days).toEqual([1, 2, 3, 4, 5]);
+  });
+
   it("saves a stricter window without notes", async () => {
     const user = userEvent.setup();
     const daily = await renderApp();

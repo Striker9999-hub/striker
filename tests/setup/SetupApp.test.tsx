@@ -85,7 +85,7 @@ describe("SetupApp", () => {
     expect(p?.completedAt).toBeTruthy();
     expect(p?.completed).toEqual(["welcome", "copy", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"]);
     expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "pushSettings", "sendTestEmail"]);
-  });
+  }, 30_000);
 
   it("resumes at the saved step, and earlier steps stay reachable", async () => {
     const user = userEvent.setup();

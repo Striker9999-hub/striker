@@ -1,7 +1,7 @@
 # M4 (rest) design: resume, sample email, preferences
 
-Status: **draft, decisions P1–P6 open** (5 Dec 2026). Covers FR05–FR08.
-No code until the decisions are made.
+Status: **decided 6 Dec 2026** (P1–P6 as recommended, plus §3.1 contact-detail
+removal). Covers FR05–FR08.
 
 ## Goals
 
@@ -83,7 +83,36 @@ No code until the decisions are made.
   the code in one place, `utils/gemini.ts`.
 - **Before the first call, the user sees one notice:** "Your resume text is
   sent to Google Gemini with your own key. On the free tier, Google may use
-  it to improve its products." The user must agree before it is sent.
+  it to improve its products." The user must agree before it is sent. The
+  agreement is stored (`profileConsent`, with its date), so it is asked once;
+  Delete all data clears it.
+
+### 3.1 Contact details removed before Gemini (added 6 Dec 2026)
+
+Before the resume text is sent, Striker removes obvious personal contact
+details. Gemini doesn't need them and drafts never use them.
+
+- **Removed:**
+  - email addresses
+  - phone numbers: international (`+44 20 7946 0958`), with brackets,
+    dots or dashes, and at least 7 digits. Years and date ranges such as
+    "2019–2023" are left alone.
+  - street addresses: a house number with a street word ("12 Baker Street",
+    "221B Baker St.", "Hauptstraße 5"), postcodes after them, and lines
+    starting with "Address:"
+  - dates of birth: a line or phrase labelled "Date of birth", "DOB",
+    "Born" or "Geburtsdatum", with its date
+- **Kept:** links (LinkedIn, GitHub, portfolio), because projects can cite
+  them; city and country on their own ("Berlin, Germany"); dates of jobs and
+  education.
+- **Shown to the user:** each removal appears in a "Removed before sending"
+  list, by kind and value, e.g. "Phone: +44 20 7946 0958". The list is
+  shown in the consent step before anything is sent. The text actually sent
+  holds `[removed]` where each detail was.
+- **Not perfect, and the page says so:** the user can also edit the text
+  before sending (the paste box shows the text after removal).
+- **Quote check:** the check runs against the text that was sent, so
+  `[removed]` can't produce false "not found" flags.
 
 ## 4. Confirming the profile (FR06)
 
@@ -181,7 +210,7 @@ No code until the decisions are made.
 - **Page tests** (React Testing Library, as for contacts): upload → notice →
   extract → edit → confirm; the readiness checklist.
 
-## 9. Decisions needed
+## 9. Decisions (6 Dec 2026: all as recommended)
 
 - **P1: How the profile is extracted.** *Recommended:* text is read locally
   and Gemini (the user's key) turns it into the profile, with the quote check
@@ -207,7 +236,11 @@ No code until the decisions are made.
   are stored, and M6 picks at most one per email. *Alternative:* the
   signature may hold 2 links and drafts then add none.
 
-## 10. Plan (after decisions)
+Also decided 6 Dec 2026: Sending days in Settings shows Saturday and Sunday
+disabled with "Weekend sending is only for warm weekend notes (FR29, coming
+in M8). Regular emails send Mon–Fri." No change to the sending rules.
+
+## 10. Plan
 
 1. DOCX and PDF text readers, paste fallback, limits (`utils/resumeText.ts`).
 2. Profile schema, Gemini extraction, quote check (`utils/profile.ts`,
