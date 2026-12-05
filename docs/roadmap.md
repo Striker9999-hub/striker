@@ -182,7 +182,12 @@ email (FR07) and preferences (FR08) follow with their own design.
       list (common zones first), `FALLBACK_TZ` stays the last resort;
       preview shows each zone, its source and the local send window; zone
       stored per contact for `recipientTimeZone` (M7).
-- [ ] In-browser run: import a real export, check against the Sheet.
+- [x] In-browser run (5 Dec 2026): 15-row time zone test CSV with list
+      default America/New_York; 10 ready, 5 with warnings, 0 rejected,
+      9 zones from own columns and 6 on the list default; warnings clear
+      for Texas, Australia, Portland, Spain and PST; checked against the
+      Sheet. Fixture: `tests/fixtures/test-contacts-timezones.csv` (16 rows,
+      expected zones listed in the commit).
 - Backlog: edit rejected rows directly in the preview (design §Backlog).
 
 ## Planned
