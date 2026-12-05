@@ -1,0 +1,779 @@
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { loadGeminiKey } from "@/utils/settings";
+import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
+import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
+import {
+  asOwn,
+  CHECK_MESSAGES,
+  extractProfile,
+  flaggedCount,
+  type Achievement,
+  type Education,
+  type Highlight,
+  type Job,
+  type Profile,
+  type Project,
+  type QuoteCheck,
+  type Skill,
+} from "@/utils/profile";
+import {
+  confirmProfile,
+  discardDraft,
+  loadConsent,
+  loadPreferences,
+  loadProfileState,
+  loadSample,
+  saveConsent,
+  saveDraft,
+  savePreferences,
+  saveSample,
+  updateConfirmed,
+  updateDraft,
+  type ProfileState,
+} from "@/utils/profileStore";
+import { analyzeSample, checkSample, SAMPLE_LIMITS, SAMPLE_WARNINGS, sampleWarnings, TONES, type Tone } from "@/utils/sampleEmail";
+import {
+  OPPORTUNITY_TYPES,
+  REMOTE_OPTIONS,
+  SENIORITIES,
+  toForm,
+  validatePreferences,
+  type PreferencesForm,
+} from "@/utils/preferences";
+
+/** M4 profile design §1: Resume, Sample email, Preferences on one page. */
+export function ProfileApp() {
+  const [state, setState] = useState<ProfileState | null>(null);
+  const [hasSample, setHasSample] = useState(false);
+  const [hasPrefs, setHasPrefs] = useState(false);
+
+  useEffect(() => {
+    void loadProfileState().then(setState);
+    void loadSample().then((s) => setHasSample(!!s));
+    void loadPreferences().then((p) => setHasPrefs(!!p));
+  }, []);
+
+  useEffect(() => {
+    if (state === null) return;
+    const id = location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [state === null]);
+
+  if (state === null) return <main aria-busy="true">Loading…</main>;
+  return (
+    <main className="wide">
+      <h1>Your profile</h1>
+      <p className="muted">What Striker drafts from. Everything here stays in this browser; only the resume text goes to Gemini, with your agreement.</p>
+      <Checklist items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]} />
+      <ResumeSection state={state} onState={setState} />
+      <SampleSection onSaved={() => setHasSample(true)} />
+      <PreferencesSection defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+    </main>
+  );
+}
+
+function Checklist({ items }: { items: [string, boolean, string][] }) {
+  const done = items.filter(([, ok]) => ok).length;
+  return (
+    <section aria-labelledby="ready-h">
+      <h2 id="ready-h">Ready to draft</h2>
+      <ul className="checklist">
+        {items.map(([label, ok, id]) => (
+          <li key={id}>
+            <span aria-hidden="true">{ok ? "✓" : "○"}</span> <a href={`#${id}`}>{label}</a> <span className={ok ? "status-inline" : "muted"}>{ok ? "done" : "to do"}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted">{done === items.length ? "All set. Drafting (coming in M6) can use your profile." : "Drafting needs all three."}</p>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Resume
+
+type ResumeStage =
+  | { kind: "start" }
+  | { kind: "reading" }
+  | { kind: "review"; text: string; removed: Removed[]; source: ResumeSource; fileName?: string }
+  | { kind: "sending"; text: string; removed: Removed[]; source: ResumeSource; fileName?: string };
+
+function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: ProfileState) => void }) {
+  const [stage, setStage] = useState<ResumeStage>({ kind: "start" });
+  const [error, setError] = useState<string | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [consentAt, setConsentAt] = useState<string | null | undefined>(undefined);
+  const [agree, setAgree] = useState(false);
+  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [dropped, setDropped] = useState<string[]>([]);
+  const [showNew, setShowNew] = useState(false);
+  const id = useId();
+
+  useEffect(() => {
+    void loadConsent().then(setConsentAt);
+    void loadGeminiKey().then((k) => setHasKey(k !== ""));
+  }, []);
+
+  const toReview = (r: Awaited<ReturnType<typeof readResumeFile>>) => {
+    if (!r.ok) {
+      setError(r.message);
+      setStage({ kind: "start" });
+      return;
+    }
+    setError(null);
+    const { text, removed } = removeContactDetails(r.text);
+    setStage({ kind: "review", text, removed, source: r.source, ...(r.fileName ? { fileName: r.fileName } : {}) });
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setStage({ kind: "reading" });
+    toReview(await readResumeFile(file));
+  };
+
+  const send = async () => {
+    if (stage.kind !== "review") return;
+    if (!consentAt) {
+      await saveConsent();
+      setConsentAt(new Date().toISOString());
+    }
+    setStage({ ...stage, kind: "sending" });
+    setError(null);
+    const r = await extractProfile(await loadGeminiKey(), stage.text);
+    if (!r.ok) {
+      setError(r.message);
+      setStage({ ...stage, kind: "review" });
+      return;
+    }
+    const draft = await saveDraft(r.profile, { source: stage.source, ...(stage.fileName ? { fileName: stage.fileName } : {}), flagged: flaggedCount(r.profile) });
+    setDropped(r.dropped);
+    onState({ ...state, draft });
+    setStage({ kind: "start" });
+    setShowNew(false);
+  };
+
+  const reading = stage.kind === "start" || stage.kind === "reading";
+  const offerNew = !state.draft && (!state.confirmed || showNew);
+
+  return (
+    <section id="resume" aria-labelledby="resume-h">
+      <h2 id="resume-h">Resume</h2>
+      {state.confirmed && !state.draft && (
+        <p className="status">
+          Profile confirmed {new Date(state.confirmed.confirmedAt).toLocaleDateString()}. Edits below are saved straight away.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+
+      {offerNew && reading && (
+        <>
+          <p>
+            Choose a PDF or Word (.docx) file, up to {RESUME_LIMITS.maxBytes / 1024 / 1024} MB and {RESUME_LIMITS.maxPdfPages} pages. It is read in this browser and
+            never stored.
+          </p>
+          <label htmlFor={`${id}-file`}>Resume file</label>
+          <input id={`${id}-file`} type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={stage.kind === "reading"} onChange={(e) => void onFile(e.target.files?.[0])} />
+          {stage.kind === "reading" && <p aria-busy="true">Reading the file…</p>}
+          <label htmlFor={`${id}-paste`}>Or paste your resume text</label>
+          <textarea id={`${id}-paste`} rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+          <button type="button" disabled={!pasted.trim()} onClick={() => toReview(readPastedResume(pasted))}>
+            Use pasted text
+          </button>
+          {state.confirmed && (
+            <button type="button" className="link" onClick={() => setShowNew(false)}>
+              Cancel
+            </button>
+          )}
+        </>
+      )}
+
+      {(stage.kind === "review" || stage.kind === "sending") && (
+        <>
+          <h3>Before sending to Gemini</h3>
+          {stage.removed.length ? (
+            <>
+              <p>Removed before sending ({stage.removed.length}):</p>
+              <ul aria-label="Removed before sending">
+                {stage.removed.map((r, i) => (
+                  <li key={i}>
+                    {REMOVED_LABELS[r.kind]}: <code>{r.value}</code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>No email addresses, phone numbers, street addresses or dates of birth were found.</p>
+          )}
+          <p className="muted">Removal catches the obvious cases, not everything. Check the text below and edit anything you'd rather not send.</p>
+          <label htmlFor={`${id}-send`}>Text that will be sent</label>
+          <textarea
+            id={`${id}-send`}
+            rows={12}
+            value={stage.text}
+            disabled={stage.kind === "sending"}
+            onChange={(e) => stage.kind === "review" && setStage({ ...stage, text: e.target.value })}
+          />
+          {consentAt ? (
+            <p className="muted">You agreed on {new Date(consentAt).toLocaleDateString()} that resume text is sent to Google Gemini with your own key.</p>
+          ) : (
+            <div className="notice">
+              <p>
+                Your resume text is sent to Google Gemini with your own key. On the free tier, Google may use it to improve its products. Nothing is sent to
+                Striker's developer.
+              </p>
+              <label className="inline">
+                <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> I agree
+              </label>
+            </div>
+          )}
+          {hasKey === false && (
+            <p className="error">
+              Add your Gemini API key in{" "}
+              <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+                Settings
+              </button>{" "}
+              first.
+            </p>
+          )}
+          <button type="button" className="primary" disabled={stage.kind === "sending" || (!consentAt && !agree) || !hasKey || !stage.text.trim()} onClick={() => void send()}>
+            {stage.kind === "sending" ? "Reading your profile…" : "Send to Gemini"}
+          </button>
+          <button type="button" disabled={stage.kind === "sending"} onClick={() => setStage({ kind: "start" })}>
+            Cancel
+          </button>
+        </>
+      )}
+
+      {state.draft && (
+        <DraftEditor
+          key={state.draft.extractedAt}
+          state={state}
+          dropped={dropped}
+          onState={onState}
+        />
+      )}
+
+      {state.confirmed && !state.draft && (
+        <>
+          {!showNew && reading && (
+            <button type="button" onClick={() => setShowNew(true)}>
+              Read a new resume
+            </button>
+          )}
+          <ConfirmedEditor key={state.confirmed.confirmedAt} state={state} onState={onState} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function DraftEditor({ state, dropped, onState }: { state: ProfileState; dropped: string[]; onState: (s: ProfileState) => void }) {
+  const draft = state.draft!;
+  const [profile, setProfile] = useState<Profile>(draft);
+  const flagged = flaggedCount(profile);
+  const change = (p: Profile) => {
+    setProfile(p);
+    void updateDraft(p);
+  };
+  return (
+    <>
+      <h3>Check your profile</h3>
+      <p>
+        Read from {draft.fileName ?? "pasted text"} on {new Date(draft.extractedAt).toLocaleString()}. Correct anything that's wrong; drafts use only what you confirm.
+        {state.confirmed && " Your current confirmed profile stays in use until you confirm this one."}
+      </p>
+      {dropped.length > 0 && <p className="warning">Not kept: {dropped.join("; ")}.</p>}
+      {flagged > 0 && (
+        <p className="notice" role="status">
+          {flagged} {flagged === 1 ? "item isn't" : "items aren't"} supported by your resume text. Edit, keep or remove {flagged === 1 ? "it" : "each one"} before
+          confirming.
+        </p>
+      )}
+      <ProfileEditor profile={profile} onChange={change} />
+      <button
+        type="button"
+        className="primary"
+        disabled={flagged > 0 || !profile.name.trim()}
+        onClick={async () => {
+          const confirmed = await confirmProfile(profile);
+          onState({ confirmed, draft: null });
+        }}
+      >
+        Confirm profile
+      </button>
+      {!profile.name.trim() && <span className="error">Add your name first.</span>}
+      <button
+        type="button"
+        className="danger"
+        onClick={async () => {
+          await discardDraft();
+          onState({ ...state, draft: null });
+        }}
+      >
+        Discard this draft
+      </button>
+    </>
+  );
+}
+
+function ConfirmedEditor({ state, onState }: { state: ProfileState; onState: (s: ProfileState) => void }) {
+  const [profile, setProfile] = useState<Profile>(state.confirmed!);
+  const [saved, setSaved] = useState(false);
+  return (
+    <>
+      <ProfileEditor
+        profile={profile}
+        onChange={async (p) => {
+          setProfile(p);
+          const confirmed = await updateConfirmed(p);
+          if (confirmed) {
+            setSaved(true);
+            onState({ ...state, confirmed });
+          }
+        }}
+      />
+      {saved && (
+        <p className="status" role="status">
+          Saved.
+        </p>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Profile editor
+
+type Checkable = { origin: "resume" | "own"; check?: QuoteCheck };
+
+function Flag({ item, onKeep }: { item: Checkable; onKeep: () => void }) {
+  if (item.origin === "own") return <span className="muted tag">your own</span>;
+  if (!item.check || item.check === "found") return <span className="muted tag">from your resume</span>;
+  return (
+    <span className="warning">
+      {CHECK_MESSAGES[item.check]}{" "}
+      <button type="button" className="link" onClick={onKeep}>
+        Keep as is
+      </button>
+    </span>
+  );
+}
+
+function move<T>(list: T[], i: number, by: number): T[] {
+  const j = i + by;
+  if (j < 0 || j >= list.length) return list;
+  const out = [...list];
+  [out[i], out[j]] = [out[j]!, out[i]!];
+  return out;
+}
+
+function ItemControls({ label, index, count, onMove, onRemove }: { label: string; index: number; count: number; onMove: (by: number) => void; onRemove: () => void }) {
+  return (
+    <span className="item-controls">
+      <button type="button" aria-label={`Move ${label} up`} disabled={index === 0} onClick={() => onMove(-1)}>
+        ↑
+      </button>
+      <button type="button" aria-label={`Move ${label} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
+        ↓
+      </button>
+      <button type="button" aria-label={`Remove ${label}`} onClick={onRemove}>
+        Remove
+      </button>
+    </span>
+  );
+}
+
+function TextField({ label, value, onChange, multiline }: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean }) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id}>{label}</label>
+      {multiline ? <textarea id={id} rows={2} value={value} onChange={(e) => onChange(e.target.value)} /> : <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} />}
+    </div>
+  );
+}
+
+/** A list editor: each item with flag, move and remove; edits make an item the user's own. */
+function ListEditor<T extends Checkable>({
+  title,
+  items,
+  onChange,
+  itemLabel,
+  render,
+  blank,
+}: {
+  title: string;
+  items: T[];
+  onChange: (items: T[]) => void;
+  itemLabel: (item: T, i: number) => string;
+  /** `set` makes the item the user's own; `setKeep` keeps its origin (for nested lists). */
+  render: (item: T, set: (patch: Partial<T>) => void, setKeep: (patch: Partial<T>) => void) => ReactNode;
+  blank: () => T;
+}) {
+  return (
+    <fieldset className="list-editor">
+      <legend>
+        {title} ({items.length})
+      </legend>
+      {items.length === 0 && <p className="muted">None yet.</p>}
+      <ol>
+        {items.map((item, i) => {
+          const label = itemLabel(item, i);
+          const replace = (next: T) => onChange(items.map((x, j) => (j === i ? next : x)));
+          return (
+            <li key={i} className={item.origin === "resume" && item.check && item.check !== "found" ? "flagged" : undefined}>
+              {render(
+                item,
+                (patch) => replace(asOwn({ ...item, ...patch })),
+                (patch) => replace({ ...item, ...patch }),
+              )}
+              <div className="item-foot">
+                <Flag item={item} onKeep={() => replace(asOwn(item))} />
+                <ItemControls label={label} index={i} count={items.length} onMove={(by) => onChange(move(items, i, by))} onRemove={() => onChange(items.filter((_, j) => j !== i))} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" onClick={() => onChange([...items, blank()])}>
+        Add {title.toLowerCase().replace(/s$/, "")}
+      </button>
+    </fieldset>
+  );
+}
+
+export function ProfileEditor({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
+  const set = (patch: Partial<Profile>) => onChange({ ...profile, ...patch });
+  return (
+    <div className="profile-editor">
+      <div className="row">
+        <TextField label="Name" value={profile.name} onChange={(name) => set({ name })} />
+        <TextField label="Headline" value={profile.headline} onChange={(headline) => set({ headline })} />
+      </div>
+      <ListEditor<Skill>
+        title="Skills"
+        items={profile.skills}
+        onChange={(skills) => set({ skills })}
+        itemLabel={(s, i) => s.name || `skill ${i + 1}`}
+        blank={() => ({ name: "", origin: "own" })}
+        render={(s, upd) => <TextField label="Skill" value={s.name} onChange={(name) => upd({ name })} />}
+      />
+      <ListEditor<Job>
+        title="Jobs"
+        items={profile.experience}
+        onChange={(experience) => set({ experience })}
+        itemLabel={(j, i) => [j.title, j.company].filter(Boolean).join(" at ") || `job ${i + 1}`}
+        blank={() => ({ title: "", company: "", highlights: [], origin: "own" })}
+        render={(j, upd, keep) => (
+          <>
+            <div className="row">
+              <TextField label="Job title" value={j.title} onChange={(title) => upd({ title })} />
+              <TextField label="Company" value={j.company} onChange={(company) => upd({ company })} />
+            </div>
+            <div className="row">
+              <TextField label="From" value={j.start ?? ""} onChange={(start) => upd({ start })} />
+              <TextField label="To" value={j.end ?? ""} onChange={(end) => upd({ end })} />
+              <TextField label="Location" value={j.location ?? ""} onChange={(location) => upd({ location })} />
+            </div>
+            <JobHighlights job={j} onChange={(highlights) => keep({ highlights })} />
+          </>
+        )}
+      />
+      <ListEditor<Project>
+        title="Projects"
+        items={profile.projects}
+        onChange={(projects) => set({ projects })}
+        itemLabel={(p, i) => p.name || `project ${i + 1}`}
+        blank={() => ({ name: "", description: "", origin: "own" })}
+        render={(p, upd) => (
+          <>
+            <div className="row">
+              <TextField label="Project" value={p.name} onChange={(name) => upd({ name })} />
+              <TextField label="Link" value={p.link ?? ""} onChange={(link) => upd({ link })} />
+            </div>
+            <TextField label="Description" multiline value={p.description} onChange={(description) => upd({ description })} />
+          </>
+        )}
+      />
+      <ListEditor<Achievement>
+        title="Achievements"
+        items={profile.achievements}
+        onChange={(achievements) => set({ achievements })}
+        itemLabel={(a, i) => a.text.slice(0, 40) || `achievement ${i + 1}`}
+        blank={() => ({ text: "", origin: "own" })}
+        render={(a, upd) => <TextField label="Achievement" multiline value={a.text} onChange={(text) => upd({ text })} />}
+      />
+      <ListEditor<Education>
+        title="Education"
+        items={profile.education}
+        onChange={(education) => set({ education })}
+        itemLabel={(e, i) => e.institution || e.degree || `education ${i + 1}`}
+        blank={() => ({ degree: "", institution: "", origin: "own" })}
+        render={(e, upd) => (
+          <div className="row">
+            <TextField label="Degree" value={e.degree} onChange={(degree) => upd({ degree })} />
+            <TextField label="Institution" value={e.institution} onChange={(institution) => upd({ institution })} />
+            <TextField label="Year" value={e.year ?? ""} onChange={(year) => upd({ year })} />
+          </div>
+        )}
+      />
+    </div>
+  );
+}
+
+/** Highlights keep their own origin; editing the list doesn't make the job "own". */
+function JobHighlights({ job, onChange }: { job: Job; onChange: (h: Highlight[]) => void }) {
+  return (
+    <ListEditor<Highlight>
+      title="Highlights"
+      items={job.highlights}
+      onChange={onChange}
+      itemLabel={(h, i) => h.text.slice(0, 40) || `highlight ${i + 1}`}
+      blank={() => ({ text: "", origin: "own" })}
+      render={(h, upd) => <TextField label="Highlight" multiline value={h.text} onChange={(text) => upd({ text })} />}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sample email
+
+function SampleSection({ onSaved }: { onSaved: () => void }) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [fields, setFields] = useState({ greeting: "", closing: "", callToAction: "" });
+  const [touched, setTouched] = useState(false);
+  const [tone, setTone] = useState<Tone | "">("");
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    void loadSample().then((s) => {
+      if (!s) return;
+      setText(s.text);
+      setFields({ greeting: s.greeting, closing: s.closing, callToAction: s.callToAction });
+      setTouched(true);
+      setTone(s.tone);
+    });
+  }, []);
+
+  const structure = useMemo(() => analyzeSample(text), [text]);
+  const warnings = useMemo(() => (text.trim() ? sampleWarnings(text, structure) : []), [text, structure]);
+
+  const onText = (v: string) => {
+    setText(v);
+    setMessage(null);
+    // Until the user edits the detected lines, they follow the text.
+    if (!touched) {
+      const s = analyzeSample(v);
+      setFields({ greeting: s.greeting, closing: s.closing, callToAction: s.callToAction });
+    }
+  };
+  const setField = (k: keyof typeof fields, v: string) => {
+    setTouched(true);
+    setFields({ ...fields, [k]: v });
+  };
+
+  return (
+    <section id="sample" aria-labelledby="sample-h">
+      <h2 id="sample-h">Sample email</h2>
+      <p className="muted">One email you've written or like. Drafts follow its structure and tone, never its facts, names or companies.</p>
+      <label htmlFor={`${id}-text`}>Your sample email</label>
+      <textarea id={`${id}-text`} rows={10} maxLength={SAMPLE_LIMITS.maxChars + 500} value={text} onChange={(e) => onText(e.target.value)} />
+      {text.trim() && (
+        <>
+          <p className="muted">
+            {structure.words} words in {structure.paragraphs} {structure.paragraphs === 1 ? "paragraph" : "paragraphs"}, about {structure.avgSentenceWords} words per
+            sentence, {structure.links} {structure.links === 1 ? "link" : "links"}.
+          </p>
+          <ul className="warnings" aria-label="Sample warnings">
+            {warnings.map((w) => (
+              <li key={w} className="warning">
+                {SAMPLE_WARNINGS[w]}
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            <TextField label="Greeting" value={fields.greeting} onChange={(v) => setField("greeting", v)} />
+            <TextField label="Closing" value={fields.closing} onChange={(v) => setField("closing", v)} />
+          </div>
+          <TextField label="Call to action" value={fields.callToAction} onChange={(v) => setField("callToAction", v)} />
+        </>
+      )}
+      <fieldset>
+        <legend>Tone</legend>
+        {TONES.map((t) => (
+          <label key={t.value} title={t.hint}>
+            <input type="radio" name={`${id}-tone`} value={t.value} checked={tone === t.value} onChange={() => setTone(t.value)} />
+            {t.label}
+          </label>
+        ))}
+      </fieldset>
+      <button
+        type="button"
+        className="primary"
+        onClick={async () => {
+          const r = checkSample({ text, ...fields, tone });
+          if (!r.ok) {
+            setMessage({ ok: false, text: r.message });
+            return;
+          }
+          await saveSample(r.sample);
+          setMessage({ ok: true, text: "Sample email saved." });
+          onSaved();
+        }}
+      >
+        Save sample email
+      </button>
+      {message && (
+        <p role={message.ok ? "status" : "alert"} className={message.ok ? "status" : "error"}>
+          {message.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preferences
+
+function PreferencesSection({ defaultName, onSaved }: { defaultName: string; onSaved: () => void }) {
+  const id = useId();
+  const [form, setForm] = useState<PreferencesForm | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<keyof PreferencesForm, string>>>({});
+  const [notes, setNotes] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    void loadPreferences().then((p) => setForm(toForm(p, { yourName: defaultName })));
+  }, []);
+
+  if (!form) return null;
+  const set = (patch: Partial<PreferencesForm>) => {
+    setForm({ ...form, ...patch });
+    setSaved(false);
+  };
+  const err = (k: keyof PreferencesForm) =>
+    errors[k] ? (
+      <p className="error" id={`${id}-${k}-err`}>
+        {errors[k]}
+      </p>
+    ) : null;
+  const describedBy = (k: keyof PreferencesForm) => (errors[k] ? `${id}-${k}-err` : undefined);
+  const radios = <T extends string>(name: keyof PreferencesForm, legend: string, options: readonly (readonly [T, string])[]) => (
+    <fieldset aria-describedby={describedBy(name)}>
+      <legend>{legend}</legend>
+      {options.map(([value, label]) => (
+        <label key={value}>
+          <input type="radio" name={`${id}-${name}`} value={value} checked={form[name] === value} onChange={() => set({ [name]: value } as Partial<PreferencesForm>)} />
+          {label}
+        </label>
+      ))}
+      {err(name)}
+    </fieldset>
+  );
+
+  return (
+    <section id="preferences" aria-labelledby="prefs-h">
+      <h2 id="prefs-h">Preferences</h2>
+      <label htmlFor={`${id}-name`}>Your name</label>
+      <input id={`${id}-name`} type="text" value={form.yourName} aria-describedby={describedBy("yourName")} onChange={(e) => set({ yourName: e.target.value })} />
+      {err("yourName")}
+      <label htmlFor={`${id}-roles`}>Target roles (one per line, up to 5)</label>
+      <textarea id={`${id}-roles`} rows={3} value={form.targetRoles} aria-describedby={describedBy("targetRoles")} onChange={(e) => set({ targetRoles: e.target.value })} />
+      {err("targetRoles")}
+      <label htmlFor={`${id}-seniority`}>Seniority</label>
+      <select id={`${id}-seniority`} value={form.seniority} aria-describedby={describedBy("seniority")} onChange={(e) => set({ seniority: e.target.value })}>
+        <option value="">Choose…</option>
+        {SENIORITIES.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      {err("seniority")}
+      {radios("opportunityType", "Opportunity type", OPPORTUNITY_TYPES)}
+      <p className="muted">Speculative emails never claim a company is hiring.</p>
+      <label htmlFor={`${id}-locations`}>Where you can work (countries or regions, one per line)</label>
+      <textarea id={`${id}-locations`} rows={2} value={form.locations} aria-describedby={describedBy("locations")} onChange={(e) => set({ locations: e.target.value })} />
+      {err("locations")}
+      <label className="inline">
+        <input type="checkbox" checked={form.openToRelocation} onChange={(e) => set({ openToRelocation: e.target.checked })} /> Open to relocation
+      </label>
+      {radios("remote", "Remote preference", REMOTE_OPTIONS)}
+      {radios("availabilityKind", "Availability", [
+        ["now", "Available now"],
+        ["from", "From a date"],
+        ["notice", "Notice period"],
+      ] as const)}
+      {form.availabilityKind === "from" && (
+        <>
+          <label htmlFor={`${id}-from`}>Available from</label>
+          <input id={`${id}-from`} type="date" value={form.availableFrom} aria-describedby={describedBy("availableFrom")} onChange={(e) => set({ availableFrom: e.target.value })} />
+          {err("availableFrom")}
+        </>
+      )}
+      {form.availabilityKind === "notice" && (
+        <>
+          <label htmlFor={`${id}-weeks`}>Notice period (weeks)</label>
+          <input id={`${id}-weeks`} type="number" min={1} max={26} value={form.noticeWeeks} aria-describedby={describedBy("noticeWeeks")} onChange={(e) => set({ noticeWeeks: e.target.value })} />
+          {err("noticeWeeks")}
+        </>
+      )}
+      <div className="row">
+        <div>
+          <label htmlFor={`${id}-portfolio`}>Portfolio link (optional)</label>
+          <input id={`${id}-portfolio`} type="text" inputMode="url" value={form.portfolioUrl} aria-describedby={describedBy("portfolioUrl")} onChange={(e) => set({ portfolioUrl: e.target.value })} />
+          {err("portfolioUrl")}
+        </div>
+        <div>
+          <label htmlFor={`${id}-resume`}>Resume link (optional)</label>
+          <input id={`${id}-resume`} type="text" inputMode="url" value={form.resumeUrl} aria-describedby={describedBy("resumeUrl")} onChange={(e) => set({ resumeUrl: e.target.value })} />
+          {err("resumeUrl")}
+        </div>
+      </div>
+      <p className="muted">Each email has at most 2 links, so drafts use at most one of these. Resumes are never attached.</p>
+      <label htmlFor={`${id}-signature`}>Signature (plain text, up to 6 lines, at most 1 link)</label>
+      <textarea id={`${id}-signature`} rows={4} value={form.signature} aria-describedby={describedBy("signature")} onChange={(e) => set({ signature: e.target.value })} />
+      {err("signature")}
+      <button
+        type="button"
+        className="primary"
+        onClick={async () => {
+          const r = validatePreferences(form);
+          if (!r.ok) {
+            setErrors(r.errors);
+            setNotes([]);
+            return;
+          }
+          setErrors({});
+          const p = await savePreferences(r.preferences);
+          setForm(toForm(p));
+          setNotes(r.notes);
+          setSaved(true);
+          onSaved();
+        }}
+      >
+        Save preferences
+      </button>
+      {Object.keys(errors).length > 0 && (
+        <p role="alert" className="error">
+          Fix the highlighted fields.
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="status">
+          Preferences saved.
+        </p>
+      )}
+      {notes.map((n) => (
+        <p key={n} className="muted">
+          {n}
+        </p>
+      ))}
+    </section>
+  );
+}

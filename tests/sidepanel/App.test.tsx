@@ -6,6 +6,8 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { App } from "@/entrypoints/sidepanel/App";
 import { connectSender } from "@/utils/connection";
 import { saveNewList } from "@/utils/contacts";
+import { validateProfile } from "@/utils/profile";
+import { confirmProfile, saveDraft, saveSample } from "@/utils/profileStore";
 import { loadSetupProgress, markSetupComplete, saveSetupStep } from "@/utils/setup";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
@@ -93,5 +95,28 @@ describe("side panel", () => {
     render(<App />);
     expect(await screen.findByText("3 contacts in 2 lists")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open contacts" })).toBeTruthy();
+  });
+
+  it("shows what drafting still needs and opens the profile page at the first gap", async () => {
+    const user = userEvent.setup();
+    await complete();
+    render(<App />);
+    await screen.findByRole("button", { name: "Profile confirmed" });
+    const item = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
+    expect(item("Profile confirmed")).toBe("○Profile confirmedto do");
+    await user.click(screen.getByRole("button", { name: "Set up your profile" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([`${browser.runtime.getURL("/profile.html")}#resume`]);
+    cleanup();
+
+    const profile = validateProfile({ name: "Jane", skills: [{ name: "Go" }] }, "own").profile;
+    await confirmProfile(profile);
+    await saveDraft(profile, { source: "paste", flagged: 0 });
+    await saveSample({ text: "Hi,\nI build things.", greeting: "Hi,", closing: "", callToAction: "", tone: "direct" });
+    render(<App />);
+    await screen.findByText("A new profile is waiting for you to check and confirm.");
+    const item2 = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
+    expect([item2("Profile confirmed"), item2("Sample email saved"), item2("Preferences saved")]).toEqual(["✓Profile confirmeddone", "✓Sample email saveddone", "○Preferences savedto do"]);
+    await user.click(screen.getByRole("button", { name: "Preferences saved" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(`${browser.runtime.getURL("/profile.html")}#preferences`);
   });
 });

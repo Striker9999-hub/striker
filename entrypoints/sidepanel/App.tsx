@@ -5,6 +5,7 @@ import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statu
 import { isSenderVersionSupported } from "@/utils/connection";
 import { type ContactList, loadLists, openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
+import { type ProfileSection, type Readiness, loadReadiness, openProfilePage } from "@/utils/profileStore";
 
 /** M3 design §5: "Finish setup" until setup is complete, then a read-only status block. */
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
         <>
           <SenderStatus />
           <ContactsSummary />
+          <ReadyToDraft />
         </>
       ) : (
         <section aria-labelledby="setup-h">
@@ -107,6 +109,42 @@ function ContactsSummary() {
       </p>
       <button type="button" className="primary" onClick={() => void openContactsPage()}>
         {lists.length === 0 ? "Import contacts" : "Open contacts"}
+      </button>
+    </section>
+  );
+}
+
+const READY_ITEMS: [keyof Readiness, string, ProfileSection][] = [
+  ["profile", "Profile confirmed", "resume"],
+  ["sample", "Sample email saved", "sample"],
+  ["preferences", "Preferences saved", "preferences"],
+];
+
+/** M4 profile design §1: what drafting (M6) needs. */
+function ReadyToDraft() {
+  const [r, setR] = useState<Readiness | null>(null);
+  useEffect(() => {
+    void loadReadiness().then(setR);
+  }, []);
+  if (r === null) return null;
+  const firstMissing = READY_ITEMS.find(([k]) => !r[k]);
+  return (
+    <section aria-labelledby="ready-h">
+      <h2 id="ready-h">Ready to draft</h2>
+      <ul className="checklist">
+        {READY_ITEMS.map(([k, label, section]) => (
+          <li key={k}>
+            <span aria-hidden="true">{r[k] ? "✓" : "○"}</span>
+            <button type="button" className="link" onClick={() => void openProfilePage(section)}>
+              {label}
+            </button>
+            <span className={r[k] ? "status-inline" : "muted"}>{r[k] ? "done" : "to do"}</span>
+          </li>
+        ))}
+      </ul>
+      {r.draftWaiting && <p className="warning">A new profile is waiting for you to check and confirm.</p>}
+      <button type="button" className={firstMissing ? "primary" : undefined} onClick={() => void openProfilePage(firstMissing?.[2])}>
+        {r.ready ? "Open profile" : "Set up your profile"}
       </button>
     </section>
   );

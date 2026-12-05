@@ -11,6 +11,14 @@ import { restorePreferences, type Preferences } from "./preferences";
 import type { ResumeSource } from "./resumeText";
 import { restoreSample, type SampleEmail } from "./sampleEmail";
 
+export const PROFILE_PAGE = "/profile.html";
+export type ProfileSection = "resume" | "sample" | "preferences";
+
+/** Opens the profile page in a new tab (tabs.create needs no permission). */
+export async function openProfilePage(section?: ProfileSection): Promise<void> {
+  await browser.tabs.create({ url: browser.runtime.getURL(PROFILE_PAGE) + (section ? `#${section}` : "") });
+}
+
 const KEYS = { profile: "profile", sample: "sampleEmail", preferences: "preferences", consent: "profileConsent" } as const;
 
 export interface ConfirmedProfile extends Profile {
