@@ -6,7 +6,8 @@ that each user deploys into their own Google account. Requirements live in
 
 ## Layout
 
-- `entrypoints/` – extension UI (side panel, options page, background).
+- `entrypoints/` – extension UI (side panel, options, setup, contacts and
+  profile pages, background).
   `components/` and `hooks/` hold React pieces shared by those pages;
   `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
   `sender.ts`, which is the only code that calls the sender).
@@ -41,6 +42,11 @@ Deploying the sender: `npm run build:gas`, then `clasp push` from a local
 exactly so the bundle stays byte-identical to `reference/Code.js` + `INTENDED_FIXES`; if an
 upgrade only changes formatting, the behavioural equivalence tests still
 decide correctness.
+
+`pdfjs-dist` is pinned exactly and imported only dynamically from
+`utils/pdfText.ts`, so it loads only on the profile page; tests swap in its
+legacy build (`pdfjsLoader`) because Node can't run the modern one. Test
+DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
 
 ## Non-negotiable rules
 

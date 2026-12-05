@@ -135,8 +135,9 @@ Design, decisions and plan: `docs/m3-design.md`.
 ## M4 – Inputs · in progress
 
 FR03–FR08. Contact import first (FR03, FR04, FR26; `docs/m4-design.md`,
-decisions D1–D4 recorded 5 Dec 2026); resume extraction (FR05–FR06), sample
-email (FR07) and preferences (FR08) follow with their own design.
+decisions D1–D4 recorded 5 Dec 2026); then resume extraction (FR05–FR06),
+sample email (FR07) and preferences (FR08) with their own design
+(`docs/m4-profile-design.md`).
 
 - [x] Step 1: CSV reader (`utils/csv.ts`): comma/semicolon/tab detection,
       quotes and line breaks, BOM, windows-1252 fallback, spreadsheet row
@@ -190,11 +191,39 @@ email (FR07) and preferences (FR08) follow with their own design.
       expected zones listed in the commit).
 - Backlog: edit rejected rows directly in the preview (design §Backlog).
 
+Resume, sample email and preferences (FR05–FR08; `docs/m4-profile-design.md`,
+decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
+
+- [x] Settings → Sending days shows Sat and Sun disabled with the FR29 note
+      (sending rules unchanged).
+- [x] Step 1: resume text in the browser (`utils/resumeText.ts`,
+      `docxText.ts`, `pdfText.ts`): own DOCX reader, pdf.js 6.5.438 bundled
+      and loaded only on the profile page (P2), paste fallback; 5 MB, 10
+      pages, 30,000 characters; scans get "paste instead".
+- [x] Step 2: contact details removed before Gemini (`utils/redact.ts`:
+      email, phone, street address, date of birth, each listed); Gemini
+      structured extraction with the user's key, newest stable Flash model
+      the key lists (`utils/gemini.ts`); quote check flags items not in the
+      resume or with numbers not in their quote (`utils/profile.ts`, P1).
+- [x] Step 3: sample email structure detected locally, tone picked by the
+      user, warnings for links, length, opt-out lines, placeholders (P5).
+- [x] Step 4: preferences (FR08) and link rules: https only, no shorteners,
+      tracking removed; signature must contain your name, at most 1 link
+      (P6).
+- [x] Step 5: storage (`utils/profileStore.ts`): confirmed profile plus a
+      pending draft, sample, preferences, one-time consent (P3); the resume
+      file and text are never stored (P4); `docs/data.md` updated.
+- [x] Step 6: profile page (`entrypoints/profile/`): removal list and the
+      exact text sent, consent, editable profile with flags and "Keep as
+      is", confirm blocked until flags are resolved; sample and preferences
+      sections; side-panel "Ready to draft" checklist.
+- [ ] In-browser run: read a resume (PDF and DOCX) with a real Gemini key,
+      check the removal list, resolve flags, confirm; save a sample email
+      and preferences; side panel shows all three done. Test resume:
+      `tests/fixtures/test-resume.txt`.
+
 ## Planned
 
-- **M4 (rest) – Resume, sample email, preferences (FR05–FR08):** in-browser
-  resume extraction (PDF/DOCX) with confirmation; sample-email structure;
-  preferences.
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
   reader, evidence storage with dates and confidence labels.
 - **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
