@@ -182,6 +182,7 @@ details. Gemini doesn't need them and drafts never use them.
 | `profile` | `{ confirmed?: Profile & { confirmedAt }, draft?: Profile & { extractedAt, fileName } }` |
 | `sampleEmail` | `{ text, structure, tone, savedAt }` |
 | `preferences` | The FR08 fields above, `savedAt` |
+| `profileConsent` | `{ at }`: when the user agreed to the Gemini notice (P3) |
 
 - **Stored:** the confirmed profile, the draft profile, the sample email and
   the preferences.

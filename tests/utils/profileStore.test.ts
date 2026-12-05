@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { validateProfile, type Profile } from "@/utils/profile";
+import {
+  PROFILE_STORAGE_KEYS,
+  confirmProfile,
+  discardDraft,
+  loadConfirmedProfile,
+  loadConsent,
+  loadPreferences,
+  loadProfileState,
+  loadReadiness,
+  loadSample,
+  saveConsent,
+  saveDraft,
+  savePreferences,
+  saveSample,
+  updateConfirmed,
+  updateDraft,
+} from "@/utils/profileStore";
+import { deleteAllLocalData } from "@/utils/settings";
+
+const NOW = new Date("2026-12-06T10:00:00.000Z");
+const profile = (name: string): Profile =>
+  validateProfile({ name, headline: "Engineer", skills: [{ name: "TypeScript", evidence: "TypeScript", check: "found" }] }, "resume").profile;
+
+const PREFS = {
+  yourName: "Jane Doe",
+  targetRoles: ["Engineer"],
+  seniority: "senior" as const,
+  opportunityType: "both" as const,
+  locations: ["Germany"],
+  openToRelocation: false,
+  remote: "any" as const,
+  availability: { kind: "now" as const },
+  signature: "Jane Doe",
+};
+const SAMPLE = { text: "Hi Anna,\nI build things.\nBest,\nJane", greeting: "Hi Anna,", closing: "Best,", callToAction: "", tone: "friendly" as const };
+
+beforeEach(() => fakeBrowser.reset());
+
+describe("profile drafts and confirmation", () => {
+  it("keeps the confirmed profile in use until a new draft is confirmed", async () => {
+    expect(await loadProfileState()).toEqual({ confirmed: null, draft: null });
+    await saveDraft(profile("Jane"), { source: "pdf", fileName: "cv.pdf", flagged: 1 }, NOW);
+    expect(await loadConfirmedProfile()).toBeNull();
+    const confirmed = await confirmProfile(profile("Jane"), NOW);
+    expect(confirmed.confirmedAt).toBe(NOW.toISOString());
+    expect((await loadProfileState()).draft).toBeNull();
+
+    await saveDraft(profile("Jane v2"), { source: "docx", flagged: 0 }, NOW);
+    const state = await loadProfileState();
+    expect(state.confirmed?.name).toBe("Jane");
+    expect(state.draft).toMatchObject({ name: "Jane v2", source: "docx", flagged: 0, extractedAt: NOW.toISOString() });
+    expect(await loadConfirmedProfile()).toMatchObject({ name: "Jane" });
+
+    await updateDraft({ ...profile("Jane v3") });
+    expect((await loadProfileState()).draft?.name).toBe("Jane v3");
+    await discardDraft();
+    expect(await loadProfileState()).toMatchObject({ confirmed: { name: "Jane" }, draft: null });
+  });
+
+  it("saves edits to the confirmed profile and keeps it confirmed", async () => {
+    expect(await updateConfirmed(profile("x"))).toBeNull();
+    await confirmProfile(profile("Jane"), NOW);
+    const edited = await updateConfirmed({ ...profile("Jane"), headline: "Staff Engineer" });
+    expect(edited).toMatchObject({ headline: "Staff Engineer", confirmedAt: NOW.toISOString() });
+    expect((await loadConfirmedProfile())?.headline).toBe("Staff Engineer");
+  });
+
+  it("never stores resume text, and ignores tampered values", async () => {
+    await saveDraft(profile("Jane"), { source: "paste", flagged: 0 }, NOW);
+    const raw = JSON.stringify(await browser.storage.local.get(null));
+    expect(raw).not.toMatch(/resumeText|"text":"Jane Doe\\nSenior/);
+    await browser.storage.local.set({ profile: { confirmed: { name: "No date" }, draft: "junk" } });
+    expect(await loadProfileState()).toEqual({ confirmed: null, draft: null });
+  });
+});
+
+describe("sample, preferences, consent and readiness", () => {
+  it("round-trips and reports readiness", async () => {
+    expect(await loadReadiness()).toEqual({ profile: false, sample: false, preferences: false, ready: false, draftWaiting: false });
+    await saveSample(SAMPLE, NOW);
+    expect(await loadSample()).toEqual({ ...SAMPLE, savedAt: NOW.toISOString() });
+    await savePreferences(PREFS, NOW);
+    expect(await loadPreferences()).toEqual({ ...PREFS, savedAt: NOW.toISOString() });
+    await saveDraft(profile("Jane"), { source: "pdf", flagged: 0 }, NOW);
+    expect(await loadReadiness()).toMatchObject({ profile: false, ready: false, draftWaiting: true });
+    await confirmProfile(profile("Jane"), NOW);
+    expect(await loadReadiness()).toEqual({ profile: true, sample: true, preferences: true, ready: true, draftWaiting: false });
+  });
+
+  it("asks for consent once, and Delete all data clears everything", async () => {
+    expect(await loadConsent()).toBeNull();
+    await saveConsent(NOW);
+    expect(await loadConsent()).toBe(NOW.toISOString());
+    await saveSample(SAMPLE, NOW);
+    await savePreferences(PREFS, NOW);
+    await confirmProfile(profile("Jane"), NOW);
+    await deleteAllLocalData();
+    const left = await browser.storage.local.get(null);
+    expect(PROFILE_STORAGE_KEYS.filter((k) => k in left)).toEqual([]);
+    expect(await loadConsent()).toBeNull();
+  });
+});
