@@ -264,6 +264,11 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
       Failed; failed companies ticked after a run; requests per run shown
       by reason; setup's pace step and Options never overwrite the
       Sheet's cap without the user choosing.
+- [x] Fixes from the third Chrome run (6 Dec 2026, Tailscale timeouts):
+      research on the `flash-lite` model when offered, an output cap per
+      company, repeated and scrap lines removed before sending, a
+      4,000-character retry after a timeout, model and request times in
+      the run summary.
 - [ ] In-browser run with a real Gemini key on a few real company sites:
       Chrome's site prompt, ready / thin / held results, quotes and links,
       a held company confirmed, a typed website, the budget stop.
@@ -283,6 +288,19 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
     link limits (2 per email, 1 in the signature), daily cap and gap as AI
     drafts. Review warns when many contacts get an identical body and
     suggests filling `{personal_line}`. Needs a design with the rest of M6.
+  - **Fallback for weak research (FR30):** contacts whose company research
+    is Failed, None or Thin get the user's template filled with
+    `{first_name}`, `{company}` etc., never the sample email (style guide
+    only). Review labels them "Template (research failed/thin)"; per
+    contact: use template, retry research later, or skip. Same opt-out
+    line, link limits, cap and batch approval.
+  - **Subjects (FR18):** AI mode drafts a subject per contact from research
+    and profile; template mode uses the user's subject template with
+    placeholders; both editable in review. Checks: warn above ~60
+    characters; refuse fake "Re:"/"Fwd:" prefixes; warn on ALL CAPS words,
+    "!!!" and common spam words; flag identical subjects across many
+    contacts in one batch. Optional example subject in the sample email
+    section, used for style only.
   - **Quota budget (NFR22):** the free tier may allow only about 20
     Gemini requests a day, below the 40/day cap. Draft several contacts per
     request; count requests used today (from Gemini's 429 replies and our
