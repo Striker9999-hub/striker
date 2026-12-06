@@ -106,3 +106,96 @@ describe("Drafts page", () => {
     expect(await loadCurrentBatch()).toBeNull();
   });
 });
+
+describe("Review (§9, D12)", () => {
+  async function drafted(over: object = {}) {
+    await seedDrafting();
+    const g = useFakeGemini([replyForPrompt(() => g.prompts.at(-1)!, over)]);
+    const user = userEvent.setup();
+    render(<DraftsApp />);
+    await user.click(await screen.findByRole("button", { name: "Create 2 drafts" }));
+    await screen.findByRole("status");
+    return { user, g };
+  }
+  const ann = () => screen.getByRole("listitem", { name: "Draft for Ann Lee" });
+
+  it("shows sender, recipient, the full email with signature and opt-out, and the evidence", async () => {
+    const { user } = await drafted();
+    expect(ann().textContent).toContain("From: Jane Doe · To: Ann Lee <ann@acme.example>");
+    await user.click(within(ann()).getByText("Full email as it will be sent"));
+    expect(ann().querySelectorAll("pre")[1]!.textContent).toMatch(/Best regards,\nJane Doe\nhttps:\/\/jane\.dev\n\nIf you'd prefer not to hear from me again/);
+    await user.click(within(ann()).getByText("Why this email (evidence)"));
+    expect(ann().textContent).toContain("Streams telemetry through Kafka.");
+    expect(ann().textContent).toContain("“We stream telemetry through Kafka.”");
+    expect(within(ann()).getByRole("link", { name: "https://acme.example/eng" })).toBeTruthy();
+    expect(ann().textContent).toContain("Your experience: At Luxoft: Built a streaming platform on Kafka");
+    expect(ann().textContent).toContain("Unknown: hiring status");
+  });
+
+  it("blocks unsupported terms until accepted one by one, and hiring claims until edited", async () => {
+    const { user } = await drafted({ body: "I scaled Kubernetes and Terraform at Luxoft, and I saw you're hiring.\n\nWould you be open to a short chat?" });
+    const checks = () => within(ann()).getByRole("list", { name: "Checks for Ann Lee" });
+    expect(checks().textContent).toContain("Must fix: “Kubernetes” isn't in the research or your profile.");
+    expect(checks().textContent).toContain("Must fix: “Terraform” isn't");
+    expect(checks().textContent).toContain("Must fix: The email says or implies the company is hiring");
+    await user.click(within(ann()).getByRole("button", { name: "Accept “Kubernetes”: it's true" }));
+    await waitFor(() => expect(checks().textContent).not.toContain("“Kubernetes”"));
+    expect(checks().textContent).toContain("“Terraform”");
+    expect((await loadCurrentBatch())!.drafts.find((d) => d.mode === "ai")!.ai!.accepted).toEqual(["Kubernetes"]);
+
+    await user.click(within(ann()).getByRole("button", { name: "Edit" }));
+    const text = within(ann()).getByLabelText("Email to Ann Lee (greeting to closing)");
+    await user.clear(text);
+    await user.click(text);
+    await user.paste("Hi Ann,\n\nI scaled Kubernetes at Luxoft and would like to hear about your team.\n\nBest regards,");
+    await user.click(within(ann()).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(within(ann()).getByText("Edited")).toBeTruthy());
+    expect(within(ann()).queryByRole("list", { name: "Checks for Ann Lee" })?.textContent ?? "").not.toMatch(/Must fix/);
+  });
+
+  it("refuses a fake Re: typed into the subject", async () => {
+    const { user } = await drafted();
+    await user.click(within(ann()).getByRole("button", { name: "Edit" }));
+    const subject = within(ann()).getByLabelText("Subject for Ann Lee");
+    await user.clear(subject);
+    await user.type(subject, "Re: Kafka");
+    await user.click(within(ann()).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(within(ann()).getByRole("list", { name: "Checks for Ann Lee" }).textContent).toContain("Must fix: Don't start with “Re:”"));
+  });
+
+  it("switches to the template, skips and includes again, and leaves weak research for later", async () => {
+    const { user } = await drafted();
+    await user.click(within(ann()).getByRole("button", { name: "Use template instead" }));
+    await waitFor(() => expect(ann().textContent).toContain("Template (your choice)"));
+    expect(ann().textContent).toContain("Backend engineer interested in Acme");
+
+    await user.click(within(ann()).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(ann().textContent).toContain("Skipped by you."));
+    await user.click(within(ann()).getByRole("button", { name: "Include again" }));
+    await waitFor(() => expect(within(ann()).getByText("Drafted")).toBeTruthy());
+
+    const bo = () => screen.getByRole("listitem", { name: "Draft for Bo" });
+    await user.click(within(bo()).getByRole("button", { name: "Retry research later" }));
+    await waitFor(() => expect(bo().textContent).toContain("research this company again on the Research page"));
+    expect(within(bo()).getByText("Research later")).toBeTruthy();
+  });
+
+  it("regenerates one draft for one request, asking first when it was edited", async () => {
+    const { user, g } = await drafted();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(within(ann()).getByRole("button", { name: "Edit" }));
+    await user.type(within(ann()).getByLabelText("Subject for Ann Lee"), " soon");
+    await user.click(within(ann()).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(within(ann()).getByText("Edited")).toBeTruthy());
+    await user.click(within(ann()).getByRole("button", { name: "Regenerate · 1 request" }));
+    expect(window.confirm).toHaveBeenCalled();
+    expect(g.prompts).toHaveLength(1);
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    const g2 = useFakeGemini([replyForPrompt(() => g2.prompts.at(-1)!, { subject: "A fresh subject" })]);
+    await user.click(within(ann()).getByRole("button", { name: "Regenerate · 1 request" }));
+    await waitFor(() => expect(ann().textContent).toContain("A fresh subject"));
+    expect(g2.prompts).toHaveLength(1);
+    expect(within(ann()).queryByText("Edited")).toBeNull();
+  });
+});

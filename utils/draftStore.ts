@@ -272,3 +272,48 @@ export async function updateBatchDraft(batchId: string, draftId: string, change:
   if (!b) return null;
   return saveBatch({ ...b, drafts: b.drafts.map((d) => (d.id === draftId ? change(d) : d)) }, now);
 }
+
+// ---------------------------------------------------------------------------
+// Review actions (M6 design §9), as pure changes to one draft
+
+const baseOf = (d: Draft) => {
+  const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ai: _a, note: _n, templateReason: _r, staleSince: _st, ...base } = d;
+  return base;
+};
+
+/** The user's edits; marked "Edited" and kept on regenerate unless confirmed. */
+export function editDraft(d: Draft, subject: string, text: string): Draft {
+  return { ...d, subject: subject.replace(/\s+/g, " ").trim(), text: text.replace(/\r\n?/g, "\n").trim(), edited: true };
+}
+
+/** D12: accept one unsupported term for this draft. */
+export function acceptTerm(d: Draft, term: string): Draft {
+  if (!d.ai) return d;
+  return { ...d, ai: { ...d.ai, accepted: [...new Set([...d.ai.accepted, term])] } };
+}
+
+export function switchToTemplate(d: Draft, template: EmailTemplate | null): Draft {
+  return templateDraft(baseOf(d), template, "chosen");
+}
+
+/** Fills a waiting or skipped template draft again (after the template changed). */
+export function refillTemplate(d: Draft, template: EmailTemplate | null): Draft {
+  return templateDraft(baseOf(d), template, d.templateReason ?? "chosen");
+}
+
+export function skipDraft(d: Draft): Draft {
+  return { ...d, state: "skipped", note: "Skipped by you." };
+}
+
+/** "Retry research later": out of this batch; research the company again on the Research page. */
+export function researchLater(d: Draft): Draft {
+  return { ...d, state: "research_later", note: "Left for later: research this company again on the Research page, then draft it in a new batch." };
+}
+
+/** Back into the batch after Skip or Research later. */
+export function includeAgain(d: Draft, template: EmailTemplate | null): Draft {
+  if (d.mode === "template") return d.edited && d.text ? { ...d, state: "drafted", note: undefined } : refillTemplate(d, template);
+  const back: Draft = { ...d, state: d.text ? "drafted" : "pending" };
+  delete back.note;
+  return back;
+}

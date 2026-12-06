@@ -295,7 +295,7 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
 - [x] Step 4: Gemini drafting (prompt, schema, connection and claim
       checks, batches by company, quota, timeouts with flash-lite).
 - [x] Step 5: Drafts page: generate, estimate, progress, run summary.
-- [ ] Step 6: review: evidence, flags, accept per flag, edit, regenerate,
+- [x] Step 6: review: evidence, flags, accept per flag, edit, regenerate,
       switch to template, skip, retry research later.
 - [ ] Step 7: batch approval with send-schedule estimate, `addToQueue`,
       side-panel and Research entry points, `docs/data.md`.

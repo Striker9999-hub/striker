@@ -41,11 +41,16 @@ export function wantsLine(d: Draft, records: Readonly<Record<string, CompanyRese
   return (records[d.company.key]?.facts ?? []).some((f) => f.kind !== "person" && f.label !== "unknown");
 }
 
-export async function runDrafting(key: string, batchId: string, opts: { cancelled?: () => boolean; onSaved?: (b: DraftBatch) => void } = {}): Promise<DraftRunResult> {
+/**
+ * Drafts the batch's pending AI contacts, or only `onlyIds` (Regenerate:
+ * those are drafted again whatever their state).
+ */
+export async function runDrafting(key: string, batchId: string, opts: { cancelled?: () => boolean; onSaved?: (b: DraftBatch) => void; onlyIds?: readonly string[] } = {}): Promise<DraftRunResult> {
   const batch = await loadBatch(batchId);
   const result: DraftRunResult = { done: 0, failed: 0, notDone: 0, requests: {}, timings: [] };
   if (!batch) return result;
-  const pending = toDraft(batch);
+  const only = opts.onlyIds ? new Set(opts.onlyIds) : null;
+  const pending = only ? batch.drafts.filter((d) => d.mode === "ai" && only.has(d.id)) : toDraft(batch);
   if (pending.length === 0) return result;
   const { ctx, missing } = await loadDraftContext(pending.map((d) => d.company.key));
   if (!ctx) return { ...result, stopped: "error", message: `AI drafts need ${missing.join(", ")} on the Profile page.`, notDone: pending.length };

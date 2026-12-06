@@ -1,0 +1,39 @@
+/**
+ * Every flag for every draft in a batch (M6 design §9): the email checks
+ * (checkDraft), the AI checks (aiFlags, recomputed from the draft's own
+ * snapshots so edits and accepted terms count), and the batch-level
+ * identical subject and body warnings. Blocking flags stop approval.
+ */
+import { checkDraft, IDENTICAL_BODY, identicalBodies, type EmailFlag } from "./emailAssembly";
+import { aiFlags } from "./drafting";
+import type { Draft, DraftBatch } from "./draftStore";
+import { IDENTICAL_SUBJECT, identicalSubjects } from "./subjectChecks";
+
+/** Drafts that would be queued on approval. */
+export const toSend = (b: DraftBatch) => b.drafts.filter((d) => d.state === "drafted");
+
+export function draftFlags(d: Draft, signature: string, knownTerms: readonly string[] = []): EmailFlag[] {
+  const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields }, knownTerms);
+  if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai }));
+  return flags;
+}
+
+export function batchFlags(b: DraftBatch, signature: string, knownTerms: readonly string[] = []): Map<string, EmailFlag[]> {
+  const out = new Map<string, EmailFlag[]>();
+  const sending = toSend(b);
+  const sameSubject = identicalSubjects(sending.map((d) => d.subject));
+  const sameBody = identicalBodies(sending.map((d) => d.text));
+  sending.forEach((d, i) => {
+    const flags = draftFlags(d, signature, knownTerms);
+    if (sameSubject.has(i)) flags.push({ ...IDENTICAL_SUBJECT, where: "subject" });
+    if (sameBody.has(i)) flags.push(IDENTICAL_BODY);
+    flags.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "block" ? -1 : 1));
+    out.set(d.id, flags);
+  });
+  return out;
+}
+
+/** Drafts with at least one blocking flag. */
+export function blockedDrafts(flags: ReadonlyMap<string, EmailFlag[]>): string[] {
+  return [...flags.entries()].filter(([, f]) => f.some((x) => x.severity === "block")).map(([id]) => id);
+}

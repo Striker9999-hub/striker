@@ -21,7 +21,8 @@ import {
   type DraftBatch,
 } from "@/utils/draftStore";
 import { draftingRequests, loadBudget, loadUsage, nextReset, type Usage } from "@/utils/geminiUsage";
-import { loadReadiness, loadTemplate, openProfilePage, type Readiness } from "@/utils/profileStore";
+import { batchFlags } from "@/utils/draftChecks";
+import { loadConfirmedProfile, loadPreferences, loadReadiness, loadTemplate, openProfilePage, type Readiness } from "@/utils/profileStore";
 import { requestsLine } from "@/utils/requestsLine";
 import { loadOverrides, loadResearch, openResearchPage, STATUS_LABELS, type CompanyResearch } from "@/utils/researchStore";
 import { loadGeminiKey, loadSendSettings } from "@/utils/settings";
@@ -39,6 +40,10 @@ interface Data {
   records: Record<string, CompanyResearch | null>;
   batch: DraftBatch | null;
   hasContacts: boolean;
+  /** For review: who the emails come from, the signature added to each, acronyms fine in capitals. */
+  sender: string;
+  signature: string;
+  knownTerms: string[];
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -51,6 +56,7 @@ export function DraftsApp() {
   const cancel = useRef(false);
 
   const refresh = useCallback(async () => {
+    const [prefs, profile] = await Promise.all([loadPreferences(), loadConfirmedProfile()]);
     const [key, readiness, template, usage, budget, settings, all, overrides, queued, useTemplate, batch] = await Promise.all([
       loadGeminiKey(),
       loadReadiness(),
@@ -70,7 +76,21 @@ export function DraftsApp() {
     await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
     for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
     const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now });
-    setData({ key, readiness, template, usage, budget, dailyCap: settings.dailySends, routed, records, batch, hasContacts: all.some((x) => x.contact.selected) });
+    setData({
+      key,
+      readiness,
+      template,
+      usage,
+      budget,
+      dailyCap: settings.dailySends,
+      routed,
+      records,
+      batch,
+      hasContacts: all.some((x) => x.contact.selected),
+      sender: prefs?.yourName ?? "You",
+      signature: prefs?.signature ?? "",
+      knownTerms: (profile?.skills ?? []).map((k) => k.name),
+    });
   }, []);
 
   useEffect(() => {
@@ -79,14 +99,14 @@ export function DraftsApp() {
 
   if (!data) return <main className="wide" aria-busy="true">Loading…</main>;
 
-  const run = async (kind: "drafts" | "lines", batchId: string) => {
+  const run = async (kind: "drafts" | "lines", batchId: string, onlyIds?: string[]) => {
     setMessage(null);
     cancel.current = false;
     setRunning(kind);
     let r: DraftRunResult;
     try {
-      const go = kind === "drafts" ? runDrafting : runPersonalLines;
-      r = await go(data.key, batchId, { cancelled: () => cancel.current, onSaved: (b) => setData((d) => (d ? { ...d, batch: b } : d)) });
+      const opts = { cancelled: () => cancel.current, onSaved: (b: DraftBatch) => setData((d) => (d ? { ...d, batch: b } : d)), ...(onlyIds ? { onlyIds } : {}) };
+      r = kind === "drafts" ? await runDrafting(data.key, batchId, opts) : await runPersonalLines(data.key, batchId, opts);
     } finally {
       setRunning(null);
     }
@@ -125,7 +145,7 @@ export function DraftsApp() {
           batch={data.batch}
           running={running}
           message={message}
-          onRun={(kind) => void run(kind, data.batch!.id)}
+          onRun={(kind, onlyIds) => void run(kind, data.batch!.id, onlyIds)}
           onStop={() => (cancel.current = true)}
           onChanged={refresh}
           onBatch={(b) => setData({ ...data, batch: b })}
@@ -295,7 +315,7 @@ function BatchSection(props: {
   batch: DraftBatch;
   running: null | "drafts" | "lines";
   message: { ok: boolean; text: string } | null;
-  onRun: (kind: "drafts" | "lines") => void;
+  onRun: (kind: "drafts" | "lines", onlyIds?: string[]) => void;
   onStop: () => void;
   onChanged: () => Promise<void>;
   onBatch: (b: DraftBatch) => void;
@@ -308,6 +328,7 @@ function BatchSection(props: {
   const byCompany = new Map<string, Draft[]>();
   for (const d of batch.drafts) byCompany.set(d.company.key, [...(byCompany.get(d.company.key) ?? []), d]);
   const canAi = !!data.key && data.readiness.ready;
+  const flags = batchFlags(batch, data.signature, data.knownTerms);
 
   return (
     <>
@@ -358,7 +379,19 @@ function BatchSection(props: {
             <h3>{drafts[0]!.company.name}</h3>
             <ul className="lists">
               {drafts.map((d) => (
-                <DraftReview key={d.id} batchId={batch.id} draft={d} batch={batch} template={data.template} disabled={!!running} onBatch={props.onBatch} />
+                <DraftReview
+                  key={`${d.id}-${d.subject}-${d.text.length}`}
+                  batchId={batch.id}
+                  draft={d}
+                  flags={flags.get(d.id) ?? []}
+                  sender={data.sender}
+                  signature={data.signature}
+                  template={data.template}
+                  disabled={!!running}
+                  canRegenerate={canAi}
+                  onBatch={props.onBatch}
+                  onRegenerate={(id) => props.onRun("drafts", [id])}
+                />
               ))}
             </ul>
           </div>

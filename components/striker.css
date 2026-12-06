@@ -164,3 +164,5 @@ pre.preview { white-space: pre-wrap; font-family: inherit; background: var(--pan
 /* Drafts page (M6) */
 ul.plain { list-style: none; padding: 0; margin: 4px 0; }
 .company-group h3 { margin: 16px 0 4px; }
+li.muted .preview { opacity: 0.7; }
+blockquote { margin: 4px 0 4px 12px; padding-left: 8px; border-left: 2px solid var(--border); color: var(--muted); }
