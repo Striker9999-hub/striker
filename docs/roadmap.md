@@ -289,7 +289,7 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
 - [x] Step 1: Template section on the Profile page (subject and body
       templates, placeholders, fallbacks), example subject in the sample
       email, storage, template and subject checks.
-- [ ] Step 2: body checks and email assembly (greeting, closing,
+- [x] Step 2: body checks and email assembly (greeting, closing,
       signature, opt-out, link limits, sender checks).
 - [ ] Step 3: routing contacts to AI / template / blocked; batch storage.
 - [ ] Step 4: Gemini drafting (prompt, schema, connection and claim

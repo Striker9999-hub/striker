@@ -131,7 +131,7 @@ export function linksInText(text: string): string[] {
 // ---------------------------------------------------------------------------
 // Signature
 
-const SHORTENER_IN_TEXT = new RegExp(`(?<![\\w.-])(?:https?://)?(?:www\\.)?(?:${SHORTENERS.map((h) => h.replace(/\./g, "\\.")).join("|")})/`, "i");
+export const SHORTENER_IN_TEXT = new RegExp(`(?<![\\w.-])(?:https?://)?(?:www\\.)?(?:${SHORTENERS.map((h) => h.replace(/\./g, "\\.")).join("|")})/`, "i");
 
 /** For "does the signature contain your name": lower case, no accents, single spaces. */
 const fold = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
