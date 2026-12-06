@@ -21,6 +21,9 @@ function fake(grant = true) {
     return true;
   };
   permissionsApi.optionalOrigins = () => ["https://*/*"];
+  // The user takes a second to answer Chrome's prompt.
+  let t = 0;
+  permissionsApi.now = () => (t += 1000);
   return { granted, log };
 }
 
@@ -61,6 +64,12 @@ describe("site access", () => {
       throw new Error("Invalid url pattern");
     };
     expect(await requestSiteAccess(["acme.com"])).toMatchObject({ reason: "chrome_error", message: expect.stringContaining("Invalid url pattern") });
+  });
+
+  it("tells an instant no apart from a refusal: Chrome never showed its prompt", async () => {
+    fake(false);
+    permissionsApi.now = () => 5;
+    expect(await requestSiteAccess(["acme.com"])).toEqual({ ok: false, reason: "no_prompt", message: ACCESS_MESSAGES.no_prompt });
   });
 
   it("explains a copy of Striker loaded without optional site access", async () => {

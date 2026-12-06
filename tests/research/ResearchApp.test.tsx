@@ -48,6 +48,8 @@ beforeEach(async () => {
     return true;
   };
   permissionsApi.optionalOrigins = () => ["https://*/*"];
+  let t = 0;
+  permissionsApi.now = () => (t += 1000);
   permissionsApi.contains = async (o) => o.every((x) => granted.has(x));
   permissionsApi.remove = async (o) => {
     o.forEach((x) => granted.delete(x));

@@ -13,6 +13,8 @@ export const permissionsApi = {
   contains: (origins: string[]): Promise<boolean> => browser.permissions.contains({ origins }),
   remove: (origins: string[]): Promise<boolean> => browser.permissions.remove({ origins }),
   /** optional_host_permissions of the running copy of Striker. */
+  /** Milliseconds, for telling a real answer from one Chrome gave without a prompt. */
+  now: (): number => performance.now(),
   optionalOrigins: (): readonly string[] => (browser.runtime.getManifest() as { optional_host_permissions?: string[] }).optional_host_permissions ?? [],
 };
 
@@ -25,13 +27,18 @@ function patterns(domains: readonly string[]): string[] {
   return [...new Set(domains.filter((d) => d && !isBlockedSite(d)).map(originPattern))];
 }
 
-export type AccessResult = { ok: true } | { ok: false; reason: "refused" | "not_in_manifest" | "chrome_error" | "nothing_to_ask"; message: string };
+export type AccessResult = { ok: true } | { ok: false; reason: "refused" | "no_prompt" | "not_in_manifest" | "chrome_error" | "nothing_to_ask"; message: string };
 
 export const ACCESS_MESSAGES = {
   refused: "Chrome access to the sites wasn't given, so nothing was researched.",
+  no_prompt:
+    "Chrome said no without showing its prompt. In chrome://extensions, check that only one Striker is installed and that Striker → Details → Site access isn't blocked, then try again.",
   not_in_manifest: "This installed copy of Striker can't ask Chrome for site access. In chrome://extensions, remove any older Striker copies, reload Striker from the latest build, and try again.",
   nothing_to_ask: "None of these companies has a website Striker can read.",
 } as const;
+
+/** Nobody answers Chrome's prompt this fast: a "no" sooner than this means it was never shown. */
+export const NO_PROMPT_MS = 200;
 
 /**
  * One Chrome prompt for these companies. Chrome grants all or none.
@@ -51,6 +58,7 @@ export function requestSiteAccess(domains: readonly string[]): Promise<AccessRes
     declared = [];
   }
   if (!declared.includes("https://*/*")) return Promise.resolve({ ok: false, reason: "not_in_manifest", message: ACCESS_MESSAGES.not_in_manifest });
+  const started = permissionsApi.now();
   let pending: Promise<boolean>;
   try {
     pending = permissionsApi.request(origins);
@@ -58,7 +66,11 @@ export function requestSiteAccess(domains: readonly string[]): Promise<AccessRes
     pending = Promise.reject(e);
   }
   return pending.then(
-    (granted): AccessResult => (granted ? { ok: true } : { ok: false, reason: "refused", message: ACCESS_MESSAGES.refused }),
+    (granted): AccessResult => {
+      if (granted) return { ok: true };
+      if (permissionsApi.now() - started < NO_PROMPT_MS) return { ok: false, reason: "no_prompt", message: ACCESS_MESSAGES.no_prompt };
+      return { ok: false, reason: "refused", message: ACCESS_MESSAGES.refused };
+    },
     (e: unknown): AccessResult => ({ ok: false, reason: "chrome_error", message: `Chrome didn't show its access prompt: ${e instanceof Error ? e.message : String(e)}` }),
   );
 }
