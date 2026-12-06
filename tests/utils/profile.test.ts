@@ -139,6 +139,19 @@ describe("pickFlashModel", () => {
     ).toBe("models/gemini-3.10-flash");
     expect(pickFlashModel([])).toBeNull();
   });
+
+  it("picks the newest stable flash-lite model for research, or none", () => {
+    const gen = ["generateContent"];
+    const models = [
+      { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: gen },
+      { name: "models/gemini-3-flash-lite", supportedGenerationMethods: gen },
+      { name: "models/gemini-3.5-flash-lite-preview", supportedGenerationMethods: gen },
+      { name: "models/gemini-3.5-flash", supportedGenerationMethods: gen },
+    ];
+    expect(pickFlashModel(models, "flash-lite")).toBe("models/gemini-3-flash-lite");
+    expect(pickFlashModel(models)).toBe("models/gemini-3.5-flash");
+    expect(pickFlashModel([{ name: "models/gemini-3.5-flash", supportedGenerationMethods: gen }], "flash-lite")).toBeNull();
+  });
 });
 
 describe("generateJson", () => {

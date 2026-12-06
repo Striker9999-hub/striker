@@ -550,14 +550,61 @@ export interface SentPage {
   text: string;
 }
 
+const words = (line: string) => line.split(/\s+/).filter(Boolean).length;
+/** A full sentence or a description, not a menu item, button or label. */
+const isSentence = (line: string) => words(line) >= 6 || /[.!?…:]["')\]]?$/.test(line);
+
+/**
+ * Keeps the parts of a company's pages worth reading: a line already seen
+ * (on this page or an earlier one: banners, menus, footers) is dropped, and
+ * so are short scraps ("See feature", "Get started", "Hero") unless they head
+ * a description on the next line.
+ */
+export function focusPages<P extends { text: string }>(pages: readonly P[]): P[] {
+  const seen = new Set<string>();
+  return pages.map((p) => {
+    const lines = p.text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const kept: string[] = [];
+    lines.forEach((line, i) => {
+      const key = line.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (words(line) <= 3 && !isSentence(line)) {
+        const next = lines[i + 1] ?? "";
+        if (next.length < 40) return;
+      }
+      kept.push(line);
+    });
+    return { ...p, text: kept.join("\n") };
+  });
+}
+
+/** Cuts a page to `n` characters, keeping full sentences before scraps, in page order. */
+function fitPage(text: string, n: number): string {
+  if (text.length <= n) return text;
+  const lines = text.split("\n");
+  const keep = new Set<number>();
+  let used = 0;
+  for (const pass of [true, false]) {
+    lines.forEach((line, i) => {
+      if (keep.has(i) || isSentence(line) !== pass || used + line.length + 1 > n) return;
+      keep.add(i);
+      used += line.length + 1;
+    });
+  }
+  const out = lines.filter((_, i) => keep.has(i)).join("\n");
+  return out || text.slice(0, n).replace(/\s+\S*$/, "");
+}
+
 /**
  * The text sent to Gemini for one company: at most 12,000 characters,
- * homepage first, shared fairly between pages. Each page is labelled with
- * its URL, kind and date.
+ * homepage first, shared fairly between pages, after focusPages. A page
+ * longer than its share keeps its full sentences first. Each page is
+ * labelled with its URL, kind and date.
  */
 export function companyText(pages: readonly ReadPage[], maxChars: number = READ_LIMITS.maxCompanyChars): { text: string; sent: SentPage[] } {
   const header = (p: ReadPage) => `--- Page: ${p.url} (${p.kind}; ${p.publishedAt ? `published ${p.publishedAt}` : "date unknown"}) ---\n`;
-  const usable = pages.filter((p) => p.text.trim());
+  const usable = focusPages(pages).filter((p) => p.text.trim());
   let left = maxChars - usable.reduce((n, p) => n + header(p).length + 2, 0);
   const sent: SentPage[] = [];
   const sorted = [...usable].sort((a, b) => a.text.length - b.text.length);
@@ -571,8 +618,7 @@ export function companyText(pages: readonly ReadPage[], maxChars: number = READ_
   for (const p of usable) {
     const n = share.get(p.url) ?? 0;
     if (n === 0 || n < Math.min(40, p.text.length)) continue;
-    let text = p.text.slice(0, n);
-    if (n < p.text.length) text = text.replace(/\s+\S*$/, "");
+    const text = fitPage(p.text, n);
     sent.push({ url: p.url, kind: p.kind, title: p.title, ...(p.publishedAt ? { publishedAt: p.publishedAt } : {}), text });
     parts.push(header(p) + text);
   }

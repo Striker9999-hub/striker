@@ -220,9 +220,39 @@ describe("companyText", () => {
     expect(r.sent.map((s) => s.text)).toEqual(["Home text here that is long enough to keep around.", "A post about Rust in production at Acme."]);
   });
 
+  it("drops repeated banners, menus and short scraps, keeping headings of descriptions", () => {
+    const home = "Visit us at ReInvent\nHow to find us →\nNetworking should be simple(r)\nTailscale makes it easy to overlay any network topology and monitor your tailnet.";
+    const features = [
+      "Visit us at ReInvent",
+      "How to find us →",
+      "Hero",
+      "Auth keys",
+      "Pre-authentication keys automatically register new nodes without signing in via a browser.",
+      "See feature",
+      "OAuth clients",
+      "Create access tokens for scoped access to the Tailscale API.",
+      "See feature",
+      "Get startedContact sales",
+    ].join("\n");
+    const r = companyText([p("https://t.example/", "home", home), p("https://t.example/features", "product", features)]);
+    expect(r.sent.map((x) => x.text)).toEqual([
+      "Visit us at ReInvent\nHow to find us →\nNetworking should be simple(r)\nTailscale makes it easy to overlay any network topology and monitor your tailnet.",
+      "Auth keys\nPre-authentication keys automatically register new nodes without signing in via a browser.\nOAuth clients\nCreate access tokens for scoped access to the Tailscale API.",
+    ]);
+  });
+
+  it("keeps full sentences first when a page is over its share", () => {
+    const text = ["Menu one", "Menu two", "We build a mesh VPN on WireGuard for teams of every size.", "Pricing", "Our control plane is written in Go and runs on many servers."].join("\n");
+    const r = companyText([p("https://t.example/", "home", text)], 185);
+    const sent = r.sent[0]!.text;
+    expect(sent).toContain("We build a mesh VPN on WireGuard for teams of every size.");
+    expect(sent).toContain("Our control plane is written in Go and runs on many servers.");
+    expect(sent).not.toContain("Menu one");
+    expect(r.text.length).toBeLessThanOrEqual(185);
+  });
+
   it("stays within the limit, sharing it between pages", () => {
-    const long = "word ".repeat(5000);
-    const r = companyText([p("https://a.example/", "home", long), p("https://a.example/about", "about", long), p("https://a.example/x", "product", "short text but more than forty characters long")], 12_000);
+    const r = companyText([p("https://a.example/", "home", "alpha ".repeat(5000)), p("https://a.example/about", "about", "beta ".repeat(5000)), p("https://a.example/x", "product", "short text but more than forty characters long")], 12_000);
     expect(r.text.length).toBeLessThanOrEqual(12_000);
     expect(r.sent).toHaveLength(3);
     expect(r.sent[2]!.text).toBe("short text but more than forty characters long");

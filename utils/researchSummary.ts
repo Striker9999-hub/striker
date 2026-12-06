@@ -12,7 +12,7 @@
  */
 import { countedGenerate, REQUEST_SPACING_MS, RESEARCH_PER_REQUEST, type CountedKind } from "./geminiUsage";
 import { normalizeForQuote } from "./profile";
-import type { SentPage } from "./siteReader";
+import { companyText, type SentPage } from "./siteReader";
 
 export type FactKind = "product" | "technology" | "engineering" | "opening" | "news" | "person";
 export type FactLabel = "confirmed" | "inferred" | "unknown";
@@ -307,6 +307,8 @@ export const summaryTransport = {
   now: (): Date => new Date(),
   /** When Striker last sent a research request (spacing spans calls). */
   lastAt: 0,
+  /** Milliseconds, for how long each request took. */
+  clock: (): number => performance.now(),
 };
 
 export type StopReason = "budget" | "daily_limit" | "cancelled";
@@ -323,11 +325,33 @@ const ABORT_ON = new Set<CountedKind>(["invalid", "forbidden", "bad_characters",
 export const RESEARCH_TIMEOUT = { baseMs: 90_000, perCompanyMs: 30_000 } as const;
 export const researchTimeoutMs = (companies: number) => RESEARCH_TIMEOUT.baseMs + RESEARCH_TIMEOUT.perCompanyMs * companies;
 
-/** A single company's text when its request timed out: the first half, cut at a line break. */
+/** Characters of one company's pages on the retry after a timeout (a third of the usual 12,000). */
+export const SHORT_RETRY_CHARS = 4_000;
+
+/**
+ * Output token cap: 2,048 plus 3,072 per company (1 → 5,120, 4 → 14,336).
+ * Enough for 12 facts each; an answer that starts repeating itself stops
+ * at the cap (and is retried smaller) instead of running past the timeout.
+ */
+export const researchMaxTokens = (companies: number) => 2_048 + 3_072 * companies;
+
+/**
+ * A single company's text when its request timed out: rebuilt from the
+ * pages sent, within SHORT_RETRY_CHARS, full sentences first. Quotes are
+ * then checked against this shorter text.
+ */
 export function shortenInput(input: SummaryInput): SummaryInput {
-  const half = Math.floor(input.text.length / 2);
-  const cut = input.text.lastIndexOf("\n", half);
-  return { ...input, text: input.text.slice(0, cut > half / 2 ? cut : half) };
+  const { text, sent } = companyText(input.sent.map((p) => ({ ...p })), SHORT_RETRY_CHARS);
+  return { ...input, text, sent };
+}
+
+/** One Gemini request in a run, for the summary: why, how long, and how it ended. */
+export interface RequestTiming {
+  why: RequestReason;
+  ms: number;
+  /** "ok", or the failure kind ("timeout", "too_long", …). */
+  result: string;
+  model?: string;
 }
 
 type RunStop = { stopped: StopReason | "error"; message?: string; remaining: string[] };
@@ -349,22 +373,40 @@ export async function summariseCompanies(
   key: string,
   inputs: readonly SummaryInput[],
   opts: { onResult: (id: string, outcome: SummaryOutcome) => Promise<void> | void; cancelled?: () => boolean },
-): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[]; requests: RequestCounts }> {
+): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[]; requests: RequestCounts; timings: RequestTiming[] }> {
   const ids = (b: readonly SummaryInput[]) => b.map((c) => c.id);
   const requests: RequestCounts = {};
   /** What the first answer gave for companies retried strictly. */
   const firstTry = new Map<string, { given: number; dropped: Partial<Record<DropReason, number>> }>();
 
+  const timings: RequestTiming[] = [];
+
   const call = async (batch: readonly SummaryInput[], why: RequestReason, strict = false) => {
-    requests[why] = (requests[why] ?? 0) + 1;
     const wait = summaryTransport.lastAt + REQUEST_SPACING_MS - summaryTransport.now().getTime();
     if (summaryTransport.lastAt && wait > 0) await summaryTransport.sleep(wait);
     summaryTransport.lastAt = summaryTransport.now().getTime();
-    return countedGenerate(
+    const started = summaryTransport.clock();
+    const r = await countedGenerate(
       "research",
-      { key, system: strict ? `${RESEARCH_SYSTEM}\n${STRICT_SYSTEM}` : RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384, timeoutMs: researchTimeoutMs(batch.length) },
+      {
+        key,
+        system: strict ? `${RESEARCH_SYSTEM}\n${STRICT_SYSTEM}` : RESEARCH_SYSTEM,
+        prompt: researchPrompt(batch),
+        schema: RESEARCH_SCHEMA,
+        maxOutputTokens: researchMaxTokens(batch.length),
+        timeoutMs: researchTimeoutMs(batch.length),
+        tier: "flash-lite",
+      },
       { now: summaryTransport.now },
     );
+    // Only requests that reached Gemini carry a model; refusals before
+    // sending (budget, today's limit already reached, no key) don't count.
+    const model = "model" in r && r.model ? r.model.replace(/^models\//, "") : undefined;
+    if (model) {
+      requests[why] = (requests[why] ?? 0) + 1;
+      timings.push({ why, ms: Math.max(0, Math.round(summaryTransport.clock() - started)), result: r.ok ? "ok" : r.kind, model });
+    }
+    return r;
   };
 
   /** Reports each company; returns those whose facts were all dropped, for one stricter retry. */
@@ -433,5 +475,5 @@ export async function summariseCompanies(
   const batches: SummaryInput[][] = [];
   for (let i = 0; i < inputs.length; i += RESEARCH_PER_REQUEST) batches.push(inputs.slice(i, i + RESEARCH_PER_REQUEST));
   const stop = await inTurn(batches, (b) => attempt(b, "batch"));
-  return { ...(stop ?? { remaining: [] }), requests };
+  return { ...(stop ?? { remaining: [] }), requests, timings };
 }

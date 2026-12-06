@@ -11,7 +11,7 @@ import { checkIdentity, findPerson, HOLD_MESSAGES } from "./identity";
 import type { ResearchCompany } from "./researchDomains";
 import { dropPages, keepPages, keptPages, type KeptPages } from "./researchPages";
 import { loadResearch, saveFailed, saveHeld, saveNothing, saveOutcome, type ReadPageInfo } from "./researchStore";
-import { summariseCompanies, unknownFacts, type Fact, type RequestCounts, type StopReason, type SummaryInput } from "./researchSummary";
+import { summariseCompanies, unknownFacts, type Fact, type RequestCounts, type RequestTiming, type StopReason, type SummaryInput } from "./researchSummary";
 import { hasSiteAccess, removeSiteAccess } from "./siteAccess";
 import { companyText, FETCH_MESSAGES, isPassingFailure, readSite } from "./siteReader";
 import { RESEARCH_PER_REQUEST } from "./geminiUsage";
@@ -33,6 +33,8 @@ export interface RunResult {
   notDone: string[];
   /** Gemini requests this run, by why each was sent. */
   requests: RequestCounts;
+  /** Each Gemini request: why, how long it took, how it ended. */
+  timings: RequestTiming[];
   stopped?: StopReason | "error";
   message?: string;
 }
@@ -88,7 +90,7 @@ export async function runResearch(
 ): Promise<RunResult> {
   const now = opts.now ?? (() => new Date());
   const emit = (e: RunEvent) => opts.onEvent?.(e);
-  const result: RunResult = { done: [], held: [], none: [], failed: [], notDone: [], requests: {} };
+  const result: RunResult = { done: [], held: [], none: [], failed: [], notDone: [], requests: {}, timings: [] };
   const pending: Pending[] = [];
   const queue = companies.filter((c): c is ResearchCompany & { domain: string } => !!c.domain);
   let stopped = false;
@@ -130,6 +132,7 @@ export async function runResearch(
         },
       },
     );
+    result.timings.push(...out.timings);
     for (const [why, n] of Object.entries(out.requests) as [keyof RequestCounts, number][]) result.requests[why] = (result.requests[why] ?? 0) + n;
     if (out.stopped) {
       stopped = true;

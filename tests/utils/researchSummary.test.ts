@@ -172,7 +172,11 @@ describe("summariseCompanies", () => {
     const ids = ["a.com", "b.com", "c.com", "d.com", "e.com"];
     const g = useFakeGemini([good(ids.slice(0, 4)), good(["e.com"])]);
     const { out, results } = await run(ids.map((id) => input(id)));
-    expect(out).toEqual({ remaining: [], requests: { batch: 2 } });
+    expect(out).toMatchObject({ remaining: [], requests: { batch: 2 } });
+    expect(out.timings.map((t) => [t.why, t.result, t.model])).toEqual([
+      ["batch", "ok", "gemini-9.1-flash"],
+      ["batch", "ok", "gemini-9.1-flash"],
+    ]);
     expect(g.prompts).toHaveLength(2);
     expect(g.prompts[0]!.match(/<<<PAGES/g)).toHaveLength(4);
     expect(slept).toEqual([12_000]);
@@ -187,8 +191,11 @@ describe("summariseCompanies", () => {
   it("splits a timed-out batch in halves, and retries a single company once with half its text", async () => {
     const ids = ["a.com", "b.com", "c.com", "d.com"];
     const g = useFakeGemini([TIMEOUT, good(["a.com", "b.com"]), TIMEOUT, TIMEOUT, good(["c.com"]), good(["d.com"])]);
-    const { out, results } = await run(ids.map((id) => input(id)));
-    expect(out).toEqual({ remaining: [], requests: { batch: 1, split: 4, shorter: 1 } });
+    const long = `c.com builds warehouse robots. ${"Our fleet software plans routes for every robot in the warehouse. ".repeat(150)}`;
+    const big = input("c.com", { text: long, sent: [{ url: "https://c.com/", kind: "home", title: "", text: long }] });
+    const { out, results } = await run([input("a.com"), input("b.com"), big, input("d.com")]);
+    expect(out).toMatchObject({ remaining: [], requests: { batch: 1, split: 4, shorter: 1 } });
+    expect(out.timings.map((t) => t.result)).toEqual(["timeout", "ok", "timeout", "timeout", "ok", "ok"]);
     expect(results.map(([id, o]) => [id, o.ok])).toEqual(ids.map((id) => [id, true]));
     // 4 → 2 + 2; c+d timed out → c alone timed out → c with half its text; then d.
     expect(g.timeouts.filter((t) => t > 15_000)).toEqual([210_000, 150_000, 150_000, 120_000, 120_000, 120_000]);
@@ -199,7 +206,7 @@ describe("summariseCompanies", () => {
   it("reports a company failed when its shorter retry times out too", async () => {
     const g = useFakeGemini([TIMEOUT, TIMEOUT]);
     const { out, results } = await run([input("a.com")]);
-    expect(out).toEqual({ remaining: [], requests: { batch: 1, shorter: 1 } });
+    expect(out).toMatchObject({ remaining: [], requests: { batch: 1, shorter: 1 } });
     expect(results).toEqual([["a.com", { ok: false, kind: "timeout", message: "Gemini didn't answer in time. Try again." }]]);
     expect(g.left()).toBe(0);
   });
@@ -212,9 +219,14 @@ describe("summariseCompanies", () => {
     expect(results.map(([id]) => id)).toEqual(["a.com", "b.com"]);
   });
 
-  it("shortens a company's text at a line break", () => {
-    const long = input("a.com", { text: `${"x".repeat(50)}\n${"y".repeat(50)}\n${"z".repeat(50)}` });
-    expect(shortenInput(long).text).toBe("x".repeat(50));
+  it("rebuilds a timed-out company's text within 4,000 characters, sentences first, and checks quotes against it", () => {
+    const sentences = Array.from({ length: 120 }, (_, i) => `Our product number ${i} helps warehouses plan robot routes every day.`);
+    const text = ["Toggle navigation", "See feature", ...sentences].join("\n");
+    const short = shortenInput(input("a.com", { text, sent: [{ url: "https://a.com/", kind: "home", title: "", text }] }));
+    expect(short.text.length).toBeLessThanOrEqual(4_000);
+    expect(short.text).not.toContain("Toggle navigation");
+    expect(short.sent[0]!.text.length).toBeLessThan(4_000);
+    expect(short.text).toContain(short.sent[0]!.text);
   });
 
   it("asks once more, strictly, when every fact for a company was dropped", async () => {
@@ -297,6 +309,6 @@ describe("summariseCompanies", () => {
   it("can be cancelled between batches", async () => {
     useFakeGemini([good(["a.com", "b.com", "c.com", "d.com"])]);
     const { out } = await run(["a.com", "b.com", "c.com", "d.com", "e.com"].map((id) => input(id)), 4);
-    expect(out).toEqual({ stopped: "cancelled", remaining: ["e.com"], requests: { batch: 1 } });
+    expect(out).toMatchObject({ stopped: "cancelled", remaining: ["e.com"], requests: { batch: 1 } });
   });
 });

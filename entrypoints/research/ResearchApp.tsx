@@ -283,12 +283,25 @@ const REQUEST_REASONS: [keyof RunResult["requests"], (n: number) => string][] = 
   ["wait", (n) => `${n} after waiting out a per-minute limit`],
 ];
 
-/** "Gemini requests this run: 8 (2 batches, 4 after a timeout split a batch, …)." */
-export function requestsLine(requests: RunResult["requests"]): string | null {
-  const total = Object.values(requests).reduce((a, b) => a + (b ?? 0), 0);
+const duration = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+const RESULT_WORDS: Record<string, string> = { timeout: "timed out", too_long: "answer too long", bad_reply: "unusable answer", safety: "blocked", rate_limited: "per-minute limit", daily_limit: "daily limit" };
+
+/**
+ * "Gemini requests this run: 3 (1 batch, 2 after a timeout split a batch).
+ * Model: gemini-2.5-flash-lite. Times: 3 min 30 s (timed out); 48 s; 41 s."
+ */
+export function requestsLine(r: Pick<RunResult, "requests" | "timings">): string | null {
+  const total = Object.values(r.requests).reduce((a, b) => a + (b ?? 0), 0);
   if (total === 0) return null;
-  const parts = REQUEST_REASONS.filter(([k]) => requests[k]).map(([k, f]) => f(requests[k]!));
-  return `Gemini requests this run: ${total} (${parts.join(", ")}).`;
+  const parts = REQUEST_REASONS.filter(([k]) => r.requests[k]).map(([k, f]) => f(r.requests[k]!));
+  let line = `Gemini requests this run: ${total} (${parts.join(", ")}).`;
+  const models = [...new Set(r.timings.map((t) => t.model).filter(Boolean))];
+  if (models.length) line += ` Model: ${models.join(", ")}.`;
+  if (r.timings.length) line += ` Times: ${r.timings.map((t) => (t.result === "ok" ? duration(t.ms) : `${duration(t.ms)} (${RESULT_WORDS[t.result] ?? t.result})`)).join("; ")}.`;
+  return line;
 }
 
 function runSummary(r: RunResult): { ok: boolean; text: string } {
@@ -299,7 +312,7 @@ function runSummary(r: RunResult): { ok: boolean; text: string } {
   let text = `${parts.join(", ")}.`;
   if (r.stopped === "cancelled") text += ` Stopped: ${plural(r.notDone.length, "company", "companies")} not done.`;
   else if (r.stopped) text += ` Stopped: ${r.message ?? "Gemini didn't answer."} ${plural(r.notDone.length, "company", "companies")} not done; they stay ticked for next time.`;
-  const requests = requestsLine(r.requests);
+  const requests = requestsLine(r);
   if (requests) text += ` ${requests}`;
   return { ok: (!r.stopped || r.stopped === "cancelled") && r.failed.length === 0, text };
 }

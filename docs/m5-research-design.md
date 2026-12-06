@@ -161,6 +161,21 @@ Checked locally before anything is sent to Gemini (R6):
     it's **Failed — try again**, not "None".
   - After a run, the summary says how many requests it used and why
     (batches, splits after timeouts, shorter retries, stricter retries).
+  Added after the third Chrome run (6 Dec 2026; Tailscale timed out even
+  with half its text). Its pages gave 37 characters of homepage (a
+  JavaScript site) and a long, repetitive feature list ("See feature",
+  the same banner on every page), so the cause is likely Gemini's answer
+  running on, not the input size:
+  - Research uses the newest stable `flash-lite` model the key offers
+    (faster, lighter), falling back to `flash`.
+  - Output is capped at 2,048 + 3,072 tokens per company, so an answer
+    that runs on stops at the cap instead of the timeout.
+  - Before sending, lines already seen (banners, menus, footers) and short
+    scraps that don't head a description are removed; a page over its
+    share keeps full sentences first.
+  - The retry after a timeout sends at most 4,000 characters, rebuilt the
+    same way; quotes are checked against that shorter text.
+  - The run summary adds the model and how long each request took.
 - **Failures** (changed 6 Dec 2026 after the first Chrome run, where every
   request timed out on a slow connection):
   - Each request may take 90 s plus 30 s per company (1 → 2 min,

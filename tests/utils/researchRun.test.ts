@@ -87,7 +87,8 @@ describe("runResearch", () => {
     const events: RunEvent[] = [];
     const r = await runResearch(KEY, groupCompanies(contacts), { onEvent: (e) => events.push(e) });
 
-    expect(r).toEqual({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["nopage.example"], failed: ["gone.example", "noaccess.example"], notDone: [], requests: { batch: 1 } });
+    expect(r).toMatchObject({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["nopage.example"], failed: ["gone.example", "noaccess.example"], notDone: [], requests: { batch: 1 } });
+    expect(r.timings).toHaveLength(1);
     expect(g.prompts).toHaveLength(1);
     // Contact names and emails never go to Gemini (R5).
     expect(g.prompts[0]).not.toContain("Ann Lee");

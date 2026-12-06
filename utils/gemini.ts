@@ -91,7 +91,7 @@ export async function testGeminiKey(key: string): Promise<KeyTestResult> {
 export const FALLBACK_GEMINI_MODEL = "models/gemini-2.5-flash";
 
 export type GenerateKind = KeyTestKind | "safety" | "bad_reply" | "too_long" | "daily_limit";
-export type GenerateResult = { ok: true; json: unknown; model: string } | { ok: false; kind: GenerateKind; message: string };
+export type GenerateResult = { ok: true; json: unknown; model: string } | { ok: false; kind: GenerateKind; message: string; model?: string };
 
 const GENERATE_MESSAGES: Record<GenerateKind, string> = {
   ...MESSAGES,
@@ -115,23 +115,27 @@ function compareVersions(a: readonly number[], b: readonly number[]): number {
   return 0;
 }
 
-let cachedModel: { key: string; model: string } | null = null;
+let cachedModels: { key: string; models: { name?: unknown; supportedGenerationMethods?: unknown }[] } | null = null;
 
 /** For tests. */
 export function resetGeminiModelCache(): void {
-  cachedModel = null;
+  cachedModels = null;
 }
 
+/** "flash" for resume reading and drafting; "flash-lite" (faster, lighter) for research, when the key offers it. */
+export type ModelTier = "flash" | "flash-lite";
+
 /**
- * The newest stable "gemini-X.Y-flash" model the key can use for
- * generateContent (no lite, preview, experimental or special variants).
- * Listing models uses no generation quota.
+ * The newest stable "gemini-X.Y-flash" model (or "gemini-X.Y-flash-lite"
+ * for the lite tier) the key can use for generateContent (no preview,
+ * experimental or special variants). Listing models uses no generation quota.
  */
-export function pickFlashModel(models: readonly { name?: unknown; supportedGenerationMethods?: unknown }[]): string | null {
+export function pickFlashModel(models: readonly { name?: unknown; supportedGenerationMethods?: unknown }[], tier: ModelTier = "flash"): string | null {
   let best: { name: string; version: number[] } | null = null;
+  const pattern = tier === "flash-lite" ? /^models\/gemini-(\d+(?:\.\d+)*)-flash-lite$/ : /^models\/gemini-(\d+(?:\.\d+)*)-flash$/;
   for (const m of models) {
     if (typeof m.name !== "string" || !Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes("generateContent")) continue;
-    const match = /^models\/gemini-(\d+(?:\.\d+)*)-flash$/.exec(m.name);
+    const match = pattern.exec(m.name);
     if (!match) continue;
     const version = match[1]!.split(".").map(Number);
     const newer = !best || compareVersions(version, best.version) > 0;
@@ -140,26 +144,25 @@ export function pickFlashModel(models: readonly { name?: unknown; supportedGener
   return best?.name ?? null;
 }
 
-async function chooseModel(key: string): Promise<string> {
-  if (cachedModel?.key === key) return cachedModel.model;
-  const res = await fetchWithTimeout(`${GEMINI_ORIGIN}/v1beta/models?pageSize=1000`, {
-    method: "GET",
-    headers: { "x-goog-api-key": key },
-    credentials: "omit",
-  });
-  let model = FALLBACK_GEMINI_MODEL;
-  if (typeof res !== "string" && res.ok) {
-    try {
-      const body = (await res.json()) as {
-        models?: { name?: unknown; supportedGenerationMethods?: unknown }[];
-      };
-      model = pickFlashModel(Array.isArray(body.models) ? body.models : []) ?? FALLBACK_GEMINI_MODEL;
-      cachedModel = { key, model };
-    } catch {
-      // keep the fallback
+/** The model for this tier; flash-lite falls back to flash when the key doesn't offer it. */
+async function chooseModel(key: string, tier: ModelTier = "flash"): Promise<string> {
+  if (cachedModels?.key !== key) {
+    const res = await fetchWithTimeout(`${GEMINI_ORIGIN}/v1beta/models?pageSize=1000`, {
+      method: "GET",
+      headers: { "x-goog-api-key": key },
+      credentials: "omit",
+    });
+    if (typeof res !== "string" && res.ok) {
+      try {
+        const body = (await res.json()) as { models?: { name?: unknown; supportedGenerationMethods?: unknown }[] };
+        cachedModels = { key, models: Array.isArray(body.models) ? body.models : [] };
+      } catch {
+        // keep the fallback
+      }
     }
   }
-  return model;
+  const models = cachedModels?.key === key ? cachedModels.models : [];
+  return (tier === "flash-lite" ? pickFlashModel(models, "flash-lite") : null) ?? pickFlashModel(models) ?? FALLBACK_GEMINI_MODEL;
 }
 
 export interface GenerateRequest {
@@ -170,6 +173,8 @@ export interface GenerateRequest {
   schema: object;
   timeoutMs?: number;
   maxOutputTokens?: number;
+  /** Which model family to use (default flash). */
+  tier?: ModelTier;
 }
 
 /**
@@ -181,7 +186,8 @@ export async function generateJson(req: GenerateRequest): Promise<GenerateResult
   const key = cleanGeminiKey(req.key);
   if (key === "") return genFail("empty");
   if (hasUnusualKeyCharacters(key)) return genFail("bad_characters");
-  const model = await chooseModel(key);
+  const model = await chooseModel(key, req.tier);
+  const fail = (kind: GenerateKind): GenerateResult => ({ ok: false, kind, message: GENERATE_MESSAGES[kind], model });
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: req.system }] },
     contents: [{ role: "user", parts: [{ text: req.prompt }] }],
@@ -204,17 +210,17 @@ export async function generateJson(req: GenerateRequest): Promise<GenerateResult
       },
       timeoutMs,
     );
-    if (res === "timeout") return genFail("timeout");
+    if (res === "timeout") return fail("timeout");
     if (res === "error") {
       const probe = await fetchWithTimeout(`${GEMINI_ORIGIN}/`, {
         method: "GET",
         mode: "no-cors",
         credentials: "omit",
       });
-      return genFail(probe === "error" || probe === "timeout" ? "offline" : "blocked");
+      return fail(probe === "error" || probe === "timeout" ? "offline" : "blocked");
     }
     if (res.status >= 500 && attempt === 0) continue;
-    if (!res.ok) return genFail(await httpKind(res));
+    if (!res.ok) return fail(await httpKind(res));
     return parseReply(await res.json().catch(() => null), model);
   }
 }
