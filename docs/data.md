@@ -1,6 +1,6 @@
 # What Striker stores
 
-Status: covers M0–M4 (6 Dec 2026). M7 adds outcomes (replies, opt-outs).
+Status: covers M0–M5 (6 Dec 2026). M7 adds outcomes (replies, opt-outs).
 
 Striker has no server. Your data lives in two places you control: **this
 browser** and **your own Google Sheet** (with its Apps Script). The developer
@@ -23,11 +23,15 @@ to other devices.
 | `sampleEmail` | Your sample email, its greeting, closing and call to action, and the tone you picked | Drafting guidance (M6): structure only, never its facts. |
 | `preferences` | Your name, target roles, seniority, opportunity type, where you can work, remote preference, availability, portfolio and resume links, signature | Drafting (M6). |
 | `profileConsent` | The date you agreed to send resume text to Gemini | So the notice is shown once. |
+| `research:<company>` | One company's research: its status (ready, thin, none, held), the facts found (each with the page URL, a short quote, the page's date, when Striker read it, and a label: confirmed, inferred or unknown), the list of pages read (URL, kind, title, date), the identity check result, and notes you typed. Mentions of a contact's name on the company's pages are kept with that contact's email | Drafting (M6) uses only these facts. |
+| `researchIndex` | Per company: name, status, date, number of facts | The Research page and side panel. |
+| `researchOverrides` | Websites you typed for a company, or "No website" | Research uses your choice instead of the list's. |
+| `geminiUsage`, `geminiBudget` | Today's count of Gemini requests (research, drafting, resume) and your daily budget | Estimates and stopping at the budget. Counts only, no text. |
 | `importMappings` | Which column held which field, per set of CSV headers | Re-importing the same export needs no clicks. Holds header names only, no contact data. |
 
 Not stored: rejected CSV rows (you can download them right after the import),
 columns you didn't match, the CSV file itself, your resume file, the text
-read from it, and Gemini's raw reply.
+read from it, company pages (their HTML and text), and Gemini's raw replies.
 
 ## In your Google Sheet
 
@@ -49,11 +53,16 @@ never sends back the Exclusions or Queue lists.
 - **Google Gemini** (from M4): your resume text, once per resume you read,
   to build your profile. Before it is sent, obvious contact details (email
   addresses, phone numbers, street addresses, date of birth) are replaced
-  with `[removed]`, and you see the list. From M6, what a draft needs. Both
-  use your own key under Google's terms for the free tier, which allow
-  Google to use the text to improve its products.
-- **Company websites** (from M5): ordinary page requests when you research a
-  company, after you allow that site.
+  with `[removed]`, and you see the list. From M5, the text of company
+  pages Striker read (up to 12,000 characters per company) with the
+  company's name and domain; contact names and emails are **not** sent.
+  From M6, what a draft needs. All of it uses your own key under Google's
+  terms for the free tier, which allow Google to use the text to improve
+  its products.
+- **Company websites** (from M5): ordinary page requests (homepage,
+  robots.txt and up to 5 more pages) when you research a company, after you
+  allow that site in Chrome's prompt. No cookies are sent, and Striker gives
+  the site access back when the company is done.
 
 ## Deleting it
 
