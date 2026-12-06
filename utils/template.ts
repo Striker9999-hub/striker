@@ -16,7 +16,7 @@ export type TemplateField = (typeof TEMPLATE_FIELDS)[number];
 export type ListField = Exclude<TemplateField, "personal_line">;
 export const LIST_FIELDS: readonly ListField[] = ["first_name", "last_name", "company", "job_title"];
 
-export const FIELD_LABELS: Record<TemplateField, string> = {
+export const TEMPLATE_FIELD_LABELS: Record<TemplateField, string> = {
   first_name: "first name",
   last_name: "last name",
   company: "company",
@@ -155,9 +155,9 @@ export function checkTemplate(input: { subject: string; body: string; fallbacks?
     const fb = input.fallbacks?.[field] ?? { mode: "skip" };
     if (fb.mode === "text") {
       const text = fb.text.replace(/\s+/g, " ").trim();
-      if (!text) errors.push(`Write the text to use when a contact has no ${FIELD_LABELS[field]}, or choose to skip those contacts.`);
-      else if (text.length > TEMPLATE_LIMITS.fallbackChars) errors.push(`The text used without a ${FIELD_LABELS[field]} is longer than ${TEMPLATE_LIMITS.fallbackChars} characters.`);
-      else if (/[{}[\]<>]/.test(text)) errors.push(`The text used without a ${FIELD_LABELS[field]} can't contain placeholders or brackets.`);
+      if (!text) errors.push(`Write the text to use when a contact has no ${TEMPLATE_FIELD_LABELS[field]}, or choose to skip those contacts.`);
+      else if (text.length > TEMPLATE_LIMITS.fallbackChars) errors.push(`The text used without a ${TEMPLATE_FIELD_LABELS[field]} is longer than ${TEMPLATE_LIMITS.fallbackChars} characters.`);
+      else if (/[{}[\]<>]/.test(text)) errors.push(`The text used without a ${TEMPLATE_FIELD_LABELS[field]} can't contain placeholders or brackets.`);
       fallbacks[field] = { mode: "text", text };
     } else fallbacks[field] = { mode: "skip" };
   }

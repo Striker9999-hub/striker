@@ -37,7 +37,7 @@ import { analyzeSample, checkSample, EXAMPLE_SUBJECT_CHARS, SAMPLE_LIMITS, SAMPL
 import {
   checkTemplate,
   EXAMPLE_CONTACT,
-  FIELD_LABELS,
+  TEMPLATE_FIELD_LABELS,
   fillTemplate,
   LIST_FIELDS,
   placeholdersIn,
@@ -766,7 +766,7 @@ function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSave
                   checked={fallbacks[f].mode === "skip"}
                   onChange={() => edit(() => setFallbacks({ ...fallbacks, [f]: { ...fallbacks[f], mode: "skip" } }))}
                 />
-                {FIELD_LABELS[f]}: skip the contact
+                {TEMPLATE_FIELD_LABELS[f]}: skip the contact
               </label>
               <label>
                 <input
@@ -779,7 +779,7 @@ function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSave
               </label>
               <input
                 type="text"
-                aria-label={`Text to use without a ${FIELD_LABELS[f]}`}
+                aria-label={`Text to use without a ${TEMPLATE_FIELD_LABELS[f]}`}
                 maxLength={TEMPLATE_LIMITS.fallbackChars}
                 value={fallbacks[f].text}
                 disabled={fallbacks[f].mode !== "text"}

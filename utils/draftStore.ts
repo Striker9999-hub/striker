@@ -14,7 +14,14 @@
 import type { EmailFlag } from "./emailAssembly";
 import type { Route, RoutedContact, TemplateReason } from "./draftRouting";
 import type { FactKind, FactLabel } from "./researchSummary";
-import { fillTemplate, FIELD_LABELS, type ContactFields, type EmailTemplate } from "./template";
+import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate } from "./template";
+
+export const DRAFTS_PAGE = "/drafts.html";
+
+/** Opens the Drafts page in a new tab (tabs.create needs no permission). */
+export async function openDraftsPage(): Promise<void> {
+  await browser.tabs.create({ url: browser.runtime.getURL(DRAFTS_PAGE) });
+}
 
 export type DraftState = "pending" | "needs_template" | "drafted" | "failed" | "skipped" | "research_later" | "queued";
 
@@ -242,7 +249,7 @@ export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "
   const d: Draft = { ...base, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
   if (!template) return { ...d, note: "Save an email template on the Profile page first." };
   const filled = fillTemplate(template, base.fields, base.personalLine ?? "");
-  if (!filled.ok) return { ...d, state: "skipped", note: `No ${FIELD_LABELS[filled.missing]} in your list, and your template skips contacts without one.` };
+  if (!filled.ok) return { ...d, state: "skipped", note: `No ${TEMPLATE_FIELD_LABELS[filled.missing]} in your list, and your template skips contacts without one.` };
   return { ...d, state: "drafted", subject: filled.subject, text: filled.body };
 }
 
@@ -260,7 +267,7 @@ export function newBatch(contacts: readonly (RoutedContact & { route: Exclude<Ro
 }
 
 /** Replaces one draft in a batch (by id) and saves. */
-export async function updateDraft(batchId: string, draftId: string, change: (d: Draft) => Draft, now = new Date()): Promise<DraftBatch | null> {
+export async function updateBatchDraft(batchId: string, draftId: string, change: (d: Draft) => Draft, now = new Date()): Promise<DraftBatch | null> {
   const b = await loadBatch(batchId);
   if (!b) return null;
   return saveBatch({ ...b, drafts: b.drafts.map((d) => (d.id === draftId ? change(d) : d)) }, now);

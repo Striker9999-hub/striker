@@ -26,6 +26,7 @@ import {
 } from "@/utils/researchStore";
 import { DROP_MESSAGES, FACT_KIND_LABELS, type DropReason, type Fact } from "@/utils/researchSummary";
 import { loadGeminiKey } from "@/utils/settings";
+import { requestsLine } from "@/utils/requestsLine";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
 
 interface Data {
@@ -272,36 +273,6 @@ export function ResearchApp() {
       )}
     </main>
   );
-}
-
-const REQUEST_REASONS: [keyof RunResult["requests"], (n: number) => string][] = [
-  ["batch", (n) => plural(n, "batch", "batches")],
-  ["split", (n) => `${n} after a timeout split a batch`],
-  ["shorter", (n) => `${n} with shorter text after a timeout`],
-  ["single", (n) => `${n} company by company after an unusable answer`],
-  ["strict", (n) => `${n} stricter ${n === 1 ? "retry" : "retries"} after all facts were dropped`],
-  ["wait", (n) => `${n} after waiting out a per-minute limit`],
-];
-
-const duration = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
-};
-const RESULT_WORDS: Record<string, string> = { timeout: "timed out", too_long: "answer too long", bad_reply: "unusable answer", safety: "blocked", rate_limited: "per-minute limit", daily_limit: "daily limit" };
-
-/**
- * "Gemini requests this run: 3 (1 batch, 2 after a timeout split a batch).
- * Model: gemini-2.5-flash-lite. Times: 3 min 30 s (timed out); 48 s; 41 s."
- */
-export function requestsLine(r: Pick<RunResult, "requests" | "timings">): string | null {
-  const total = Object.values(r.requests).reduce((a, b) => a + (b ?? 0), 0);
-  if (total === 0) return null;
-  const parts = REQUEST_REASONS.filter(([k]) => r.requests[k]).map(([k, f]) => f(r.requests[k]!));
-  let line = `Gemini requests this run: ${total} (${parts.join(", ")}).`;
-  const models = [...new Set(r.timings.map((t) => t.model).filter(Boolean))];
-  if (models.length) line += ` Model: ${models.join(", ")}.`;
-  if (r.timings.length) line += ` Times: ${r.timings.map((t) => (t.result === "ok" ? duration(t.ms) : `${duration(t.ms)} (${RESULT_WORDS[t.result] ?? t.result})`)).join("; ")}.`;
-  return line;
 }
 
 function runSummary(r: RunResult): { ok: boolean; text: string } {

@@ -13,7 +13,7 @@ import {
   saveBatch,
   setCurrentBatch,
   setUseTemplate,
-  updateDraft,
+  updateBatchDraft,
 } from "@/utils/draftStore";
 import type { CompanyResearch } from "@/utils/researchStore";
 import { checkTemplate } from "@/utils/template";
@@ -130,7 +130,7 @@ describe("draft batches", () => {
     await setCurrentBatch(b.id);
     expect((await loadCurrentBatch())!.id).toBe(b.id);
     expect((await loadBatchIndex())[b.id]).toMatchObject({ total: 2, counts: { drafted: 1, pending: 1 } });
-    await updateDraft(b.id, b.drafts[1]!.id, (d) => ({ ...d, state: "skipped" }), NOW);
+    await updateBatchDraft(b.id, b.drafts[1]!.id, (d) => ({ ...d, state: "skipped" }), NOW);
     expect((await loadBatch(b.id))!.drafts[1]!.state).toBe("skipped");
     expect(await queuedContactIds()).toEqual(new Set());
     const loaded = (await loadBatch(b.id))!;

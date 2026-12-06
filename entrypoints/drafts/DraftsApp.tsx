@@ -1,0 +1,369 @@
+/**
+ * Drafts page (M6 design §1, §2, §8, §9; D1). Creates a batch from the
+ * contacts selected for campaigns, drafts the AI ones with Gemini (the page
+ * must stay open while it runs), and shows each draft for review.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadAllContacts, openContactsPage } from "@/utils/contacts";
+import { batchLimit, LEFT_OUT_LABELS, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
+import { runDrafting, runPersonalLines, toDraft, wantsLine, type DraftRunResult } from "@/utils/draftRun";
+import {
+  deleteBatch,
+  DRAFT_STATE_LABELS,
+  loadCurrentBatch,
+  loadUseTemplate,
+  newBatch,
+  queuedContactIds,
+  saveBatch,
+  setCurrentBatch,
+  setUseTemplate,
+  type Draft,
+  type DraftBatch,
+} from "@/utils/draftStore";
+import { draftingRequests, loadBudget, loadUsage, nextReset, type Usage } from "@/utils/geminiUsage";
+import { loadReadiness, loadTemplate, openProfilePage, type Readiness } from "@/utils/profileStore";
+import { requestsLine } from "@/utils/requestsLine";
+import { loadOverrides, loadResearch, openResearchPage, STATUS_LABELS, type CompanyResearch } from "@/utils/researchStore";
+import { loadGeminiKey, loadSendSettings } from "@/utils/settings";
+import type { EmailTemplate } from "@/utils/template";
+import { DraftReview } from "./DraftReview";
+
+interface Data {
+  key: string;
+  readiness: Readiness;
+  template: EmailTemplate | null;
+  usage: Usage;
+  budget: number;
+  dailyCap: number;
+  routed: RoutedCompany[];
+  records: Record<string, CompanyResearch | null>;
+  batch: DraftBatch | null;
+  hasContacts: boolean;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+type Included = RoutedContact & { route: Exclude<RoutedContact["route"], { kind: "left_out" }> };
+
+export function DraftsApp() {
+  const [data, setData] = useState<Data | null>(null);
+  const [running, setRunning] = useState<null | "drafts" | "lines">(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const cancel = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const [key, readiness, template, usage, budget, settings, all, overrides, queued, useTemplate, batch] = await Promise.all([
+      loadGeminiKey(),
+      loadReadiness(),
+      loadTemplate(),
+      loadUsage(),
+      loadBudget(),
+      loadSendSettings(),
+      loadAllContacts(),
+      loadOverrides(),
+      queuedContactIds(),
+      loadUseTemplate(),
+      loadCurrentBatch(),
+    ]);
+    const now = new Date();
+    const records: Record<string, CompanyResearch | null> = {};
+    const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, useTemplate, now });
+    await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
+    for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
+    const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now });
+    setData({ key, readiness, template, usage, budget, dailyCap: settings.dailySends, routed, records, batch, hasContacts: all.some((x) => x.contact.selected) });
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  if (!data) return <main className="wide" aria-busy="true">Loading…</main>;
+
+  const run = async (kind: "drafts" | "lines", batchId: string) => {
+    setMessage(null);
+    cancel.current = false;
+    setRunning(kind);
+    let r: DraftRunResult;
+    try {
+      const go = kind === "drafts" ? runDrafting : runPersonalLines;
+      r = await go(data.key, batchId, { cancelled: () => cancel.current, onSaved: (b) => setData((d) => (d ? { ...d, batch: b } : d)) });
+    } finally {
+      setRunning(null);
+    }
+    setMessage(runSummary(r, kind));
+    await refresh();
+  };
+
+  const create = async (included: Included[]) => {
+    const b = await saveBatch(newBatch(included, data.template));
+    await setCurrentBatch(b.id);
+    setData({ ...data, batch: b });
+    if (toDraft(b).length > 0 && data.key && data.readiness.ready) await run("drafts", b.id);
+    else await refresh();
+  };
+
+  return (
+    <main className="wide">
+      <h1>Drafts</h1>
+      <p className="muted">
+        One email per contact selected for campaigns: an AI draft where the company's research is ready, otherwise your template. Nothing is sent until you
+        review and approve the batch.
+      </p>
+      <UsageLine usage={data.usage} budget={data.budget} />
+      <SetupNotices data={data} />
+      {!data.hasContacts && !data.batch ? (
+        <section aria-labelledby="none-h">
+          <h2 id="none-h">No contacts selected</h2>
+          <p>Import a contact list and select contacts for campaigns first.</p>
+          <button type="button" className="primary" onClick={() => void openContactsPage()}>
+            Open contacts
+          </button>
+        </section>
+      ) : data.batch ? (
+        <BatchSection
+          data={data}
+          batch={data.batch}
+          running={running}
+          message={message}
+          onRun={(kind) => void run(kind, data.batch!.id)}
+          onStop={() => (cancel.current = true)}
+          onChanged={refresh}
+          onBatch={(b) => setData({ ...data, batch: b })}
+        />
+      ) : (
+        <NewBatch data={data} onCreate={(inc) => void create(inc)} onChanged={refresh} message={message} />
+      )}
+    </main>
+  );
+}
+
+function runSummary(r: DraftRunResult, kind: "drafts" | "lines"): { ok: boolean; text: string } {
+  const what = kind === "drafts" ? "drafted" : "personal lines added";
+  const parts = [`${r.done} ${what}`];
+  if (r.failed) parts.push(`${r.failed} couldn't be ${kind === "drafts" ? "drafted" : "written"}`);
+  let text = `${parts.join(", ")}.`;
+  if (r.stopped === "cancelled") text += ` Stopped: ${plural(r.notDone, "contact")} not done.`;
+  else if (r.stopped) text += ` Stopped: ${r.message ?? "Gemini didn't answer."}${r.notDone ? ` ${plural(r.notDone, "contact")} not done; draft them later or switch them to your template.` : ""}`;
+  const line = requestsLine(r, "drafting");
+  if (line) text += ` ${line}`;
+  return { ok: (!r.stopped || r.stopped === "cancelled") && r.failed === 0, text };
+}
+
+function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
+  const { research, drafting, profile } = usage.byKind;
+  return (
+    <p className={usage.exhausted ? "warning" : "muted"}>
+      Gemini requests today: {usage.requests} of your {budget} (research {research}, drafting {drafting}, resume {profile}).
+      {usage.exhausted && " Gemini says today's limit is used up; it resets at midnight Pacific time."}
+    </p>
+  );
+}
+
+function SetupNotices({ data }: { data: Data }) {
+  const r = data.readiness;
+  const missing = [!r.profile && "confirm your profile", !r.sample && "save a sample email", !r.preferences && "save your preferences"].filter(Boolean);
+  return (
+    <>
+      {missing.length > 0 && (
+        <p className="warning">
+          AI drafts need you to {missing.join(", ")}.{" "}
+          <button type="button" className="link" onClick={() => void openProfilePage()}>
+            Open profile
+          </button>
+        </p>
+      )}
+      {!data.template && (
+        <p className="warning">
+          No email template yet: contacts whose research is thin, failed or missing can't be drafted until you save one.{" "}
+          <button type="button" className="link" onClick={() => void openProfilePage("template")}>
+            Write a template
+          </button>
+        </p>
+      )}
+      {!data.key && (
+        <p className="warning">
+          Add your Gemini API key in{" "}
+          <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+            Settings
+          </button>{" "}
+          for AI drafts.
+        </p>
+      )}
+    </>
+  );
+}
+
+function routeText(c: RoutedContact): string {
+  if (c.route.kind === "ai") return c.route.staleSince ? "AI draft (research is over 30 days old)" : "AI draft";
+  if (c.route.kind === "template") return TEMPLATE_REASON_LABELS[c.route.reason];
+  return LEFT_OUT_LABELS[c.route.reason];
+}
+
+function NewBatch({ data, onCreate, onChanged, message }: { data: Data; onCreate: (inc: Included[]) => void; onChanged: () => Promise<void>; message: { ok: boolean; text: string } | null }) {
+  const eligible = data.routed.flatMap((c) => c.contacts).filter((c): c is Included => c.route.kind !== "left_out");
+  const limit = batchLimit(data.dailyCap);
+  const included = eligible.slice(0, limit);
+  const ai = included.filter((c) => c.route.kind === "ai").length;
+  const requests = draftingRequests(ai);
+  const left = data.usage.exhausted ? 0 : Math.max(0, data.budget - data.usage.requests);
+  const leftOut = data.routed.flatMap((c) => c.contacts).filter((c) => c.route.kind === "left_out");
+
+  return (
+    <>
+      <section aria-labelledby="companies-h">
+        <h2 id="companies-h">Companies</h2>
+        <ul className="lists">
+          {data.routed.map((rc) => {
+            const notResearched = rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched");
+            const chosenTemplate = rc.contacts.some((c) => c.route.kind === "template" && c.route.reason === "not_researched");
+            const rec = rc.record && rc.record.domain === rc.company.domain ? rc.record : null;
+            return (
+              <li key={rc.company.key}>
+                <div className="company-head">
+                  <strong>{rc.company.name}</strong> <span className="muted">{rc.company.domain ?? "no website"}</span>{" "}
+                  {rec?.researchedAt && <span className="tag">Research: {STATUS_LABELS[rec.status]}</span>}
+                </div>
+                <ul className="plain">
+                  {rc.contacts.map((c) => (
+                    <li key={c.contactId}>
+                      {[c.fields.firstName, c.fields.lastName].filter(Boolean).join(" ") || c.email} <span className="muted">{c.email}</span> · {routeText(c)}
+                    </li>
+                  ))}
+                </ul>
+                {notResearched && (
+                  <div className="row" role="group" aria-label={`Not researched: ${rc.company.name}`}>
+                    <button type="button" onClick={() => void openResearchPage()}>
+                      Research first
+                    </button>
+                    <button type="button" onClick={() => void setUseTemplate(rc.company.key, true).then(onChanged)}>
+                      Use template
+                    </button>
+                  </div>
+                )}
+                {chosenTemplate && (
+                  <button type="button" className="link" onClick={() => void setUseTemplate(rc.company.key, false).then(onChanged)}>
+                    Don't use the template for {rc.company.name}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {leftOut.length > 0 && (
+          <p className="muted">
+            {plural(leftOut.length, "contact")} left out of this batch (see the reason next to each).
+          </p>
+        )}
+      </section>
+      <section aria-labelledby="new-h">
+        <h2 id="new-h">New batch</h2>
+        <div className="notice" aria-label="Drafting estimate">
+          <p>
+            {plural(included.length, "email")}: {ai} AI {ai === 1 ? "draft" : "drafts"}, {included.length - ai} from your template.
+          </p>
+          <p>
+            Drafting: about {plural(requests, "request")} ({plural(ai, "AI draft")}, 5 per request). Template drafts use none. Used today: {data.usage.requests} of
+            your {data.budget}.
+          </p>
+          {eligible.length > limit && (
+            <p>
+              A batch holds at most {limit} emails (3 days at {data.dailyCap} a day); the other {eligible.length - limit} can go in the next batch.
+            </p>
+          )}
+          {requests > left && (
+            <p className="warning">
+              That's more than the {plural(left, "request")} left today. Drafting stops at your budget; the rest can be drafted after the reset (
+              {nextReset(new Date()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} your time) or switched to your template.
+            </p>
+          )}
+        </div>
+        <button type="button" className="primary" disabled={included.length === 0} onClick={() => onCreate(included)}>
+          Create {plural(included.length, "draft")}
+        </button>
+        {message && (
+          <p role={message.ok ? "status" : "alert"} className={message.ok ? "status" : "error"}>
+            {message.text}
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function BatchSection(props: {
+  data: Data;
+  batch: DraftBatch;
+  running: null | "drafts" | "lines";
+  message: { ok: boolean; text: string } | null;
+  onRun: (kind: "drafts" | "lines") => void;
+  onStop: () => void;
+  onChanged: () => Promise<void>;
+  onBatch: (b: DraftBatch) => void;
+}) {
+  const { data, batch, running } = props;
+  const pending = toDraft(batch);
+  const lines = batch.drafts.filter((d) => wantsLine(d, data.records));
+  const counts = new Map<string, number>();
+  for (const d of batch.drafts) counts.set(d.state, (counts.get(d.state) ?? 0) + 1);
+  const byCompany = new Map<string, Draft[]>();
+  for (const d of batch.drafts) byCompany.set(d.company.key, [...(byCompany.get(d.company.key) ?? []), d]);
+  const canAi = !!data.key && data.readiness.ready;
+
+  return (
+    <>
+      <section aria-labelledby="batch-h">
+        <h2 id="batch-h">This batch</h2>
+        <p>
+          {plural(batch.drafts.length, "email")}:{" "}
+          {[...counts.entries()].map(([state, n]) => `${n} ${DRAFT_STATE_LABELS[state as Draft["state"]].toLowerCase()}`).join(", ")}.
+        </p>
+        <div className="row">
+          {pending.length > 0 && (
+            <button type="button" className="primary" disabled={!!running || !canAi} onClick={() => props.onRun("drafts")}>
+              Draft {plural(pending.length, "remaining email")} (about {plural(draftingRequests(pending.length), "request")})
+            </button>
+          )}
+          {lines.length > 0 && (
+            <button type="button" disabled={!!running || !canAi} onClick={() => props.onRun("lines")}>
+              Draft personal lines for {plural(lines.length, "template email")} (about {plural(draftingRequests(lines.length), "request")})
+            </button>
+          )}
+          {running && (
+            <button type="button" onClick={props.onStop}>
+              Stop after this request
+            </button>
+          )}
+          {!running && (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm("Discard this batch? Its drafts are deleted; nothing has been sent.")) void deleteBatch(batch.id).then(props.onChanged);
+              }}
+            >
+              Discard batch
+            </button>
+          )}
+        </div>
+        {running && <p className="muted">Keep this page open while Gemini drafts. Each email is saved as soon as it's ready.</p>}
+        {props.message && (
+          <p role={props.message.ok ? "status" : "alert"} className={props.message.ok ? "status" : "error"}>
+            {props.message.text}
+          </p>
+        )}
+      </section>
+      <section aria-labelledby="review-h">
+        <h2 id="review-h">Review</h2>
+        {[...byCompany.entries()].map(([key, drafts]) => (
+          <div key={key} className="company-group">
+            <h3>{drafts[0]!.company.name}</h3>
+            <ul className="lists">
+              {drafts.map((d) => (
+                <DraftReview key={d.id} batchId={batch.id} draft={d} batch={batch} template={data.template} disabled={!!running} onBatch={props.onBatch} />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
