@@ -280,41 +280,61 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 - Backlog: read the company's own Greenhouse/Lever job board page
   (M5 only notes "Careers page hosted elsewhere"; R4).
 
+## M6 – Drafting and review · in progress
+
+FR16–FR19 (with FR18 subjects), FR30 template mode with the weak-research
+fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
+(D1–D14 decided 6 Dec 2026).
+
+- [ ] Step 1: Template section on the Profile page (subject and body
+      templates, placeholders, fallbacks), example subject in the sample
+      email, storage, template and subject checks.
+- [ ] Step 2: body checks and email assembly (greeting, closing,
+      signature, opt-out, link limits, sender checks).
+- [ ] Step 3: routing contacts to AI / template / blocked; batch storage.
+- [ ] Step 4: Gemini drafting (prompt, schema, connection and claim
+      checks, batches by company, quota, timeouts with flash-lite).
+- [ ] Step 5: Drafts page: generate, estimate, progress, run summary.
+- [ ] Step 6: review: evidence, flags, accept per flag, edit, regenerate,
+      switch to template, skip, retry research later.
+- [ ] Step 7: batch approval with send-schedule estimate, `addToQueue`,
+      side-panel and Research entry points, `docs/data.md`.
+- [ ] In-browser run with a real key on a few contacts (DEV_MODE on).
+
+Planning notes kept from before the design:
+
+- **Template mode (FR30)**, planned, not built: the user writes one
+  subject and body with `{first_name}`, `{last_name}`, `{company}`,
+  `{job_title}` and optional `{personal_line}`; filled per contact from
+  the imported list. Contacts missing a used field are flagged, and the
+  user picks skip or a fallback per placeholder (e.g. "Hi there,"); a raw
+  placeholder is never sent. Same review, batch approval, opt-out line,
+  link limits (2 per email, 1 in the signature), daily cap and gap as AI
+  drafts. Review warns when many contacts get an identical body and
+  suggests filling `{personal_line}`. Needs a design with the rest of M6.
+- **Fallback for weak research (FR30):** contacts whose company research
+  is Failed, None or Thin get the user's template filled with
+  `{first_name}`, `{company}` etc., never the sample email (style guide
+  only). Review labels them "Template (research failed/thin)"; per
+  contact: use template, retry research later, or skip. Same opt-out
+  line, link limits, cap and batch approval.
+- **Subjects (FR18):** AI mode drafts a subject per contact from research
+  and profile; template mode uses the user's subject template with
+  placeholders; both editable in review. Checks: warn above ~60
+  characters; refuse fake "Re:"/"Fwd:" prefixes; warn on ALL CAPS words,
+  "!!!" and common spam words; flag identical subjects across many
+  contacts in one batch. Optional example subject in the sample email
+  section, used for style only.
+- **Quota budget (NFR22):** the free tier may allow only about 20
+  Gemini requests a day, below the 40/day cap. Draft several contacts per
+  request; count requests used today (from Gemini's 429 replies and our
+  own count, since the API doesn't report remaining quota) and show an
+  estimate before and during a batch; when it runs out, offer to finish
+  the rest in template mode (FR30) or wait for the reset. Contacts per
+  request and the daily budget are set in the M6 design.
+
 ## Planned
 
-- **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
-  explanation, flags for unsupported claims, batch approval. Design:
-  `docs/m6-drafting-design.md` (proposed 6 Dec 2026, decisions D1–D14
-  open).
-  - **Template mode (FR30)**, planned, not built: the user writes one
-    subject and body with `{first_name}`, `{last_name}`, `{company}`,
-    `{job_title}` and optional `{personal_line}`; filled per contact from
-    the imported list. Contacts missing a used field are flagged, and the
-    user picks skip or a fallback per placeholder (e.g. "Hi there,"); a raw
-    placeholder is never sent. Same review, batch approval, opt-out line,
-    link limits (2 per email, 1 in the signature), daily cap and gap as AI
-    drafts. Review warns when many contacts get an identical body and
-    suggests filling `{personal_line}`. Needs a design with the rest of M6.
-  - **Fallback for weak research (FR30):** contacts whose company research
-    is Failed, None or Thin get the user's template filled with
-    `{first_name}`, `{company}` etc., never the sample email (style guide
-    only). Review labels them "Template (research failed/thin)"; per
-    contact: use template, retry research later, or skip. Same opt-out
-    line, link limits, cap and batch approval.
-  - **Subjects (FR18):** AI mode drafts a subject per contact from research
-    and profile; template mode uses the user's subject template with
-    placeholders; both editable in review. Checks: warn above ~60
-    characters; refuse fake "Re:"/"Fwd:" prefixes; warn on ALL CAPS words,
-    "!!!" and common spam words; flag identical subjects across many
-    contacts in one batch. Optional example subject in the sample email
-    section, used for style only.
-  - **Quota budget (NFR22):** the free tier may allow only about 20
-    Gemini requests a day, below the 40/day cap. Draft several contacts per
-    request; count requests used today (from Gemini's 429 replies and our
-    own count, since the API doesn't report remaining quota) and show an
-    estimate before and during a batch; when it runs out, offer to finish
-    the rest in template mode (FR30) or wait for the reset. Contacts per
-    request and the daily budget are set in the M6 design.
 - **M7 – Campaign controls and outcomes (FR21, FR25–FR27, NFR21):** side-panel
   progress, pause/resume/cancel, retries, outcome tracking, opt-outs to
   exclusions.

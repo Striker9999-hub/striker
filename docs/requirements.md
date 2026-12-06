@@ -188,6 +188,17 @@ Decided on 6 December 2026 (M5 research, `docs/m5-research-design.md`):
   drafting; estimates show both parts and today's usage.
 - **Backlog:** reading the company's own Greenhouse/Lever job board page.
 
+Decided on 6 December 2026 (M6 drafting, `docs/m6-drafting-design.md`):
+
+- **D1–D14** as recommended, with these changes: contacts at companies
+  not yet researched get two actions per company, "Research first" or
+  "Use template" (D4); drafting uses `flash` and falls back to
+  `flash-lite` after a timeout (D11); approval is blocked until every
+  unsupported term is fixed or explicitly accepted, flag by flag (D12);
+  a batch may hold up to 3 days of the daily cap, with an estimated send
+  schedule (D14). Approval queues the batch in the Sheet through
+  `addToQueue`, with DEV_MODE still applying (D2).
+
 Decided on 5 December 2026 (backlog, not built):
 
 - **Warm weekend note (FR29), planned for M8:** one warm, non-business note

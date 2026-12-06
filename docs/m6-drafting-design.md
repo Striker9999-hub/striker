@@ -1,6 +1,6 @@
 # M6 – Drafting and review: design
 
-Status: **proposed, 6 Dec 2026**, waiting for decisions D1–D14 (§14).
+Status: **decided 6 Dec 2026** (§14: D1–D14, with changes to D4, D11, D12, D14).
 Covers FR16–FR19 (with the FR18 subject rules), FR30 template mode with
 the weak-research fallback, and the NFR22 quota plan. Builds on M4 (profile,
 sample email, preferences) and M5 (company research).
@@ -36,7 +36,7 @@ contacted according to the Sheet. Per contact, by its company's research:
 | Ready, stale (> 30 days) | see **D3** | AI draft · research from 3 Oct |
 | Thin, None, Failed, no website | Template (FR30) | Template (research failed/thin) |
 | Held (identity unresolved) | none: blocked (NFR02) | Held: check the company in Research |
-| Not researched | none until researched, or template (**D4**) | Not researched |
+| Not researched | left out; per company "Research first" or "Use template" (D4) | Not researched |
 
 For "Template (research failed/thin)" contacts the user chooses per
 contact: **use template**, **retry research later** (the contact leaves the
@@ -167,7 +167,8 @@ Template section.)
   facts are sent once per request (**D10**). Profile and rules are sent
   once per request.
 - **Model:** `flash` for drafting (writing quality matters more than for
-  research; **D11**).
+  research). After a timeout, the retry uses `flash-lite` (D11: slow
+  connections).
 - **One shared counter** with research (M5): the estimate before drafting
   shows "Drafting: about 8 requests (40 contacts, 5 per request). Used
   today: 13 of your 20." Template drafts cost nothing.
@@ -198,7 +199,12 @@ raw placeholder; fake Re:/Fwd:; hiring claim without a fresh opening; more
 than 2 links (or more than 1 in the signature); empty subject or body; held
 company; a check the sender would reject.
 
-**Warnings** (shown, approval allowed): unsupported terms; inferred facts;
+**Unsupported terms** (D12): each flagged term blocks approval until the
+draft is edited so it's gone, or the user accepts that flag ("Accept:
+Kubernetes is right"). Acceptance is per flag and is reset if the draft is
+regenerated.
+
+**Warnings** (shown, approval allowed): inferred facts;
 stale research; subject length, caps, "!!!", spam words; identical subjects
 or bodies; the greeting's name doesn't match the contact's first name.
 
@@ -208,15 +214,19 @@ Manual edits are kept and marked "Edited".
 
 **Batch approval:** "Approve N emails" is enabled when no draft has a
 blocking flag. It asks for one confirmation ("I've reviewed these N
-emails"), records the approval time, and then queues them (**D2**).
+emails"), records the approval time, and queues them in the Sheet (D2).
+
+**Batch size** (D14): up to 3 days of the daily cap (e.g. 120 at 40/day).
+Before approving, the page shows an estimated schedule from the cap, the
+5–6 minute gap and the weekday window: "About 40 on Mon 8 Dec, 40 on Tue,
+12 on Wed (estimate; the Sheet decides)".
 
 ## 10. After approval
 
-**D2** decides whether M6 queues approved emails in the Sheet (through the
-sender's existing `addToQueue`, with the batch id and approval time) or
-stops at an approved batch saved in the browser, with queueing in M7.
-Either way: DEV_MODE and the allowlist in the Sheet still apply, and the
-sender re-checks every item.
+Approval queues the batch in the Sheet through the sender's existing
+`addToQueue`, with the batch id and approval time (D2). DEV_MODE and the
+allowlist in the Sheet still apply, and the sender re-checks every item.
+M7 adds progress, pause/resume/cancel and outcomes.
 
 ## 11. Storage and privacy
 
@@ -261,45 +271,26 @@ sender re-checks every item.
    `docs/data.md`.
 8. In-browser run with a real key on a few contacts (DEV_MODE on).
 
-## 14. Decisions
+## 14. Decisions (6 Dec 2026)
 
-Recommendations first.
-
-- **D1 – Drafts page.** A full-tab Drafts page (recommended), not the side
-  panel.
-- **D2 – Queueing in M6.** Approval queues the batch in the Sheet through
-  the existing `addToQueue` (recommended: the sender already supports it,
-  DEV_MODE protects testing, and M7 adds progress, pause and outcomes);
-  or stop at an approved batch and queue in M7.
-- **D3 – Stale Ready research.** Draft with AI and flag "research from
-  <date>" (recommended), or send those contacts to the template until
-  refreshed.
-- **D4 – Not researched yet.** Leave out of the batch with "Research
-  first" (recommended), or use the template.
-- **D5 – Sample text to Gemini.** Send only its shape, tone and call to
-  action (recommended: the sample's facts can't leak into drafts), or the
-  full text marked "style only".
-- **D6 – Job title to Gemini.** Send the contact's job title, not name or
-  email (recommended: it makes the email relevant to the recipient), or
-  send nothing about the contact.
-- **D7 – No first name.** Greeting falls back to the pattern without the
-  name ("Hello,") (recommended), or the template-style fallback the user
-  sets once.
-- **D8 – Template scope.** Template covers greeting to closing; Striker
-  adds signature and opt-out (recommended, so links and opt-out stay
-  checked), or the template is the whole email and only the opt-out is
-  added.
-- **D9 – `{personal_line}` by Gemini.** Offer "Draft personal lines" for
-  template contacts whose company has facts (recommended, costs requests,
-  shown in the estimate), or typed by the user only.
-- **D10 – Contacts per request.** Up to 5, grouped by company
-  (recommended), or a different number.
-- **D11 – Drafting model.** `flash` (recommended), or `flash-lite` as for
-  research to save time.
-- **D12 – Unsupported terms.** Flag as a warning for the user to fix or
-  accept (recommended), or block approval until fixed.
-- **D13 – Approval.** One batch confirmation after reviewing (recommended),
-  or a tick per draft before "Approve" is enabled.
-- **D14 – Batch size.** One batch is at most the remaining daily cap
-  (e.g. 40) so an approved batch can go out over the next working day
-  (recommended), or any size, queued over several days.
+- **D1:** full-tab Drafts page.
+- **D2:** approval queues the batch via `addToQueue` in M6; DEV_MODE applies.
+- **D3:** stale Ready research: AI draft flagged "research from <date>".
+- **D4:** not researched: left out of the batch, with two actions per
+  company: "Research first" (opens Research with it ticked) or "Use
+  template".
+- **D5:** only the sample's shape, tone and call to action go to Gemini.
+- **D6:** only the contact's job title goes to Gemini; never name or email.
+- **D7:** no first name: the greeting pattern without the name ("Hello,").
+- **D8:** the template covers greeting to closing; Striker adds the
+  signature and opt-out line.
+- **D9:** optional "Draft personal lines" by Gemini for template contacts
+  whose company has facts.
+- **D10:** up to 5 contacts per request, grouped by company.
+- **D11:** `flash`, falling back to `flash-lite` on the retry after a
+  timeout.
+- **D12:** unsupported terms block approval until each is fixed or
+  explicitly accepted, flag by flag.
+- **D13:** one confirmation for the batch.
+- **D14:** batches up to 3 days of the daily cap, with an estimated send
+  schedule.
