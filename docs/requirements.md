@@ -167,6 +167,19 @@ Decided on 6 December 2026 (M4 profile and M6 planning):
   batch several contacts per request, reuse company research, show the
   remaining quota, and offer template mode (FR30) when it runs out.
 
+Decided on 6 December 2026 (M5 research, `docs/m5-research-design.md`):
+
+- **R1–R10 accepted as recommended**, including
+  `optional_host_permissions: ["https://*/*"]` in the manifest (nothing
+  granted at install; one site prompt per research batch, access removed
+  after each company).
+- **Identity (FR13):** the company-name check ignores legal suffixes,
+  case and punctuation and accepts a shorter form of the list's name;
+  held companies can be confirmed together ("Confirm all checked").
+- **Quota (NFR22):** one daily Gemini counter shared by research and
+  drafting; estimates show both parts and today's usage.
+- **Backlog:** reading the company's own Greenhouse/Lever job board page.
+
 Decided on 5 December 2026 (backlog, not built):
 
 - **Warm weekend note (FR29), planned for M8:** one warm, non-business note

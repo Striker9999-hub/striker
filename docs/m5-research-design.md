@@ -1,6 +1,7 @@
 # M5 design – Company research (FR09–FR15)
 
-Status: draft for review, 6 Dec 2026. Decisions R1–R10 in §10 are open.
+Status: decided 6 Dec 2026 (R1–R10 accepted as recommended, with the
+adjustments to R4, R6 and R8 noted in §10).
 
 ## Goals
 
@@ -100,9 +101,14 @@ Not in M5: drafting (M6), the match explanation (FR17), job-board sites
 
 Checked locally before anything is sent to Gemini (R6):
 
-- **Name on the homepage:** the contact's company name (ignoring Inc, Ltd,
-  GmbH, LLC, case and accents) must appear in the homepage title,
-  `og:site_name`, or the first part of the text.
+- **Name on the homepage:** the company name from the list must match a
+  name the homepage gives itself (title segments, `og:site_name`,
+  `application-name`, a JSON-LD organisation name) or appear near the top
+  of its text. Compared ignoring legal suffixes (Inc, Ltd, LLC, LLP, PLC,
+  GmbH, AG, Co, Corp, Pty, SA, BV and others), case, accents, punctuation
+  and spaces. **A shorter form counts:** the homepage's name may be the
+  leading words of the list's name ("Acme" for "Acme Robotics
+  International"), as long as it has at least 3 letters.
 - **Redirects:** a homepage that redirects to a different domain is held,
   showing where it went (`acme.com` → `acme-holdings.com`).
 - **Parked or empty domains:** "domain for sale", "this domain is parked"
@@ -111,6 +117,8 @@ Checked locally before anything is sent to Gemini (R6):
   is shown again here.
 - **Held** companies are not sent to Gemini. The user resolves each one:
   "This is the right site", type the correct website, or "No website".
+  **"Confirm all checked"** confirms every held company the user has
+  ticked in one go; confirmed companies are researched on the next run.
   Until then, those contacts can't be drafted or sent (NFR02, enforced in
   M6).
 - **The person (FR10):** the contact's name is searched for locally in the
@@ -136,15 +144,20 @@ Checked locally before anything is sent to Gemini (R6):
   Dropped counts are shown ("3 facts dropped: quote not found").
 - **Failures:** a bad reply for a batch is retried once split into single
   companies; a company that still fails is marked "Couldn't summarise".
-- **Counting requests:** Gemini doesn't report remaining quota. Striker
-  counts its own requests per day, resetting at midnight Pacific time
-  (when Gemini's daily limits reset), and treats a 429 quota reply as
-  "used up until the reset".
-- **Before starting:** "This uses about 7 Gemini requests (25 companies, 4
-  per request). Striker has counted 3 today; your daily budget is 20." The
-  budget defaults to 20 and the user can change it in Settings (R8).
-  Research stops before exceeding it, keeping finished companies; the
-  rest can continue after the reset.
+- **One shared counter (R8):** Gemini doesn't report remaining quota, so
+  Striker counts its own requests per day in one counter shared by
+  research (M5), drafting (M6) and reading a resume (M4), resetting at
+  midnight Pacific time (when Gemini's daily limits reset). A 429 reply
+  that names a per-day quota means "used up until the reset"; any other
+  429 waits a minute and retries once. Requests are spaced at least 12 s
+  apart to stay under per-minute limits.
+- **Before starting**, the estimate shows both parts and today's usage:
+  "Research: about 7 requests (25 companies, 4 per request). Drafting
+  these 40 contacts later (M6): about 8 requests (estimate). Used today:
+  3 of your 20." The drafting part uses a provisional 5 contacts per
+  request until the M6 design sets it. The budget defaults to 20 and the
+  user can change it in Settings. Research stops before exceeding it,
+  keeping finished companies; the rest can continue after the reset.
 - **Reuse:** a company researched in the last 30 days is not researched
   again unless the user clicks Refresh (§7).
 
@@ -209,18 +222,18 @@ them too. A draft never invents company facts to fill the gap (NFR01).
   and emails do not.
 - No new logs; no URLs with query strings in error messages (NFR12).
 
-## 10. Decisions for you
+## 10. Decisions (accepted 6 Dec 2026)
 
-| # | Question | Recommended |
+| # | Question | Decided |
 | --- | --- | --- |
 | R1 | Where research runs | A Research page that stays open while it runs, saving after each company. |
 | R2 | Site access | Add `optional_host_permissions: ["https://*/*"]` (nothing granted at install); one Chrome prompt per batch for those companies only; access removed after each company is done, asked again on Refresh. |
 | R3 | Which companies | Grouped by domain from the website column, else the work-email domain; no website means no research until the user types one. |
-| R4 | Which pages | Homepage plus up to 5 same-site pages picked locally by link text and path; robots.txt respected; https HTML only; job boards (Greenhouse, Lever…) not read in M5, only noted as "Careers page hosted elsewhere". |
+| R4 | Which pages | Homepage plus up to 5 same-site pages picked locally by link text and path; robots.txt respected; https HTML only; job boards (Greenhouse, Lever…) not read in M5, only noted as "Careers page hosted elsewhere". Reading the company's own Greenhouse/Lever board page is in the backlog. |
 | R5 | Recipient research | No LinkedIn or social sites; role from the list's title; the contact's name searched locally in company pages; contact names and emails never sent to Gemini. |
-| R6 | Identity checks | Company name on the homepage, no cross-domain redirect, not parked; failures held for the user, and held contacts can't be drafted or sent. |
+| R6 | Identity checks | Company name on the homepage (legal suffixes, case and punctuation ignored; a shorter form of the list's name accepted), no cross-domain redirect, not parked; failures held for the user, with "Confirm all checked"; held contacts can't be drafted or sent. |
 | R7 | Evidence labels and freshness | Labels as in §7; single job ad or post over 12 months = inferred; openings over 60 days = inferred; research stale after 30 days. |
-| R8 | Quota | 4 companies per request, 12,000 characters each; own counter reset at midnight Pacific; daily budget default 20, editable; estimate shown before starting; stop at the budget or a 429 and continue after the reset. |
+| R8 | Quota | 4 companies per request, 12,000 characters each; one counter shared by research, drafting (and resume reading), reset at midnight Pacific; daily budget default 20, editable; the estimate shows research, drafting and today's usage; stop at the budget or a daily-quota 429 and continue after the reset. |
 | R9 | Thin research | Ready / Thin / None / Held as in §8; thin contacts drafted conservatively and marked in M6 review, with template mode offered. |
 | R10 | Domain suffixes | Short built-in list of two-part suffixes instead of bundling the full public suffix list (~200 KB). |
 

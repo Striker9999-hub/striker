@@ -229,11 +229,13 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
 ## Planned
 
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
-  reader, evidence storage with dates and confidence labels. Design draft:
-  `docs/m5-research-design.md` (decisions R1–R10 open).
+  reader, evidence storage with dates and confidence labels. Design:
+  `docs/m5-research-design.md` (R1–R10 decided 6 Dec 2026).
   - **Quota budget (NFR22):** company research is fetched and summarised
     once per company and reused for all its contacts (FR15); summaries for
     several companies go in one Gemini request where they fit.
+  - Backlog: read the company's own Greenhouse/Lever job board page
+    (M5 only notes "Careers page hosted elsewhere"; R4).
 - **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
   explanation, flags for unsupported claims, batch approval.
   - **Template mode (FR30)**, planned, not built: the user writes one
