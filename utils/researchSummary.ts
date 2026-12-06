@@ -4,7 +4,8 @@
  * - Up to 4 companies per request; pages wrapped in markers that are
  *   stripped from inside the text; the system text says pages are data.
  * - Every fact must quote the page it names; facts whose quote or URL
- *   doesn't check out are dropped (no confirmation step for research).
+ *   doesn't check out, or that say more than their quote, are dropped (no
+ *   confirmation step for research).
  * - Labels (confirmed / inferred / unknown) are decided here from the page
  *   kind, date and basis, never by Gemini.
  * - Requests count toward the shared daily counter and stop at the budget.
@@ -44,12 +45,13 @@ export const FACT_KIND_LABELS: Record<FactKind, string> = {
   person: "Contact",
 };
 
-export type DropReason = "quote_not_found" | "unknown_url" | "numbers" | "bad_fact" | "duplicate" | "over_limit";
+export type DropReason = "quote_not_found" | "unknown_url" | "numbers" | "beyond_quote" | "bad_fact" | "duplicate" | "over_limit";
 
 export const DROP_MESSAGES: Record<DropReason, string> = {
   quote_not_found: "quote not found on the page",
   unknown_url: "named a page Striker didn't send",
   numbers: "a number that isn't in its quote",
+  beyond_quote: "names something that isn't on its page",
   bad_fact: "incomplete",
   duplicate: "duplicate",
   over_limit: "over the limit",
@@ -96,8 +98,16 @@ export const RESEARCH_SYSTEM = [
   "Never record facts about individual people, never guess at anyone's personality or private life, and never add outside knowledge.",
   "For each fact, `quote` is an exact excerpt, copied character for character, of one sentence or less from the page that supports it, and `url` is that page's URL exactly as given in its '--- Page:' line.",
   "basis: 'stated' when the page says it directly; 'job_ad' when it comes only from a job listing; 'indirect' when drawn from hints rather than stated.",
-  "Write `text` as one short, neutral sentence. If `text` contains a number, the same number must appear in `quote`.",
+  "Write `text` as one short, neutral sentence that restates only what its quote says. Every name, number, product, licence or technology in `text` must appear in `quote`; if a fact needs more than that, choose a quote that contains it or leave the fact out.",
   `At most ${FACT_LIMITS.fromGemini} facts per company; prefer specific and recent ones. Return an entry for every company id, with an empty list when the pages say nothing useful.`,
+].join("\n");
+
+/** Added for a company whose facts all failed checking, on its one stricter retry. */
+export const STRICT_SYSTEM = [
+  "STRICT: an earlier answer for this company had facts that failed checking.",
+  "Copy each quote character for character from the page, as one sentence or less.",
+  "`text` may only restate what its quote says: every name, number, product, licence, technology or claim in `text` must appear in `quote`.",
+  "Leave out any fact you can't support that way; an empty list is fine.",
 ].join("\n");
 
 export interface SummaryInput {
@@ -117,7 +127,57 @@ export function researchPrompt(batch: readonly SummaryInput[]): string {
   return `Summarise each company from its pages between the markers. Use each block's id as the company id.\n\n${blocks.join("\n\n")}`;
 }
 
-const numbers = (text: string) => (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/[.,]/g, ""));
+/**
+ * Standalone numbers ("40", "1.5", "2024", "10x", "5k", "4th"). Digits that
+ * are part of a name ("37signals", "S3", "Web3", "1Password") don't count.
+ */
+const NUMBER = /(?<![\p{L}\d.,])\d+(?:[.,]\d+)*(?:x|k|m|bn|st|nd|rd|th)?(?![\p{L}\d])/giu;
+export const numbersIn = (text: string) => [...text.matchAll(NUMBER)].map((m) => m[0].toLowerCase().replace(/(?:x|k|m|bn|st|nd|rd|th)$/, "").replace(/[.,]/g, ""));
+
+const STOP = new Set(
+  (
+    "the a an and or but of to in on for with by its it is are was were be been being as at from that this these those their there they them has have had " +
+    "which who whom whose our we you your company companies business also can could will would more most new about into over than such other all any each " +
+    "both very just only not no so up out use uses used using offer offers offered offering provide provides provided providing build builds built building " +
+    "make makes made making help helps helped run runs work works based include includes including through across within around via per one two how what when where while"
+  ).split(" "),
+);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const stem = (w: string) => {
+  const l = w.toLowerCase().replace(/['’]s$/, "");
+  return l.length > 4 ? l.replace(/(?:es|s)$/, "") : l;
+};
+
+/**
+ * What a fact's text says that its quote doesn't. `terms`: names, acronyms
+ * and other capitalised terms (AGPL, SaaS, Kubernetes) missing from the
+ * quote. `loose`: most ordinary words are missing too. checkFacts drops a
+ * fact naming a term that isn't on its page at all, and labels the rest
+ * inferred with the reason.
+ */
+export function beyondQuote(text: string, quote: string, companyNames: readonly string[] = []): { terms: string[]; loose: boolean } {
+  const q = normalizeForQuote(quote);
+  const own = new Set(companyNames.flatMap((n) => normalizeForQuote(n).split(/[^\p{L}\d]+/u)).filter(Boolean));
+  const inQuote = (w: string) => new RegExp(`(?<![\\p{L}\\d])${escapeRe(normalizeForQuote(stem(w)))}`, "u").test(q);
+  const terms: string[] = [];
+  let content = 0;
+  let missing = 0;
+  const words = [...text.matchAll(/\p{L}[\p{L}\d'’+#-]*/gu)];
+  words.forEach((m, i) => {
+    const w = m[0].replace(/[-'’]+$/, "");
+    const lower = normalizeForQuote(w);
+    if (own.has(lower) || own.has(stem(w))) return;
+    const distinctive = /\p{Lu}.*\p{Lu}/u.test(w) || (i > 0 && /\p{Lu}/u.test(w));
+    if (distinctive) {
+      if (!inQuote(w)) terms.push(w);
+      return;
+    }
+    if (STOP.has(lower) || lower.length < 3) return;
+    content++;
+    if (!inQuote(w)) missing++;
+  });
+  return { terms, loose: missing >= 3 && missing * 2 > content };
+}
 const daysBetween = (a: string, now: Date) => (now.getTime() - Date.parse(`${a}T00:00:00Z`)) / 86_400_000;
 const monthYear = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const sameUrl = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
@@ -142,7 +202,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /** Checks Gemini's facts for one company against what was sent. */
-export function checkFacts(raw: unknown, input: Pick<SummaryInput, "sent" | "retrievedAt">, now: Date): { facts: Fact[]; dropped: Partial<Record<DropReason, number>> } {
+export function checkFacts(
+  raw: unknown,
+  input: Pick<SummaryInput, "sent" | "retrievedAt"> & Partial<Pick<SummaryInput, "id" | "name">>,
+  now: Date,
+): { facts: Fact[]; dropped: Partial<Record<DropReason, number>> } {
+  const names = [input.name ?? "", (input.id ?? "").split(".")[0] ?? ""].filter(Boolean);
   const dropped: Partial<Record<DropReason, number>> = {};
   const drop = (r: DropReason) => (dropped[r] = (dropped[r] ?? 0) + 1);
   const pages = input.sent.map((p) => ({ page: p, norm: normalizeForQuote(p.text) }));
@@ -172,9 +237,15 @@ export function checkFacts(raw: unknown, input: Pick<SummaryInput, "sent" | "ret
       drop("quote_not_found");
       continue;
     }
-    const inQuote = new Set(numbers(q));
-    if (!numbers(text).every((n) => inQuote.has(n))) {
+    const inQuote = new Set(numbersIn(q));
+    if (!numbersIn(text).every((n) => inQuote.has(n))) {
       drop("numbers");
+      continue;
+    }
+    const beyond = beyondQuote(text, quote, names);
+    const onPage = (t: string) => new RegExp(`(?<![\\p{L}\\d])${escapeRe(normalizeForQuote(stem(t)))}`, "u").test(hit.norm);
+    if (beyond.terms.some((t) => !onPage(t))) {
+      drop("beyond_quote");
       continue;
     }
     const key = normalizeForQuote(text);
@@ -187,7 +258,14 @@ export function checkFacts(raw: unknown, input: Pick<SummaryInput, "sent" | "ret
       continue;
     }
     seen.add(key);
-    const { label, reason } = labelFor(kind, basis, hit.page, now);
+    let { label, reason } = labelFor(kind, basis, hit.page, now);
+    if (beyond.terms.length > 0) {
+      label = "inferred";
+      reason = `names ${beyond.terms.slice(0, 3).join(", ")}, which its quote doesn't`;
+    } else if (beyond.loose && label === "confirmed") {
+      label = "inferred";
+      reason = "worded more broadly than its quote";
+    }
     const fact: Fact = { kind, text, quote, url: hit.page.url, retrievedAt: input.retrievedAt, label, origin: "research" };
     if (hit.page.publishedAt) fact.publishedAt = hit.page.publishedAt;
     if (reason) fact.reason = reason;
@@ -212,7 +290,16 @@ export function unknownFacts(input: Pick<SummaryInput, "sent" | "careersElsewher
   return out;
 }
 
-export type SummaryOutcome = { ok: true; facts: Fact[]; dropped: Partial<Record<DropReason, number>>; model: string } | { ok: false; kind: CountedKind | "missing"; message: string };
+export type SummaryOutcome =
+  | { ok: true; facts: Fact[]; dropped: Partial<Record<DropReason, number>>; model: string }
+  | { ok: false; kind: CountedKind | "missing" | "all_dropped"; message: string };
+
+/** Why each Gemini request in a run was sent (shown after the run). */
+export type RequestReason = "batch" | "split" | "shorter" | "single" | "strict" | "wait";
+export type RequestCounts = Partial<Record<RequestReason, number>>;
+
+const dropSummary = (d: Partial<Record<DropReason, number>>) =>
+  (Object.entries(d) as [DropReason, number][]).map(([r, n]) => `${n} ${DROP_MESSAGES[r]}`).join(", ");
 
 /** Swappable in tests. */
 export const summaryTransport = {
@@ -252,6 +339,8 @@ type RunStop = { stopped: StopReason | "error"; message?: string; remaining: str
  * - Timeout: a batch is split in halves (4 → 2 + 2 → 1 + 1); a single
  *   company is tried once more with half its text, then reported failed.
  * - Bad reply, too long or blocked: the batch is retried as single companies.
+ * - Every fact Gemini gave for a company failed checking: that company is
+ *   asked once more with a stricter prompt, then reported failed.
  * - Per-minute 429: waits a minute and retries once.
  * - The budget or Gemini's daily limit stops the run, returning the
  *   companies not done. Problems with the key or connection stop it too.
@@ -260,31 +349,53 @@ export async function summariseCompanies(
   key: string,
   inputs: readonly SummaryInput[],
   opts: { onResult: (id: string, outcome: SummaryOutcome) => Promise<void> | void; cancelled?: () => boolean },
-): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[] }> {
+): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[]; requests: RequestCounts }> {
   const ids = (b: readonly SummaryInput[]) => b.map((c) => c.id);
+  const requests: RequestCounts = {};
+  /** What the first answer gave for companies retried strictly. */
+  const firstTry = new Map<string, { given: number; dropped: Partial<Record<DropReason, number>> }>();
 
-  const call = async (batch: readonly SummaryInput[]) => {
+  const call = async (batch: readonly SummaryInput[], why: RequestReason, strict = false) => {
+    requests[why] = (requests[why] ?? 0) + 1;
     const wait = summaryTransport.lastAt + REQUEST_SPACING_MS - summaryTransport.now().getTime();
     if (summaryTransport.lastAt && wait > 0) await summaryTransport.sleep(wait);
     summaryTransport.lastAt = summaryTransport.now().getTime();
     return countedGenerate(
       "research",
-      { key, system: RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384, timeoutMs: researchTimeoutMs(batch.length) },
+      { key, system: strict ? `${RESEARCH_SYSTEM}\n${STRICT_SYSTEM}` : RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384, timeoutMs: researchTimeoutMs(batch.length) },
       { now: summaryTransport.now },
     );
   };
 
-  const deliver = async (batch: readonly SummaryInput[], json: unknown, model: string) => {
+  /** Reports each company; returns those whose facts were all dropped, for one stricter retry. */
+  const deliver = async (batch: readonly SummaryInput[], json: unknown, model: string, strict: boolean): Promise<SummaryInput[]> => {
     const entries = isRecord(json) && Array.isArray(json.companies) ? json.companies : [];
+    const again: SummaryInput[] = [];
     for (const c of batch) {
       const entry = entries.find((e) => isRecord(e) && e.id === c.id) as Record<string, unknown> | undefined;
       if (!entry) {
         await opts.onResult(c.id, { ok: false, kind: "missing", message: "Gemini's answer left this company out." });
         continue;
       }
+      const given = Array.isArray(entry.facts) ? entry.facts.length : 0;
       const { facts, dropped } = checkFacts(entry.facts, c, summaryTransport.now());
+      if (!strict && given > 0 && facts.length === 0) {
+        firstTry.set(c.id, { given, dropped });
+        again.push(c);
+        continue;
+      }
+      if (strict && facts.length === 0) {
+        const first = firstTry.get(c.id) ?? { given, dropped };
+        await opts.onResult(c.id, {
+          ok: false,
+          kind: "all_dropped",
+          message: `None of Gemini's ${first.given} facts held up against their quotes (${dropSummary(first.dropped)}), and a stricter retry found none either.`,
+        });
+        continue;
+      }
       await opts.onResult(c.id, { ok: true, facts, dropped, model });
     }
+    return again;
   };
 
   /** Runs parts one after another; if one stops the run, the later parts are not done. */
@@ -296,31 +407,31 @@ export async function summariseCompanies(
     return null;
   };
 
-  const attempt = async (batch: readonly SummaryInput[], shortened = false): Promise<RunStop | null> => {
+  const attempt = async (batch: readonly SummaryInput[], why: RequestReason, o: { shortened?: boolean; strict?: boolean } = {}): Promise<RunStop | null> => {
     if (opts.cancelled?.()) return { stopped: "cancelled", remaining: ids(batch) };
-    let r = await call(batch);
+    let r = await call(batch, why, o.strict);
     if (!r.ok && r.kind === "rate_limited") {
       await summaryTransport.sleep(60_000);
-      r = await call(batch);
+      r = await call(batch, "wait", o.strict);
     }
     if (r.ok) {
-      await deliver(batch, r.json, r.model);
-      return null;
+      const again = await deliver(batch, r.json, r.model, !!o.strict);
+      return inTurn(again.map((c) => [c]), (one) => attempt(one, "strict", { strict: true }));
     }
     if (STOP_ON.has(r.kind)) return { stopped: r.kind as StopReason, message: r.message, remaining: ids(batch) };
     if (ABORT_ON.has(r.kind)) return { stopped: "error", message: r.message, remaining: ids(batch) };
     if (r.kind === "timeout" && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      return inTurn([batch.slice(0, mid), batch.slice(mid)], (part) => attempt(part));
+      return inTurn([batch.slice(0, mid), batch.slice(mid)], (part) => attempt(part, "split", { strict: o.strict }));
     }
-    if (r.kind === "timeout" && !shortened) return attempt([shortenInput(batch[0]!)], true);
-    if (SPLIT_ON.has(r.kind) && batch.length > 1) return inTurn(batch.map((c) => [c]), (one) => attempt(one));
+    if (r.kind === "timeout" && !o.shortened) return attempt([shortenInput(batch[0]!)], "shorter", { shortened: true, strict: o.strict });
+    if (SPLIT_ON.has(r.kind) && batch.length > 1) return inTurn(batch.map((c) => [c]), (one) => attempt(one, "single", { strict: o.strict }));
     for (const c of batch) await opts.onResult(c.id, { ok: false, kind: r.kind, message: r.message });
     return null;
   };
 
   const batches: SummaryInput[][] = [];
   for (let i = 0; i < inputs.length; i += RESEARCH_PER_REQUEST) batches.push(inputs.slice(i, i + RESEARCH_PER_REQUEST));
-  const stop = await inTurn(batches, (b) => attempt(b));
-  return stop ?? { remaining: [] };
+  const stop = await inTurn(batches, (b) => attempt(b, "batch"));
+  return { ...(stop ?? { remaining: [] }), requests };
 }

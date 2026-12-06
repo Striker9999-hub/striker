@@ -54,7 +54,7 @@ describe("shared counter (R8)", () => {
     const e = await estimate(input, t);
     expect(e).toEqual({ research: 7, drafting: 8, usedToday: 3, budget: 20, left: 17, exhausted: false, researchFits: true });
     expect(estimateText(e, input)).toEqual([
-      "Research: about 7 requests (25 companies, 4 per request).",
+      "Research: about 7 requests (25 companies, 4 per request). Slow answers or rejected facts add requests: each retry counts.",
       "Drafting these 40 contacts later (M6): about 8 requests (estimate).",
       "Used today: 3 of your 20.",
     ]);

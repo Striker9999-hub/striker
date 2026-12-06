@@ -156,8 +156,17 @@ export function ResearchApp() {
         setRunning(false);
       }
       setMessage(runSummary(r));
-      // Back to defaults: done companies are fresh (unticked), not-done ones stay ticked.
-      forget(run.map((c) => c.key));
+      // Done companies go back to the default (fresh, so unticked); failed and
+      // not-done ones are ticked for the next try.
+      const again = new Set([...r.failed, ...r.notDone]);
+      setManual((m) => {
+        const n = new Map(m);
+        for (const c of run) {
+          if (again.has(c.key)) n.set(c.key, true);
+          else n.delete(c.key);
+        }
+        return n;
+      });
       await refresh();
       setEvents(new Map());
     });
@@ -265,6 +274,23 @@ export function ResearchApp() {
   );
 }
 
+const REQUEST_REASONS: [keyof RunResult["requests"], (n: number) => string][] = [
+  ["batch", (n) => plural(n, "batch", "batches")],
+  ["split", (n) => `${n} after a timeout split a batch`],
+  ["shorter", (n) => `${n} with shorter text after a timeout`],
+  ["single", (n) => `${n} company by company after an unusable answer`],
+  ["strict", (n) => `${n} stricter ${n === 1 ? "retry" : "retries"} after all facts were dropped`],
+  ["wait", (n) => `${n} after waiting out a per-minute limit`],
+];
+
+/** "Gemini requests this run: 8 (2 batches, 4 after a timeout split a batch, …)." */
+export function requestsLine(requests: RunResult["requests"]): string | null {
+  const total = Object.values(requests).reduce((a, b) => a + (b ?? 0), 0);
+  if (total === 0) return null;
+  const parts = REQUEST_REASONS.filter(([k]) => requests[k]).map(([k, f]) => f(requests[k]!));
+  return `Gemini requests this run: ${total} (${parts.join(", ")}).`;
+}
+
 function runSummary(r: RunResult): { ok: boolean; text: string } {
   const parts = [`${plural(r.done.length, "company", "companies")} researched`];
   if (r.held.length) parts.push(`${r.held.length} held for you to check`);
@@ -273,6 +299,8 @@ function runSummary(r: RunResult): { ok: boolean; text: string } {
   let text = `${parts.join(", ")}.`;
   if (r.stopped === "cancelled") text += ` Stopped: ${plural(r.notDone.length, "company", "companies")} not done.`;
   else if (r.stopped) text += ` Stopped: ${r.message ?? "Gemini didn't answer."} ${plural(r.notDone.length, "company", "companies")} not done; they stay ticked for next time.`;
+  const requests = requestsLine(r.requests);
+  if (requests) text += ` ${requests}`;
   return { ok: (!r.stopped || r.stopped === "cancelled") && r.failed.length === 0, text };
 }
 

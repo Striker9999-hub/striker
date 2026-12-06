@@ -87,7 +87,7 @@ describe("runResearch", () => {
     const events: RunEvent[] = [];
     const r = await runResearch(KEY, groupCompanies(contacts), { onEvent: (e) => events.push(e) });
 
-    expect(r).toEqual({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["nopage.example"], failed: ["gone.example", "noaccess.example"], notDone: [] });
+    expect(r).toEqual({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["nopage.example"], failed: ["gone.example", "noaccess.example"], notDone: [], requests: { batch: 1 } });
     expect(g.prompts).toHaveLength(1);
     // Contact names and emails never go to Gemini (R5).
     expect(g.prompts[0]).not.toContain("Ann Lee");
@@ -186,5 +186,16 @@ describe("runResearch", () => {
     const r = await runResearch(KEY, companies);
     expect(r.done).toEqual(["acme.example"]);
     expect((await loadResearch("acme.example"))!.status).toBe("ready");
+  });
+
+  it("marks a company failed, not nothing found, when all its facts are dropped twice", async () => {
+    siteTransport.fetch = fakeSiteFetch(ROUTES).fetch;
+    const bad = () => geminiReply({ companies: [{ id: "acme.example", facts: [{ kind: "product", text: "Acme has 400 robots.", quote: "Acme Robotics builds warehouse robots.", url: "https://acme.example/", basis: "stated" }] }] });
+    useFakeGemini([bad(), bad()]);
+    const r = await runResearch(KEY, groupCompanies(contacts).filter((c) => c.key === "acme.example"));
+    expect(r).toMatchObject({ failed: ["acme.example"], none: [], requests: { batch: 1, strict: 1 } });
+    expect((await loadResearch("acme.example"))!).toMatchObject({ status: "failed", note: expect.stringContaining("held up against their quotes") });
+    // Its pages are kept for the next try.
+    expect(await keptPages("acme.example", "acme.example")).not.toBeNull();
   });
 });

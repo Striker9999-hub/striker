@@ -118,7 +118,7 @@ export async function estimate(input: { companies: number; contactsToDraft: numb
 export function estimateText(e: Estimate, input: { companies: number; contactsToDraft: number }): string[] {
   const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   return [
-    `Research: about ${s(e.research, "request")} (${s(input.companies, "company", "companies")}, ${RESEARCH_PER_REQUEST} per request).`,
+    `Research: about ${s(e.research, "request")} (${s(input.companies, "company", "companies")}, ${RESEARCH_PER_REQUEST} per request). Slow answers or rejected facts add requests: each retry counts.`,
     `Drafting these ${s(input.contactsToDraft, "contact")} later (M6): about ${s(e.drafting, "request")} (estimate).`,
     e.exhausted ? `Used today: ${e.usedToday}. Gemini says today's limit is used up.` : `Used today: ${e.usedToday} of your ${e.budget}.`,
   ];

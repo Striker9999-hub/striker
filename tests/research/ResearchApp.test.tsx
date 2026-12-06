@@ -109,7 +109,7 @@ describe("Research page", () => {
     render(<ResearchApp />);
     await user.click(await screen.findByRole("button", { name: "Research 2 companies" }));
     expect(requested).toEqual([["https://*.acme.example/*", "https://*.beta.example/*"]]);
-    expect((await screen.findByRole("status")).textContent).toBe("1 company researched, 1 held for you to check.");
+    expect((await screen.findByRole("status")).textContent).toBe("1 company researched, 1 held for you to check. Gemini requests this run: 1 (1 batch).");
     expect(g.prompts).toHaveLength(1);
     expect(granted.size).toBe(0);
 
@@ -191,7 +191,9 @@ describe("Research page", () => {
     const user = userEvent.setup();
     render(<ResearchApp />);
     await user.click(await screen.findByRole("button", { name: "Research 2 companies" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("0 companies researched, 1 held for you to check, 1 failed and stay ticked to try again.");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "0 companies researched, 1 held for you to check, 1 failed and stay ticked to try again. Gemini requests this run: 2 (1 batch, 1 with shorter text after a timeout).",
+    );
     await waitFor(() => expect(within(row("Acme Robotics")).getByText(/^Failed — try again · /)).toBeTruthy());
     expect((within(row("Acme Robotics")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
     await user.click(within(row("Acme Robotics")).getByText("Details"));
@@ -213,7 +215,7 @@ describe("Research page", () => {
     ]);
     const fetched = requested.length;
     await user.click(screen.getByRole("button", { name: "Research 1 company" }));
-    expect((await screen.findByRole("status")).textContent).toBe("1 company researched.");
+    expect((await screen.findByRole("status")).textContent).toBe("1 company researched. Gemini requests this run: 1 (1 batch).");
     // Pages from the first try were reused: no new Chrome prompt.
     expect(requested.length).toBe(fetched);
     expect(g.prompts).toHaveLength(1);

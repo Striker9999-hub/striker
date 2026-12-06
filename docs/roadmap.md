@@ -257,6 +257,13 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
       new "Failed — try again" status (stays ticked) instead of "None";
       a retry reuses the pages already read (session memory, no new
       prompt).
+- [x] Fixes from the second Chrome run (6 Dec 2026): numbers inside names
+      (37signals) no longer drop facts; claims must stay within their
+      quote (terms off the page dropped, on the page but not in the quote
+      flagged inferred); all facts dropped → one stricter retry, then
+      Failed; failed companies ticked after a run; requests per run shown
+      by reason; setup's pace step and Options never overwrite the
+      Sheet's cap without the user choosing.
 - [ ] In-browser run with a real Gemini key on a few real company sites:
       Chrome's site prompt, ready / thin / held results, quotes and links,
       a held company confirmed, a typed website, the budget stop.

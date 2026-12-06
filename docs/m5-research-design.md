@@ -147,6 +147,20 @@ Checked locally before anything is sent to Gemini (R6):
   isn't found, or whose URL wasn't one of that company's pages, is
   dropped, not flagged; there's no user confirmation step for research.
   Dropped counts are shown ("3 facts dropped: quote not found").
+  Added after the second Chrome run (6 Dec 2026):
+  - Numbers: only standalone numbers count ("40", "2004", "10x"); digits
+    inside a name ("37signals", "S3", "Web3") don't.
+  - The claim must stay within its quote. Gemini is told so, and Striker
+    checks the names, acronyms and other capitalised terms in the text: a
+    term that isn't on the page at all drops the fact; a term on the page
+    but not in the quote labels it inferred ("names AGPL, SaaS, which its
+    quote doesn't"). Text whose ordinary words mostly aren't in the quote
+    is labelled inferred too.
+  - If every fact Gemini gave for a company is dropped, that company is
+    asked once more with a stricter prompt; if that still yields nothing,
+    it's **Failed — try again**, not "None".
+  - After a run, the summary says how many requests it used and why
+    (batches, splits after timeouts, shorter retries, stricter retries).
 - **Failures** (changed 6 Dec 2026 after the first Chrome run, where every
   request timed out on a slow connection):
   - Each request may take 90 s plus 30 s per company (1 → 2 min,

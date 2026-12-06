@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { loadUsage, saveBudget } from "@/utils/geminiUsage";
 import {
+  beyondQuote,
   checkFacts,
+  numbersIn,
+  STRICT_SYSTEM,
   labelFor,
   researchPrompt,
   researchTimeoutMs,
@@ -90,6 +93,51 @@ describe("checkFacts", () => {
   });
 });
 
+describe("numbers and claims beyond the quote", () => {
+  it("counts standalone numbers, not digits inside names", () => {
+    expect(numbersIn("37signals makes Basecamp; S3, Web3 and 1Password are names.")).toEqual([]);
+    expect(numbersIn("Founded in 2004, 40 staff, 1.5M users, 10x faster, its 4th office.")).toEqual(["2004", "40", "15", "10", "4"]);
+  });
+
+  it("keeps a 37signals fact whose quote doesn't repeat the name", () => {
+    const sent = [{ url: "https://37signals.com/", kind: "home" as const, title: "", text: "We make Basecamp and HEY, and we've been profitable every year since 1999." }];
+    const r = checkFacts(
+      [
+        { kind: "product", text: "37signals makes Basecamp and HEY.", quote: "We make Basecamp and HEY", url: "https://37signals.com/", basis: "stated" },
+        { kind: "news", text: "37signals has been profitable since 1999.", quote: "we've been profitable every year since 1999", url: "https://37signals.com/", basis: "stated" },
+      ],
+      { id: "37signals.com", name: "37signals", sent, retrievedAt: NOW.toISOString() },
+      NOW,
+    );
+    expect(r.facts.map((f) => f.text)).toEqual(["37signals makes Basecamp and HEY.", "37signals has been profitable since 1999."]);
+    expect(r.dropped).toEqual({});
+  });
+
+  it("drops or flags a fact that names things its quote doesn't (the Plausible case)", () => {
+    expect(beyondQuote("Publishes Plausible Community Edition as an AGPL open source SaaS project.", "Introducing Plausible Community Edition", ["Plausible"]).terms).toEqual(["AGPL", "SaaS"]);
+    const fact = { kind: "engineering", text: "Publishes Plausible Community Edition as an AGPL open source SaaS project.", quote: "Introducing Plausible Community Edition", url: "https://plausible.io/blog/ce", basis: "stated" };
+    const page = (text: string) => [{ url: "https://plausible.io/blog/ce", kind: "blog" as const, title: "", text, publishedAt: "2026-10-01" }];
+    const meta = { id: "plausible.io", name: "Plausible", retrievedAt: NOW.toISOString() };
+    // AGPL and SaaS aren't on the page at all: dropped.
+    const off = checkFacts([fact], { ...meta, sent: page("Introducing Plausible Community Edition. Self-host it on your own server.") }, NOW);
+    expect(off.facts).toEqual([]);
+    expect(off.dropped).toEqual({ beyond_quote: 1 });
+    // They're on the page, just not in the quote: kept, flagged as inferred.
+    const on = checkFacts([fact], { ...meta, sent: page("Introducing Plausible Community Edition. It is AGPL licensed, unlike our SaaS.") }, NOW);
+    expect(on.facts[0]).toMatchObject({ label: "inferred", reason: "names AGPL, SaaS, which its quote doesn't" });
+  });
+
+  it("keeps close paraphrases and labels loose wording inferred", () => {
+    expect(beyondQuote("Builds warehouse robots.", "Acme Robotics builds warehouse robots.", ["Acme Robotics"])).toEqual({ terms: [], loose: false });
+    expect(beyondQuote("Uses Kafka for telemetry.", "We use Kafka for telemetry", [])).toEqual({ terms: [], loose: false });
+    expect(beyondQuote("Its planner is written in Rust.", "Our planner is written in Rust.", [])).toEqual({ terms: [], loose: false });
+    expect(beyondQuote("Serves hospitals, clinics and pharmacies nationwide.", "We work with hospitals.", [])).toEqual({ terms: [], loose: true });
+    const sent = [{ url: "https://a.com/", kind: "home" as const, title: "", text: "We work with hospitals." }];
+    const r = checkFacts([{ kind: "product", text: "Serves hospitals, clinics and pharmacies nationwide.", quote: "We work with hospitals", url: "https://a.com/", basis: "stated" }], { sent, retrievedAt: NOW.toISOString() }, NOW);
+    expect(r.facts[0]).toMatchObject({ label: "inferred", reason: "worded more broadly than its quote" });
+  });
+});
+
 describe("unknownFacts", () => {
   it("records unknown hiring status and engineering activity", () => {
     const sent = [{ url: "https://a.com/", kind: "home" as const, title: "", text: "x" }];
@@ -124,7 +172,7 @@ describe("summariseCompanies", () => {
     const ids = ["a.com", "b.com", "c.com", "d.com", "e.com"];
     const g = useFakeGemini([good(ids.slice(0, 4)), good(["e.com"])]);
     const { out, results } = await run(ids.map((id) => input(id)));
-    expect(out).toEqual({ remaining: [] });
+    expect(out).toEqual({ remaining: [], requests: { batch: 2 } });
     expect(g.prompts).toHaveLength(2);
     expect(g.prompts[0]!.match(/<<<PAGES/g)).toHaveLength(4);
     expect(slept).toEqual([12_000]);
@@ -140,7 +188,7 @@ describe("summariseCompanies", () => {
     const ids = ["a.com", "b.com", "c.com", "d.com"];
     const g = useFakeGemini([TIMEOUT, good(["a.com", "b.com"]), TIMEOUT, TIMEOUT, good(["c.com"]), good(["d.com"])]);
     const { out, results } = await run(ids.map((id) => input(id)));
-    expect(out).toEqual({ remaining: [] });
+    expect(out).toEqual({ remaining: [], requests: { batch: 1, split: 4, shorter: 1 } });
     expect(results.map(([id, o]) => [id, o.ok])).toEqual(ids.map((id) => [id, true]));
     // 4 → 2 + 2; c+d timed out → c alone timed out → c with half its text; then d.
     expect(g.timeouts.filter((t) => t > 15_000)).toEqual([210_000, 150_000, 150_000, 120_000, 120_000, 120_000]);
@@ -151,7 +199,7 @@ describe("summariseCompanies", () => {
   it("reports a company failed when its shorter retry times out too", async () => {
     const g = useFakeGemini([TIMEOUT, TIMEOUT]);
     const { out, results } = await run([input("a.com")]);
-    expect(out).toEqual({ remaining: [] });
+    expect(out).toEqual({ remaining: [], requests: { batch: 1, shorter: 1 } });
     expect(results).toEqual([["a.com", { ok: false, kind: "timeout", message: "Gemini didn't answer in time. Try again." }]]);
     expect(g.left()).toBe(0);
   });
@@ -167,6 +215,38 @@ describe("summariseCompanies", () => {
   it("shortens a company's text at a line break", () => {
     const long = input("a.com", { text: `${"x".repeat(50)}\n${"y".repeat(50)}\n${"z".repeat(50)}` });
     expect(shortenInput(long).text).toBe("x".repeat(50));
+  });
+
+  it("asks once more, strictly, when every fact for a company was dropped", async () => {
+    const bad = (id: string) => geminiReply({ companies: [{ id, facts: [{ kind: "product", text: "Has 400 robots.", quote: "builds warehouse robots", url: `https://${id}/`, basis: "stated" }] }] });
+    const g = useFakeGemini([bad("a.com"), good(["a.com"])]);
+    const { out, results } = await run([input("a.com")]);
+    expect(out.requests).toEqual({ batch: 1, strict: 1 });
+    expect(results.map(([id, o]) => [id, o.ok])).toEqual([["a.com", true]]);
+    expect(g.prompts).toHaveLength(2);
+  });
+
+  it("reports failed, not nothing found, when the strict retry has nothing either", async () => {
+    const bad = geminiReply({ companies: [{ id: "a.com", facts: [{ kind: "product", text: "Has 400 robots.", quote: "builds warehouse robots", url: "https://a.com/", basis: "stated" }] }] });
+    useFakeGemini([bad, geminiReply({ companies: [{ id: "a.com", facts: [] }] })]);
+    const { results } = await run([input("a.com")]);
+    expect(results).toEqual([
+      ["a.com", { ok: false, kind: "all_dropped", message: "None of Gemini's 1 facts held up against their quotes (1 a number that isn't in its quote), and a stricter retry found none either." }],
+    ]);
+  });
+
+  it("sends the strict instructions only on the retry", async () => {
+    const bodies: string[] = [];
+    const bad = geminiReply({ companies: [{ id: "a.com", facts: [{ kind: "product", text: "Has 400 robots.", quote: "builds warehouse robots", url: "https://a.com/", basis: "stated" }] }] });
+    useFakeGemini([bad, good(["a.com"])]);
+    const { geminiTransport } = await import("@/utils/gemini");
+    const inner = geminiTransport.fetch;
+    geminiTransport.fetch = async (u, init) => {
+      if (!u.includes("/models?")) bodies.push(String(init?.body));
+      return inner(u, init);
+    };
+    await run([input("a.com")]);
+    expect(bodies.map((b) => b.includes(STRICT_SYSTEM.split("\n")[0]!))).toEqual([false, true]);
   });
 
   it("retries a bad batch as single companies", async () => {
@@ -217,6 +297,6 @@ describe("summariseCompanies", () => {
   it("can be cancelled between batches", async () => {
     useFakeGemini([good(["a.com", "b.com", "c.com", "d.com"])]);
     const { out } = await run(["a.com", "b.com", "c.com", "d.com", "e.com"].map((id) => input(id)), 4);
-    expect(out).toEqual({ stopped: "cancelled", remaining: ["e.com"] });
+    expect(out).toEqual({ stopped: "cancelled", remaining: ["e.com"], requests: { batch: 1 } });
   });
 });
