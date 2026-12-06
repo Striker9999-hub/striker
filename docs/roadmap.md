@@ -229,7 +229,8 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
 ## Planned
 
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
-  reader, evidence storage with dates and confidence labels.
+  reader, evidence storage with dates and confidence labels. Design draft:
+  `docs/m5-research-design.md` (decisions R1–R10 open).
   - **Quota budget (NFR22):** company research is fetched and summarised
     once per company and reused for all its contacts (FR15); summaries for
     several companies go in one Gemini request where they fit.
