@@ -283,7 +283,9 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 ## Planned
 
 - **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
-  explanation, flags for unsupported claims, batch approval.
+  explanation, flags for unsupported claims, batch approval. Design:
+  `docs/m6-drafting-design.md` (proposed 6 Dec 2026, decisions D1–D14
+  open).
   - **Template mode (FR30)**, planned, not built: the user writes one
     subject and body with `{first_name}`, `{last_name}`, `{company}`,
     `{job_title}` and optional `{personal_line}`; filled per contact from
