@@ -257,6 +257,9 @@ describe("OptionsApp: connection (M3)", () => {
     expect(prompt.textContent).toMatch(/Sheet: 10\/day.*10:00–17:00/);
     expect(prompt.textContent).toMatch(/This browser: 40\/day/);
     expect(t.calls).toHaveLength(1); // only getStatus: nothing pushed yet
+    // Saving the form is blocked until the user picks which settings to keep.
+    expect(screen.getByRole("button", { name: "Save sending settings" })).toHaveProperty("disabled", true);
+    expect(screen.getByText(/Choose which settings to keep above first/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Use the Sheet's values" }));
     await screen.findByText("Using your Sheet's values.");

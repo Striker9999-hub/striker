@@ -318,8 +318,10 @@ function Connect({ conn, next }: StepProps) {
 
 function Pace({ conn, next }: StepProps) {
   const id = useId();
+  /** What the connected Sheet uses now: never overwritten without the user changing it here. */
+  const sheet = conn.status?.settings;
   const [isNew, setIsNew] = useState<boolean | null>(null);
-  const [cap, setCap] = useState("");
+  const [cap, setCap] = useState(sheet ? String(sheet.dailySends) : "");
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<SenderError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -330,12 +332,22 @@ function Pace({ conn, next }: StepProps) {
     setSaved(null);
   };
 
+  /** Keeps the Sheet as it is: nothing is sent to it. */
+  async function keep() {
+    if (!sheet) return;
+    const final = await saveSendSettings(sheet);
+    await recordStartingCap(final.dailySends);
+    setCap(String(final.dailySends));
+    setSaved(describeSettings(final));
+  }
+
   async function save() {
+    if (sheet && Number(cap) === sheet.dailySends) return keep();
     setBusy(true);
     setError(null);
     try {
       // The Sheet is the source of truth: change only the daily cap.
-      const base = conn.status?.settings ?? (await loadSendSettings());
+      const base = sheet ?? (await loadSendSettings());
       const local = await saveSendSettings({ ...base, dailySends: Number(cap) });
       const r = await conn.pushSettings(local);
       if (!r.ok) {
@@ -351,8 +363,20 @@ function Pace({ conn, next }: StepProps) {
     }
   }
 
+  const changes = sheet !== undefined && cap.trim() !== "" && Number(cap) !== sheet.dailySends;
+
   return (
     <>
+      {sheet && (
+        <div className="notice" role="group" aria-label="Your Sheet's pace">
+          <p>
+            Your Sheet is set to <strong>{sheet.dailySends} emails a day</strong>. Keep it, or choose a new pace below.
+          </p>
+          <button type="button" className="primary" onClick={() => void keep()} disabled={busy}>
+            Keep {sheet.dailySends} a day
+          </button>
+        </div>
+      )}
       <fieldset>
         <legend>Is this Gmail account new, or rarely used for sending?</legend>
         <label>
@@ -385,7 +409,7 @@ function Pace({ conn, next }: StepProps) {
             }}
           />
           <button type="button" onClick={() => void save()} disabled={busy}>
-            {busy ? "Saving…" : "Save to my Sheet"}
+            {busy ? "Saving…" : changes ? `Change my Sheet from ${sheet!.dailySends} to ${cap} a day` : "Save to my Sheet"}
           </button>
         </>
       )}

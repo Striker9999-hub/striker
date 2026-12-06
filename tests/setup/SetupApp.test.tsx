@@ -56,10 +56,11 @@ describe("SetupApp", () => {
     await click(user, "Next");
 
     expect(heading()).toMatch(/Sending pace/);
+    expect(screen.getByRole("group", { name: "Your Sheet's pace" }).textContent).toMatch(/set to 40 emails a day/);
     await user.click(screen.getByLabelText("Yes"));
     expect(screen.getByLabelText("Emails per day")).toHaveProperty("value", "10");
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
-    await click(user, "Save to my Sheet");
+    await click(user, "Change my Sheet from 40 to 10 a day");
     await screen.findByText(/Saved\. Your sender now uses: 10\/day/);
     // Only the cap changed: the Sheet's other settings were kept.
     expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 10, sendWindow: { start: "10:00" } } });
@@ -86,6 +87,25 @@ describe("SetupApp", () => {
     expect(p?.completed).toEqual(["welcome", "copy", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"]);
     expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "pushSettings", "sendTestEmail"]);
   }, 30_000);
+
+  it("keeps the Sheet's pace on a new setup without sending anything to it", async () => {
+    const user = userEvent.setup();
+    const sheet = clampSendSettings({ dailySends: 10, sendWindow: { start: "10:00" } });
+    await connectSender({ code: CODE });
+    await saveSetupStep(await loadSetupProgress(), "connect", "pace");
+    const t = fakeTransport([{ ok: true, data: status({ settings: sheet }) }]);
+    render(<SetupApp />);
+    const group = await screen.findByRole("group", { name: "Your Sheet's pace" });
+    expect(group.textContent).toMatch(/set to 10 emails a day/);
+    // Picking "No" suggests 40, but only an explicit change would be sent.
+    await user.click(screen.getByLabelText(/No, I send email/));
+    expect(screen.getByRole("button", { name: "Change my Sheet from 10 to 40 a day" })).toBeTruthy();
+    await click(user, "Keep 10 a day");
+    await screen.findByText(/Saved\. Your sender now uses: 10\/day/);
+    expect(t.calls.map((c) => c.body!.action)).not.toContain("pushSettings");
+    expect((await loadSendSettings()).dailySends).toBe(10);
+    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: 10 });
+  });
 
   it("resumes at the saved step, and earlier steps stay reachable", async () => {
     const user = userEvent.setup();

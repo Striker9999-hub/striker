@@ -468,9 +468,14 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
         <p id={`${id}-tzhelp`} className="muted">
           Used when a contact's time zone is unknown. Leave blank to use your Google Sheet's time zone.
         </p>
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={differs} aria-describedby={differs ? `${id}-choose` : undefined}>
           Save sending settings
         </button>
+        {differs && (
+          <p id={`${id}-choose`} className="muted">
+            Choose which settings to keep above first, so your Sheet is never overwritten by mistake.
+          </p>
+        )}
         {pushError && <SenderErrorMessage error={pushError} />}
         {status && (
           <div role="status">
