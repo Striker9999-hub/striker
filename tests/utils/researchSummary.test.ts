@@ -21,6 +21,7 @@ let slept: number[] = [];
 beforeEach(() => {
   fakeBrowser.reset();
   slept = [];
+  summaryTransport.lastAt = 0;
   let t = NOW.getTime();
   summaryTransport.now = () => new Date(t);
   summaryTransport.sleep = async (ms) => {

@@ -541,7 +541,7 @@ export function companyText(pages: readonly ReadPage[], maxChars: number = READ_
   const parts: string[] = [];
   for (const p of usable) {
     const n = share.get(p.url) ?? 0;
-    if (n < 40) continue;
+    if (n === 0 || n < Math.min(40, p.text.length)) continue;
     let text = p.text.slice(0, n);
     if (n < p.text.length) text = text.replace(/\s+\S*$/, "");
     sent.push({ url: p.url, kind: p.kind, title: p.title, ...(p.publishedAt ? { publishedAt: p.publishedAt } : {}), text });

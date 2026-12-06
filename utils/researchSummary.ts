@@ -218,6 +218,8 @@ export type SummaryOutcome = { ok: true; facts: Fact[]; dropped: Partial<Record<
 export const summaryTransport = {
   sleep: (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)),
   now: (): Date => new Date(),
+  /** When Striker last sent a research request (spacing spans calls). */
+  lastAt: 0,
 };
 
 export type StopReason = "budget" | "daily_limit" | "cancelled";
@@ -238,15 +240,14 @@ export async function summariseCompanies(
   inputs: readonly SummaryInput[],
   opts: { onResult: (id: string, outcome: SummaryOutcome) => Promise<void> | void; cancelled?: () => boolean },
 ): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[] }> {
-  let lastAt = 0;
   const queue: SummaryInput[][] = [];
   for (let i = 0; i < inputs.length; i += RESEARCH_PER_REQUEST) queue.push(inputs.slice(i, i + RESEARCH_PER_REQUEST));
   const remainingFrom = (i: number, current: readonly SummaryInput[] = []) => [...current, ...queue.slice(i).flat()].map((c) => c.id);
 
   const call = async (batch: readonly SummaryInput[]) => {
-    const wait = lastAt + REQUEST_SPACING_MS - summaryTransport.now().getTime();
-    if (lastAt && wait > 0) await summaryTransport.sleep(wait);
-    lastAt = summaryTransport.now().getTime();
+    const wait = summaryTransport.lastAt + REQUEST_SPACING_MS - summaryTransport.now().getTime();
+    if (summaryTransport.lastAt && wait > 0) await summaryTransport.sleep(wait);
+    summaryTransport.lastAt = summaryTransport.now().getTime();
     return countedGenerate("research", { key, system: RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384 }, { now: summaryTransport.now });
   };
 
