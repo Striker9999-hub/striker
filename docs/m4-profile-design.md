@@ -135,7 +135,13 @@ details. Gemini doesn't need them and drafts never use them.
 - **The user pastes one plain-text email** they have written or like (P5).
   Up to 3,000 characters.
 - **Striker records its structure locally**, without AI:
-  - greeting line ("Hi Anna,") and closing line ("Best,")
+  - greeting line, stored as a pattern: the sample's name becomes
+    `{first_name}` ("Dear Rahul," → "Dear {first_name},"), two names or a
+    title become `{first_name} {last_name}` (the title is dropped, since
+    Striker doesn't know each contact's), and greetings without a name
+    ("Hi there,") stay as written. Applied on save too, so a typed name is
+    never stored.
+  - closing line ("Best,")
   - word count and paragraph count
   - average sentence length
   - call-to-action line (the last question, or a line with "chat", "call"

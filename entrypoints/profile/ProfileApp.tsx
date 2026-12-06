@@ -387,12 +387,22 @@ function ItemControls({ label, index, count, onMove, onRemove }: { label: string
   );
 }
 
-function TextField({ label, value, onChange, multiline }: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean }) {
+function TextField({ label, value, onChange, multiline, hint }: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean; hint?: string }) {
   const id = useId();
+  const described = hint ? `${id}-hint` : undefined;
   return (
     <div>
       <label htmlFor={id}>{label}</label>
-      {multiline ? <textarea id={id} rows={2} value={value} onChange={(e) => onChange(e.target.value)} /> : <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} />}
+      {multiline ? (
+        <textarea id={id} rows={2} value={value} aria-describedby={described} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input id={id} type="text" value={value} aria-describedby={described} onChange={(e) => onChange(e.target.value)} />
+      )}
+      {hint && (
+        <p id={described} className="muted">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -542,6 +552,8 @@ function JobHighlights({ job, onChange }: { job: Job; onChange: (h: Highlight[])
 // ---------------------------------------------------------------------------
 // Sample email
 
+export const GREETING_HINT = "{first_name} is filled in per contact. The sample's name is replaced automatically.";
+
 function SampleSection({ onSaved }: { onSaved: () => void }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -597,7 +609,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
             ))}
           </ul>
           <div className="row">
-            <TextField label="Greeting" value={fields.greeting} onChange={(v) => setField("greeting", v)} />
+            <TextField label="Greeting" value={fields.greeting} onChange={(v) => setField("greeting", v)} hint={GREETING_HINT} />
             <TextField label="Closing" value={fields.closing} onChange={(v) => setField("closing", v)} />
           </div>
           <TextField label="Call to action" value={fields.callToAction} onChange={(v) => setField("callToAction", v)} />
@@ -622,6 +634,8 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
             return;
           }
           await saveSample(r.sample);
+          // Show what was stored: a name typed into the greeting becomes {first_name}.
+          setFields({ greeting: r.sample.greeting, closing: r.sample.closing, callToAction: r.sample.callToAction });
           setMessage({ ok: true, text: "Sample email saved." });
           onSaved();
         }}

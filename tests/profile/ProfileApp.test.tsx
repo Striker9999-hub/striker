@@ -188,7 +188,10 @@ describe("sample email", () => {
     render(<ProfileApp />);
     await user.click(await screen.findByLabelText("Your sample email"));
     await user.paste("Hi Anna,\n\nI build routing tools at Beta and cut planning time in half. See https://a.dev and https://b.dev and https://c.dev.\n\nWould you be open to a short chat?\n\nBest,\nJane");
-    expect((screen.getByLabelText("Greeting") as HTMLInputElement).value).toBe("Hi Anna,");
+    const greeting = screen.getByLabelText("Greeting") as HTMLInputElement;
+    expect(greeting.value).toBe("Hi {first_name},");
+    expect(greeting.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getByText(/is filled in per contact/)).toBeTruthy();
     expect((screen.getByLabelText("Call to action") as HTMLInputElement).value).toBe("Would you be open to a short chat?");
     expect(screen.getByText(/More than 2 links/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save sample email" }));
@@ -196,7 +199,7 @@ describe("sample email", () => {
     await user.click(screen.getByLabelText("Direct"));
     await user.click(screen.getByRole("button", { name: "Save sample email" }));
     await screen.findByText("Sample email saved.");
-    expect(await loadSample()).toMatchObject({ greeting: "Hi Anna,", closing: "Best,", tone: "direct" });
+    expect(await loadSample()).toMatchObject({ greeting: "Hi {first_name},", closing: "Best,", tone: "direct" });
   });
 });
 

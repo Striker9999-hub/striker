@@ -44,6 +44,43 @@ const LINK = /\bhttps?:\/\/[^\s<>()]+|\bwww\.[^\s<>()]+/gi;
 const OPT_OUT = /\b(?:unsubscribe|opt[-\s]?out|no\s+longer\s+(?:wish|want)\s+to|don['’]t\s+want\s+to\s+hear|reply\s+["'“]?stop)\b/i;
 const PLACEHOLDER = /\[[A-Za-z][^\]\n]{0,30}\]|\{\{?\s*[A-Za-z_][\w\s]{0,30}\}?\}|<<?[A-Z][A-Z _]{1,20}>>?/;
 
+
+const GREETING_WORD =
+  /^(?:good\s+(?:morning|afternoon|evening)|guten\s+tag|sehr\s+geehrte[rs]?|liebe[rs]?|hi|hello|hey|dear|greetings|hallo|bonjour|hola)\b/i;
+const HONORIFIC = /^(?:mr|mrs|ms|miss|mx|dr|prof|herr|frau|monsieur|madame|mme|sr|sra|señor|señora)\.?$/i;
+/** Addressed to a group or a role, not a person: kept as written. */
+const GENERIC_ADDRESSEE =
+  /^(?:there|team|all|everyone|everybody|folks|friends|colleagues|sir|madam|sir\s+or\s+madam|sir\/madam|hiring\s+(?:manager|team)|recruiter|recruiting\s+team|[\p{L}]+\s+team|zusammen|alle|à\s+tous|todos)$/iu;
+const NAME_WORD = /^\p{Lu}[\p{L}'’-]*$/u;
+
+/**
+ * A greeting as a per-contact pattern: the sample's name becomes
+ * {first_name} ("Dear Rahul," → "Dear {first_name},"). Two names become
+ * "{first_name} {last_name}". With a title ("Dear Ms. Lee,") the title is
+ * dropped, since Striker doesn't know each contact's title: "Dear
+ * {first_name} {last_name},"; German "Sehr geehrte Frau Lee," becomes the
+ * neutral "Guten Tag {first_name} {last_name},". Greetings without a name
+ * ("Hi there,", "Hello team,") and ones already using placeholders are
+ * returned unchanged.
+ */
+export function greetingPattern(greeting: string): string {
+  const g = greeting.replace(/\s+/g, " ").trim();
+  const word = GREETING_WORD.exec(g);
+  if (!word || g.includes("{")) return g;
+  const rest = g.slice(word[0].length);
+  const m = /^(\s*,?\s*)(.*?)(\s*[,!.:;]*)$/u.exec(rest);
+  if (!m) return g;
+  const [, gap, who, end] = m as unknown as [string, string, string, string];
+  if (!who || GENERIC_ADDRESSEE.test(who)) return g;
+  const parts = who.split(" ");
+  const titled = parts.length > 1 && HONORIFIC.test(parts[0]!);
+  const names = titled ? parts.slice(1) : parts;
+  if (names.length === 0 || names.length > 3 || !names.every((n) => NAME_WORD.test(n))) return g;
+  const placeholder = titled || names.length > 1 ? "{first_name} {last_name}" : "{first_name}";
+  const opener = titled && /^sehr\s+geehrte/i.test(word[0]) ? "Guten Tag" : word[0];
+  return `${opener}${gap || " "}${placeholder}${end}`;
+}
+
 const words = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 function sentences(text: string): string[] {
@@ -63,8 +100,9 @@ export function analyzeSample(raw: string): SampleStructure {
   const text = cleanSample(raw);
   const lines = text.split("\n");
   let first = lines.findIndex((l) => l.trim());
-  const greeting = first >= 0 && GREETING.test(lines[first]!.trim()) ? lines[first]!.trim() : "";
-  if (greeting) first++;
+  const greetingLine = first >= 0 && GREETING.test(lines[first]!.trim()) ? lines[first]!.trim() : "";
+  const greeting = greetingPattern(greetingLine);
+  if (greetingLine) first++;
   let closingAt = -1;
   for (let i = lines.length - 1; i >= Math.max(first, 0); i--) {
     if (CLOSING.test(lines[i]!.trim())) {
@@ -103,7 +141,7 @@ export function sampleWarnings(raw: string, structure = analyzeSample(raw)): Sam
 
 export interface SampleEmail {
   text: string;
-  /** Greeting, closing and call to action as confirmed by the user. */
+  /** Greeting (a pattern with {first_name}, see greetingPattern), closing and call to action as confirmed by the user. */
   greeting: string;
   closing: string;
   callToAction: string;
@@ -122,7 +160,7 @@ export function checkSample(input: { text: string; greeting?: string; closing?: 
   if (text.length > SAMPLE_LIMITS.maxChars) return { ok: false, message: `The sample is longer than ${SAMPLE_LIMITS.maxChars.toLocaleString("en-US")} characters. Use one email, not a thread.` };
   if (!isTone(input.tone)) return { ok: false, message: "Pick a tone." };
   const line = (v: string | undefined) => (v ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  return { ok: true, sample: { text, greeting: line(input.greeting), closing: line(input.closing), callToAction: line(input.callToAction), tone: input.tone } };
+  return { ok: true, sample: { text, greeting: greetingPattern(line(input.greeting)), closing: line(input.closing), callToAction: line(input.callToAction), tone: input.tone } };
 }
 
 /** Stored value → SampleEmail, or null when unusable. */

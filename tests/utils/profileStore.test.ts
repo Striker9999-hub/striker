@@ -35,7 +35,7 @@ const PREFS = {
   availability: { kind: "now" as const },
   signature: "Jane Doe",
 };
-const SAMPLE = { text: "Hi Anna,\nI build things.\nBest,\nJane", greeting: "Hi Anna,", closing: "Best,", callToAction: "", tone: "friendly" as const };
+const SAMPLE = { text: "Hi Anna,\nI build things.\nBest,\nJane", greeting: "Hi {first_name},", closing: "Best,", callToAction: "", tone: "friendly" as const };
 
 beforeEach(() => fakeBrowser.reset());
 
