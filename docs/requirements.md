@@ -113,7 +113,7 @@ Non-functional requirements set the quality, safety and operating limits Striker
 | NFR19 | Transparency | Open-source code, per-permission documentation, versioned Apps Script templates with an update path. | Docs cover every permission. |
 | NFR20 | Setup usability | A non-expert completes setup in about 15 minutes or less. | Tested with 3–5 people other than the developer. |
 | NFR21 | Clear controls | Visible progress, next scheduled send time, pause/cancel always reachable, understandable errors, keyboard access. | A tester runs a small campaign unaided. |
-| NFR22 | Capacity and rate limits | CSV size targets set after a pilot. Drafting pauses and resumes when the Gemini free-tier limit is hit. One failed contact never fails the batch. | A forced failure affects only its contact. |
+| NFR22 | Capacity and rate limits | CSV size targets set after a pilot. Drafting pauses and resumes when the Gemini free-tier limit is hit. One failed contact never fails the batch. **Gemini quota budget (M5/M6):** the free tier may allow only about 20 requests a day, below the 40/day sending cap, so research and drafting are planned around requests, not contacts: several contacts per request, company research saved once and reused for every contact at that company (FR15), a remaining-requests estimate shown before a batch starts and as it runs, and, when the quota runs out, an offer to finish the remaining contacts in template mode (FR30) or wait until the quota resets. | A forced failure affects only its contact. A 40-contact batch fits the stated daily request budget, or Striker says before starting how many contacts it can draft today. |
 | NFR23 | Compatibility and maintainability | Confirmed Chrome version support; research, drafting and sending testable separately; diagnostic logs without unnecessary personal data. | Each component has its own tests. |
 
 ## 3. Success measures
@@ -162,6 +162,10 @@ Decided on 6 December 2026 (M4 profile and M6 planning):
   opt-out, link, cap and gap rules as AI drafts.
 - **Weekend days in Settings:** shown disabled with a note that weekends
   are only for warm weekend notes (FR29, M8). Sending rules unchanged.
+- **Gemini quota (NFR22), planned for M5/M6:** the free tier may be about
+  20 requests a day, below the 40 emails a day cap. Research and drafting
+  batch several contacts per request, reuse company research, show the
+  remaining quota, and offer template mode (FR30) when it runs out.
 
 Decided on 5 December 2026 (backlog, not built):
 

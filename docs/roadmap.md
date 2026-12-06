@@ -226,6 +226,9 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
 
 - **M5 – Research (FR09–FR15):** per-site permission requests, public-page
   reader, evidence storage with dates and confidence labels.
+  - **Quota budget (NFR22):** company research is fetched and summarised
+    once per company and reused for all its contacts (FR15); summaries for
+    several companies go in one Gemini request where they fit.
 - **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
   explanation, flags for unsupported claims, batch approval.
   - **Template mode (FR30)**, planned, not built: the user writes one
@@ -237,6 +240,13 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
     link limits (2 per email, 1 in the signature), daily cap and gap as AI
     drafts. Review warns when many contacts get an identical body and
     suggests filling `{personal_line}`. Needs a design with the rest of M6.
+  - **Quota budget (NFR22):** the free tier may allow only about 20
+    Gemini requests a day, below the 40/day cap. Draft several contacts per
+    request; count requests used today (from Gemini's 429 replies and our
+    own count, since the API doesn't report remaining quota) and show an
+    estimate before and during a batch; when it runs out, offer to finish
+    the rest in template mode (FR30) or wait for the reset. Contacts per
+    request and the daily budget are set in the M6 design.
 - **M7 – Campaign controls and outcomes (FR21, FR25–FR27, NFR21):** side-panel
   progress, pause/resume/cancel, retries, outcome tracking, opt-outs to
   exclusions.
