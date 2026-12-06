@@ -132,7 +132,7 @@ Design, decisions and plan: `docs/m3-design.md`.
         from the interrupt tests, resolved by hand in the Queue tab).
   - [ ] Fresh-account run-through of the wizard (§7 Manual).
 
-## M4 – Inputs · in progress
+## M4 – Inputs · done
 
 FR03–FR08. Contact import first (FR03, FR04, FR26; `docs/m4-design.md`,
 decisions D1–D4 recorded 5 Dec 2026); then resume extraction (FR05–FR06),
@@ -217,10 +217,14 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
       exact text sent, consent, editable profile with flags and "Keep as
       is", confirm blocked until flags are resolved; sample and preferences
       sections; side-panel "Ready to draft" checklist.
-- [ ] In-browser run: read a resume (PDF and DOCX) with a real Gemini key,
-      check the removal list, resolve flags, confirm; save a sample email
-      and preferences; side panel shows all three done. Test resume:
-      `tests/fixtures/test-resume.txt`.
+- [x] In-browser run (6 Dec 2026) with a real Gemini key: contact details
+      removed and listed, Send to Gemini worked, the planted "Nobel Prize"
+      line was not added unflagged, confirm worked; sample email greeting,
+      closing and call to action detected, greeting shown as
+      "Dear {first_name}," (titles dropped, agreed); preferences saved and a
+      signature without the user's name refused; side panel shows all three
+      done; Sat/Sun greyed out with the FR29 note. Nothing confusing.
+      Test resume: `tests/fixtures/test-resume.txt`.
 
 ## Planned
 
