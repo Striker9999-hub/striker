@@ -27,8 +27,11 @@ const original = { ...draftTransport };
 const PROFILE: Profile = {
   name: "Jane Doe",
   headline: "Backend engineer",
-  skills: [{ name: "Python" }, { name: "Kafka" }],
-  experience: [{ title: "Senior Engineer", company: "Luxoft", start: "2021", end: "2024", highlights: [{ text: "Built a RAG platform serving 40 teams" }] }],
+  skills: [
+    { name: "Python", origin: "own" },
+    { name: "Kafka", origin: "own" },
+  ],
+  experience: [{ title: "Senior Engineer", company: "Luxoft", start: "2021", end: "2024", origin: "own", highlights: [{ text: "Built a RAG platform serving 40 teams", origin: "own" }] }],
   projects: [],
   achievements: [],
   education: [],

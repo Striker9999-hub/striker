@@ -181,8 +181,11 @@ describe("SetupApp", () => {
 
   it("accepts a test email Gmail accepted earlier today when the daily test limit is reached", async () => {
     const user = userEvent.setup();
-    const earlier = new Date(Date.now() - 60_000).toISOString();
-    // The sheet's time zone is the viewer's here, so "a minute ago" is today unless run exactly at midnight.
+    // The sheet's time zone is the viewer's here. "Earlier today": a minute ago, or
+    // just after local midnight when the test runs in its first minute.
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const earlier = new Date(Math.max(Date.now() - 60_000, midnight.getTime() + 1)).toISOString();
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     fakeTransport([{ ok: true, data: status() }]);
     await connectSender({ code: CODE });
