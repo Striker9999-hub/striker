@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { companyText, parsePage, parseRobots, pickPages, readSite, robotsAllows, siteTransport, type ReadPage } from "@/utils/siteReader";
+import { readdirSync, statSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { companyText, parsePage, withoutInlineHandlers, parseRobots, pickPages, readSite, robotsAllows, siteTransport, type ReadPage } from "@/utils/siteReader";
 import { fakeSiteFetch, type FakeRoute } from "../helpers/fakeSite";
 
 const HOME = readFileSync(resolve(process.cwd(), "tests/fixtures/sites/acme-home.html"), "utf8");
@@ -42,6 +43,59 @@ Allow: /private/press
   ])("%s → %s", (path, ok) => expect(robotsAllows(rules, path)).toBe(ok));
   it("an empty Disallow allows everything", () => expect(robotsAllows(parseRobots("User-agent: *\nDisallow:"), "/x")).toBe(true));
   it("groups of several agents", () => expect(parseRobots("User-agent: a\nUser-agent: *\nDisallow: /x").disallow).toEqual(["/x"]));
+});
+
+describe("untrusted HTML (NFR15)", () => {
+  const HOSTILE = `<html><head><title>Evil Corp</title></head>
+<body onload="globalThis.__pwned='body'">
+<img src="x.png" alt="Logo" onerror="globalThis.__pwned='img'">
+<svg/onload="globalThis.__pwned='svg'"></svg>
+<details open ontoggle="globalThis.__pwned='details'"><summary>More</summary>Hidden details</details>
+<main><p ONCLICK="globalThis.__pwned='p'" title="carry on">Turn the switch on = off. We build robots online.</p>
+<a href="/about" onmouseover = "globalThis.__pwned='a'">About us</a>
+<video src="v.mp4" onerror="globalThis.__pwned='video'"></video></main>
+</body></html>`;
+
+  it("renames inline handlers inside tags only", () => {
+    const out = withoutInlineHandlers(HOSTILE);
+    expect(out).not.toMatch(/<[^>]*[\s/"']on[a-z]+\s*=/i);
+    expect(out).toContain(`<svg/data-striker-onload="globalThis.__pwned='svg'">`);
+    expect(out).toContain(`data-striker-onmouseover = "`);
+    // Text and ordinary attributes are untouched.
+    expect(out).toContain("Turn the switch on = off. We build robots online.");
+    expect(out).toContain('title="carry on"');
+    expect(withoutInlineHandlers('<div data-onfoo="1" aria-label="hold on">x</div>')).toBe('<div data-onfoo="1" aria-label="hold on">x</div>');
+  });
+
+  it("parses a page with onclick/onerror handlers without running or inserting anything", async () => {
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const before = document.documentElement.outerHTML;
+    const page = parsePage(HOSTILE, "https://evil.example/", NOW);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(parse.mock.calls[0]![0]).not.toMatch(/<[^>]*[\s/"']on[a-z]+\s*=/i);
+    parse.mockRestore();
+    expect((globalThis as { __pwned?: string }).__pwned).toBeUndefined();
+    expect(document.documentElement.outerHTML).toBe(before);
+    expect(page.title).toBe("Evil Corp");
+    expect(page.text).toContain("Turn the switch on = off. We build robots online.");
+    expect(page.text).not.toContain("pwned");
+    expect(page.links.map((l) => l.url)).toEqual(["https://evil.example/about"]);
+  });
+
+  it("is never inserted into Striker's pages: no HTML-inserting APIs in extension code", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = resolve(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(name)) files.push(p);
+      }
+    };
+    for (const d of ["entrypoints", "components", "hooks", "utils", "shared"]) walk(resolve(process.cwd(), d));
+    const banned = /\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|createContextualFragment|dangerouslySetInnerHTML|document\.write|setHTMLUnsafe|\son[A-Z]?[a-z]+="/;
+    expect(files.filter((f) => banned.test(readFileSync(f, "utf8")))).toEqual([]);
+  });
 });
 
 describe("parsePage", () => {

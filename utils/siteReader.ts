@@ -5,7 +5,8 @@
  *   from instructions in a page.
  * - https HTML only, 2 MB and 15 s per page, redirects only within the
  *   company's domain, robots.txt respected, one page at a time per site.
- * - HTML is parsed with DOMParser (scripts never run). Hidden elements are
+ * - HTML is parsed with DOMParser (scripts never run, nothing is inserted
+ *   into a Striker page), after renaming inline handlers. Hidden elements are
  *   removed before text is taken, so hidden text can't carry instructions.
  * - Nothing here is stored or logged; callers discard the text after use.
  */
@@ -310,9 +311,27 @@ function pageDate(doc: Document, url: string, ld: Record<string, unknown>[], now
   return undefined;
 }
 
-/** Parses one page. Scripts never run (DOMParser documents are inert). */
+const TAG = /<[a-zA-Z][^>]*>/g;
+const HANDLER_ATTR = /([\s/"'])on([a-z]+)(?=\s*=)/gi;
+
+/**
+ * Renames inline event-handler attributes (onclick, onerror, …) inside
+ * tags to data-striker-on… before parsing. Nothing in a DOMParser document
+ * runs either way; but Chrome checks Striker's Content Security Policy for
+ * every handler attribute it parses and reports each as a blocked inline
+ * handler on the extension's Errors page. Text outside tags is unchanged.
+ */
+export function withoutInlineHandlers(html: string): string {
+  return html.replace(TAG, (tag) => tag.replace(HANDLER_ATTR, "$1data-striker-on$2"));
+}
+
+/**
+ * Parses one page into text and links. The HTML goes only into an inert
+ * DOMParser document (no scripts, no loads, no events) and is never
+ * inserted into a Striker page (NFR15).
+ */
 export function parsePage(html: string, url: string, now = new Date()): ParsedPage {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = new DOMParser().parseFromString(withoutInlineHandlers(html), "text/html");
   const ld = jsonLdObjects(doc);
   const title = (doc.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
   const names = new Set<string>();

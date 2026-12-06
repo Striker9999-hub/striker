@@ -81,7 +81,10 @@ Not in M5: drafting (M6), the match explanation (FR17), job-board sites
 - **Limits per page:** https only, `text/html` only (no PDFs), 2 MB, 15 s,
   redirects only within the same registrable domain, one page at a time
   per site with a 1 s pause.
-- **Turning HTML into text:** `DOMParser` (scripts never run); removed:
+- **Turning HTML into text:** `DOMParser` (scripts never run; the HTML is
+  never inserted into a Striker page). Inline handler attributes (`onclick`,
+  `onerror`, …) are renamed first, because Chrome reports each one it parses
+  as a blocked inline handler on the extension's Errors page. Removed:
   `script`, `style`, `noscript`, `template`, `iframe`, `svg`, forms, and
   elements marked hidden (`hidden`, `aria-hidden="true"`, inline
   `display:none` or `visibility:hidden`), so hidden text can't carry
