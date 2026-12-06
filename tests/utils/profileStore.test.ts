@@ -11,10 +11,12 @@ import {
   loadProfileState,
   loadReadiness,
   loadSample,
+  loadTemplate,
   saveConsent,
   saveDraft,
   savePreferences,
   saveSample,
+  saveTemplate,
   updateConfirmed,
   updateDraft,
 } from "@/utils/profileStore";
@@ -79,7 +81,7 @@ describe("profile drafts and confirmation", () => {
 
 describe("sample, preferences, consent and readiness", () => {
   it("round-trips and reports readiness", async () => {
-    expect(await loadReadiness()).toEqual({ profile: false, sample: false, preferences: false, ready: false, draftWaiting: false });
+    expect(await loadReadiness()).toEqual({ profile: false, sample: false, preferences: false, ready: false, template: false, draftWaiting: false });
     await saveSample(SAMPLE, NOW);
     expect(await loadSample()).toEqual({ ...SAMPLE, savedAt: NOW.toISOString() });
     await savePreferences(PREFS, NOW);
@@ -87,7 +89,13 @@ describe("sample, preferences, consent and readiness", () => {
     await saveDraft(profile("Jane"), { source: "pdf", flagged: 0 }, NOW);
     expect(await loadReadiness()).toMatchObject({ profile: false, ready: false, draftWaiting: true });
     await confirmProfile(profile("Jane"), NOW);
-    expect(await loadReadiness()).toEqual({ profile: true, sample: true, preferences: true, ready: true, draftWaiting: false });
+    expect(await loadReadiness()).toEqual({ profile: true, sample: true, preferences: true, ready: true, template: false, draftWaiting: false });
+    await saveTemplate({ subject: "Hello from a {job_title} fan", body: "Hi {first_name},\n\nI like {company}.\n\nBest regards,", fallbacks: { first_name: { mode: "text", text: "there" } } }, NOW);
+    expect(await loadTemplate()).toMatchObject({ subject: "Hello from a {job_title} fan", savedAt: NOW.toISOString() });
+    expect((await loadReadiness()).template).toBe(true);
+    // A stored template that no longer passes the checks is ignored.
+    await browser.storage.local.set({ emailTemplate: { subject: "Re: hi", body: "Hi {name}," } });
+    expect(await loadTemplate()).toBeNull();
   });
 
   it("asks for consent once, and Delete all data clears everything", async () => {
@@ -97,6 +105,7 @@ describe("sample, preferences, consent and readiness", () => {
     await saveSample(SAMPLE, NOW);
     await savePreferences(PREFS, NOW);
     await confirmProfile(profile("Jane"), NOW);
+    await saveTemplate({ subject: "Hi", body: "Hi {first_name},\n\nBest,", fallbacks: {} }, NOW);
     await deleteAllLocalData();
     const left = await browser.storage.local.get(null);
     expect(PROFILE_STORAGE_KEYS.filter((k) => k in left)).toEqual([]);

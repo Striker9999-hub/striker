@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ProfileApp } from "@/entrypoints/profile/ProfileApp";
 import { geminiTransport, resetGeminiModelCache } from "@/utils/gemini";
-import { loadConsent, loadPreferences, loadProfileState, loadSample } from "@/utils/profileStore";
+import { loadConsent, loadPreferences, loadProfileState, loadSample, loadTemplate } from "@/utils/profileStore";
 import { saveGeminiKey } from "@/utils/settings";
 import { makeDocx, p } from "../helpers/fixtures";
 
@@ -200,6 +200,65 @@ describe("sample email", () => {
     await user.click(screen.getByRole("button", { name: "Save sample email" }));
     await screen.findByText("Sample email saved.");
     expect(await loadSample()).toMatchObject({ greeting: "Hi {first_name},", closing: "Best,", tone: "direct" });
+  });
+
+  it("keeps an optional example subject, refusing a fake Re:", async () => {
+    const user = userEvent.setup();
+    render(<ProfileApp />);
+    await user.click(await screen.findByLabelText("Your sample email"));
+    await user.paste("Hi Anna,\n\nI build routing tools at Beta and cut planning time in half for our customers.\n\nWould you be open to a short chat?\n\nBest,\nJane");
+    await user.click(screen.getByLabelText("Direct"));
+    await user.type(screen.getByLabelText("Example subject (optional)"), "Re: routing");
+    await user.click(screen.getByRole("button", { name: "Save sample email" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Example subject: Don't start with “Re:”/);
+    await user.clear(screen.getByLabelText("Example subject (optional)"));
+    await user.type(screen.getByLabelText("Example subject (optional)"), "Your routing talk");
+    await user.click(screen.getByRole("button", { name: "Save sample email" }));
+    await screen.findByText("Sample email saved.");
+    expect((await loadSample())!.exampleSubject).toBe("Your routing talk");
+  });
+});
+
+describe("email template (FR30)", () => {
+  it("checks placeholders, sets fallbacks, previews and saves", async () => {
+    const user = userEvent.setup();
+    render(<ProfileApp />);
+    await user.click(await screen.findByLabelText("Subject template"));
+    await user.paste("Your work at {company}");
+    await user.click(screen.getByLabelText("Template text (greeting to closing)"));
+    await user.paste("Hi {name},\n\nI follow {company}.\n{personal_line}\n\nWould you have 15 minutes?\n\nBest regards,");
+    const checks = screen.getByRole("list", { name: "Template checks" });
+    expect(checks.textContent).toMatch(/\{name\} isn't a placeholder/);
+    await user.click(screen.getByRole("button", { name: "Save template" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/\{name\} isn't a placeholder/);
+    expect(await loadTemplate()).toBeNull();
+
+    // Fix the placeholder: {first_name} gets a fallback.
+    const body = screen.getByLabelText("Template text (greeting to closing)") as HTMLTextAreaElement;
+    await user.clear(body);
+    await user.click(body);
+    await user.paste("Hi {first_name},\n\nI follow {company}.\n{personal_line}\n\nWould you have 15 minutes?\n\nBest regards,");
+    expect(screen.queryByRole("list", { name: "Template checks" })).toBeNull();
+    const group = screen.getByRole("group", { name: "When a contact has no…" });
+    expect(within(group).getAllByRole("textbox").map((t) => t.getAttribute("aria-label"))).toEqual(["Text to use without a first name", "Text to use without a company"]);
+    await user.click(within(group).getAllByLabelText("use instead")[0]!);
+    await user.type(within(group).getByLabelText("Text to use without a first name"), "there");
+    await user.click(screen.getByText(/Preview for an example contact/));
+    expect(screen.getByLabelText("Template preview").textContent).toBe(
+      "Subject: Your work at Acme Robotics\n\nHi Alex,\n\nI follow Acme Robotics.\n\nWould you have 15 minutes?\n\nBest regards,\n\n[your signature]\n\n[opt-out line]",
+    );
+    await user.click(screen.getByRole("button", { name: "Save template" }));
+    await screen.findByText("Template saved.");
+    expect(await loadTemplate()).toMatchObject({ subject: "Your work at {company}", fallbacks: { first_name: { mode: "text", text: "there" }, company: { mode: "skip" } } });
+    expect(screen.getByText("saved")).toBeTruthy();
+  });
+
+  it("shows a saved template again", async () => {
+    const { saveTemplate } = await import("@/utils/profileStore");
+    await saveTemplate({ subject: "Hello {company}", body: "Hi {first_name},\n\nBest,", fallbacks: { first_name: { mode: "text", text: "there" } } });
+    render(<ProfileApp />);
+    await waitFor(() => expect((screen.getByLabelText("Subject template") as HTMLInputElement).value).toBe("Hello {company}"));
+    expect((screen.getByLabelText("Text to use without a first name") as HTMLInputElement).value).toBe("there");
   });
 });
 

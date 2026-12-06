@@ -1,7 +1,8 @@
 /**
  * Storage for the profile page (M4 profile design §7). chrome.storage.local
  * only. Kept: the confirmed profile, a draft profile awaiting confirmation,
- * the sample email, preferences and the one-time Gemini consent. Not kept:
+ * the sample email, preferences, the email template (M6, FR30) and the
+ * one-time Gemini consent. Not kept:
  * the resume file, its text, Gemini's raw reply (P4). Every loader
  * re-validates, so a stored value that no longer passes the rules is
  * ignored, never trusted. "Delete all data" clears all of it.
@@ -10,16 +11,17 @@ import { validateProfile, type Profile } from "./profile";
 import { restorePreferences, type Preferences } from "./preferences";
 import type { ResumeSource } from "./resumeText";
 import { restoreSample, type SampleEmail } from "./sampleEmail";
+import { restoreTemplate, type EmailTemplate } from "./template";
 
 export const PROFILE_PAGE = "/profile.html";
-export type ProfileSection = "resume" | "sample" | "preferences";
+export type ProfileSection = "resume" | "sample" | "template" | "preferences";
 
 /** Opens the profile page in a new tab (tabs.create needs no permission). */
 export async function openProfilePage(section?: ProfileSection): Promise<void> {
   await browser.tabs.create({ url: browser.runtime.getURL(PROFILE_PAGE) + (section ? `#${section}` : "") });
 }
 
-const KEYS = { profile: "profile", sample: "sampleEmail", preferences: "preferences", consent: "profileConsent" } as const;
+const KEYS = { profile: "profile", sample: "sampleEmail", template: "emailTemplate", preferences: "preferences", consent: "profileConsent" } as const;
 
 export interface ConfirmedProfile extends Profile {
   confirmedAt: string;
@@ -123,6 +125,21 @@ export async function deleteSample(): Promise<void> {
   await browser.storage.local.remove(KEYS.sample);
 }
 
+/** The email template (FR30): for contacts whose research is weak, or when the user chooses it. */
+export async function loadTemplate(): Promise<EmailTemplate | null> {
+  return restoreTemplate(await get(KEYS.template));
+}
+
+export async function saveTemplate(template: Omit<EmailTemplate, "savedAt">, now = new Date()): Promise<EmailTemplate> {
+  const saved: EmailTemplate = { ...template, savedAt: now.toISOString() };
+  await browser.storage.local.set({ [KEYS.template]: saved });
+  return saved;
+}
+
+export async function deleteTemplate(): Promise<void> {
+  await browser.storage.local.remove(KEYS.template);
+}
+
 export async function loadPreferences(): Promise<Preferences | null> {
   return restorePreferences(await get(KEYS.preferences));
 }
@@ -149,14 +166,16 @@ export interface Readiness {
   preferences: boolean;
   /** All three: drafting (M6) may start. */
   ready: boolean;
+  /** A template is saved (optional: needed for contacts whose research is weak, FR30). */
+  template: boolean;
   /** A draft profile is waiting for confirmation. */
   draftWaiting: boolean;
 }
 
 export async function loadReadiness(): Promise<Readiness> {
-  const [state, sample, preferences] = await Promise.all([loadProfileState(), loadSample(), loadPreferences()]);
+  const [state, sample, preferences, template] = await Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate()]);
   const r = { profile: !!state.confirmed, sample: !!sample, preferences: !!preferences };
-  return { ...r, ready: r.profile && r.sample && r.preferences, draftWaiting: !!state.draft };
+  return { ...r, ready: r.profile && r.sample && r.preferences, template: !!template, draftWaiting: !!state.draft };
 }
 
 /** Storage keys this module owns, for docs and tests. */

@@ -6,9 +6,12 @@
  * sample's facts.
  */
 
+import { checkSubject } from "./subjectChecks";
+
 export const SAMPLE_LIMITS = { maxChars: 3_000, maxWords: 250, maxLinks: 2, minWords: 20 } as const;
 
 export type Tone = "formal" | "friendly" | "direct";
+export const EXAMPLE_SUBJECT_CHARS = 120;
 export const TONES: readonly { value: Tone; label: string; hint: string }[] = [
   { value: "formal", label: "Formal", hint: "Dear …, complete sentences, no contractions." },
   { value: "friendly", label: "Friendly professional", hint: "Warm and polite, light contractions." },
@@ -43,6 +46,11 @@ const CTA_WORDS = /\b(?:chat|call|talk|meet|coffee|open\s+to|would\s+you|could\s
 const LINK = /\bhttps?:\/\/[^\s<>()]+|\bwww\.[^\s<>()]+/gi;
 const OPT_OUT = /\b(?:unsubscribe|opt[-\s]?out|no\s+longer\s+(?:wish|want)\s+to|don['’]t\s+want\s+to\s+hear|reply\s+["'“]?stop)\b/i;
 const PLACEHOLDER = /\[[A-Za-z][^\]\n]{0,30}\]|\{\{?\s*[A-Za-z_][\w\s]{0,30}\}?\}|<<?[A-Z][A-Z _]{1,20}>>?/;
+
+/** For the template checks (FR30): the same detection as the sample's. */
+export const looksLikeGreeting = (line: string) => GREETING.test(line.trim());
+export const looksLikeClosing = (line: string) => CLOSING.test(line.trim());
+export const hasOwnOptOut = (text: string) => OPT_OUT.test(text);
 
 
 const GREETING_WORD =
@@ -146,6 +154,8 @@ export interface SampleEmail {
   closing: string;
   callToAction: string;
   tone: Tone;
+  /** Optional example subject: style only (length, tone), never copied (FR18). */
+  exampleSubject?: string;
   savedAt: string;
 }
 
@@ -154,13 +164,21 @@ export type SampleCheck = { ok: true; sample: Omit<SampleEmail, "savedAt"> } | {
 const isTone = (v: unknown): v is Tone => v === "formal" || v === "friendly" || v === "direct";
 
 /** Checks what the user is saving. Warnings never block; these do. */
-export function checkSample(input: { text: string; greeting?: string; closing?: string; callToAction?: string; tone?: unknown }): SampleCheck {
+export function checkSample(input: { text: string; greeting?: string; closing?: string; callToAction?: string; tone?: unknown; exampleSubject?: string }): SampleCheck {
   const text = cleanSample(input.text);
   if (!text) return { ok: false, message: "Paste a sample email first." };
   if (text.length > SAMPLE_LIMITS.maxChars) return { ok: false, message: `The sample is longer than ${SAMPLE_LIMITS.maxChars.toLocaleString("en-US")} characters. Use one email, not a thread.` };
   if (!isTone(input.tone)) return { ok: false, message: "Pick a tone." };
   const line = (v: string | undefined) => (v ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  return { ok: true, sample: { text, greeting: greetingPattern(line(input.greeting)), closing: line(input.closing), callToAction: line(input.callToAction), tone: input.tone } };
+  const exampleSubject = line(input.exampleSubject).slice(0, EXAMPLE_SUBJECT_CHARS);
+  if (exampleSubject) {
+    const bad = checkSubject(exampleSubject).find((f) => f.severity === "block");
+    if (bad) return { ok: false, message: `Example subject: ${bad.message}` };
+  }
+  return {
+    ok: true,
+    sample: { text, greeting: greetingPattern(line(input.greeting)), closing: line(input.closing), callToAction: line(input.callToAction), tone: input.tone, ...(exampleSubject ? { exampleSubject } : {}) },
+  };
 }
 
 /** Stored value → SampleEmail, or null when unusable. */
@@ -168,7 +186,7 @@ export function restoreSample(raw: unknown): SampleEmail | null {
   if (typeof raw !== "object" || raw === null) return null;
   const v = raw as Record<string, unknown>;
   if (typeof v.text !== "string") return null;
-  const r = checkSample({ text: v.text, greeting: str(v.greeting), closing: str(v.closing), callToAction: str(v.callToAction), tone: v.tone });
+  const r = checkSample({ text: v.text, greeting: str(v.greeting), closing: str(v.closing), callToAction: str(v.callToAction), tone: v.tone, exampleSubject: str(v.exampleSubject) });
   if (!r.ok) return null;
   return { ...r.sample, savedAt: typeof v.savedAt === "string" ? v.savedAt : "" };
 }

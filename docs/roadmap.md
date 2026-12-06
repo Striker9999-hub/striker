@@ -286,7 +286,7 @@ FR16–FR19 (with FR18 subjects), FR30 template mode with the weak-research
 fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
 (D1–D14 decided 6 Dec 2026).
 
-- [ ] Step 1: Template section on the Profile page (subject and body
+- [x] Step 1: Template section on the Profile page (subject and body
       templates, placeholders, fallbacks), example subject in the sample
       email, storage, template and subject checks.
 - [ ] Step 2: body checks and email assembly (greeting, closing,

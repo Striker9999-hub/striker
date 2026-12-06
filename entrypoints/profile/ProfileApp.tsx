@@ -23,15 +23,29 @@ import {
   loadPreferences,
   loadProfileState,
   loadSample,
+  loadTemplate,
   saveConsent,
   saveDraft,
   savePreferences,
   saveSample,
+  saveTemplate,
   updateConfirmed,
   updateDraft,
   type ProfileState,
 } from "@/utils/profileStore";
-import { analyzeSample, checkSample, SAMPLE_LIMITS, SAMPLE_WARNINGS, sampleWarnings, TONES, type Tone } from "@/utils/sampleEmail";
+import { analyzeSample, checkSample, EXAMPLE_SUBJECT_CHARS, SAMPLE_LIMITS, SAMPLE_WARNINGS, sampleWarnings, TONES, type Tone } from "@/utils/sampleEmail";
+import {
+  checkTemplate,
+  EXAMPLE_CONTACT,
+  FIELD_LABELS,
+  fillTemplate,
+  LIST_FIELDS,
+  placeholdersIn,
+  TEMPLATE_FIELDS,
+  TEMPLATE_LIMITS,
+  type Fallback,
+  type ListField,
+} from "@/utils/template";
 import {
   OPPORTUNITY_TYPES,
   REMOTE_OPTIONS,
@@ -46,11 +60,13 @@ export function ProfileApp() {
   const [state, setState] = useState<ProfileState | null>(null);
   const [hasSample, setHasSample] = useState(false);
   const [hasPrefs, setHasPrefs] = useState(false);
+  const [hasTemplate, setHasTemplate] = useState(false);
 
   useEffect(() => {
     void loadProfileState().then(setState);
     void loadSample().then((s) => setHasSample(!!s));
     void loadPreferences().then((p) => setHasPrefs(!!p));
+    void loadTemplate().then((t) => setHasTemplate(!!t));
   }, []);
 
   useEffect(() => {
@@ -64,15 +80,19 @@ export function ProfileApp() {
     <main className="wide">
       <h1>Your profile</h1>
       <p className="muted">What Striker drafts from. Everything here stays in this browser; only the resume text goes to Gemini, with your agreement.</p>
-      <Checklist items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]} />
+      <Checklist
+        items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]}
+        template={hasTemplate}
+      />
       <ResumeSection state={state} onState={setState} />
       <SampleSection onSaved={() => setHasSample(true)} />
+      <TemplateSection knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
       <PreferencesSection defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
     </main>
   );
 }
 
-function Checklist({ items }: { items: [string, boolean, string][] }) {
+function Checklist({ items, template }: { items: [string, boolean, string][]; template: boolean }) {
   const done = items.filter(([, ok]) => ok).length;
   return (
     <section aria-labelledby="ready-h">
@@ -84,7 +104,11 @@ function Checklist({ items }: { items: [string, boolean, string][] }) {
           </li>
         ))}
       </ul>
-      <p className="muted">{done === items.length ? "All set. Drafting (coming in M6) can use your profile." : "Drafting needs all three."}</p>
+      <p className="muted">{done === items.length ? "All set for AI drafts." : "AI drafts need all three."}</p>
+      <p className="muted">
+        <span aria-hidden="true">{template ? "✓" : "○"}</span> <a href="#template">Email template</a>{" "}
+        {template ? <span className="status-inline">saved</span> : <span>optional: used when a company's research is thin, failed or missing</span>}
+      </p>
     </section>
   );
 }
@@ -560,6 +584,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
   const [fields, setFields] = useState({ greeting: "", closing: "", callToAction: "" });
   const [touched, setTouched] = useState(false);
   const [tone, setTone] = useState<Tone | "">("");
+  const [exampleSubject, setExampleSubject] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -569,6 +594,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
       setFields({ greeting: s.greeting, closing: s.closing, callToAction: s.callToAction });
       setTouched(true);
       setTone(s.tone);
+      setExampleSubject(s.exampleSubject ?? "");
     });
   }, []);
 
@@ -615,6 +641,23 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
           <TextField label="Call to action" value={fields.callToAction} onChange={(v) => setField("callToAction", v)} />
         </>
       )}
+      <div>
+        <label htmlFor={`${id}-subject`}>Example subject (optional)</label>
+        <input
+          id={`${id}-subject`}
+          type="text"
+          maxLength={EXAMPLE_SUBJECT_CHARS}
+          value={exampleSubject}
+          aria-describedby={`${id}-subject-hint`}
+          onChange={(e) => {
+            setExampleSubject(e.target.value);
+            setMessage(null);
+          }}
+        />
+        <p id={`${id}-subject-hint`} className="muted">
+          A subject line you like. Drafted subjects follow its length and tone, never its words.
+        </p>
+      </div>
       <fieldset>
         <legend>Tone</legend>
         {TONES.map((t) => (
@@ -628,7 +671,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
         type="button"
         className="primary"
         onClick={async () => {
-          const r = checkSample({ text, ...fields, tone });
+          const r = checkSample({ text, ...fields, tone, exampleSubject });
           if (!r.ok) {
             setMessage({ ok: false, text: r.message });
             return;
@@ -646,6 +689,153 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
         <p role={message.ok ? "status" : "alert"} className={message.ok ? "status" : "error"}>
           {message.text}
         </p>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Template (FR30)
+
+type FallbackForm = Record<ListField, { mode: "skip" | "text"; text: string }>;
+const emptyFallbacks = (): FallbackForm => ({
+  first_name: { mode: "skip", text: "" },
+  last_name: { mode: "skip", text: "" },
+  company: { mode: "skip", text: "" },
+  job_title: { mode: "skip", text: "" },
+});
+const toFallbacks = (f: FallbackForm): Partial<Record<ListField, Fallback>> =>
+  Object.fromEntries(LIST_FIELDS.map((k) => [k, f[k].mode === "text" ? { mode: "text", text: f[k].text } : { mode: "skip" }])) as Partial<Record<ListField, Fallback>>;
+
+function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSaved: () => void }) {
+  const id = useId();
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [fallbacks, setFallbacks] = useState<FallbackForm>(emptyFallbacks);
+  const [result, setResult] = useState<{ ok: boolean; messages: string[] } | null>(null);
+
+  useEffect(() => {
+    void loadTemplate().then((t) => {
+      if (!t) return;
+      setSubject(t.subject);
+      setBody(t.body);
+      const f = emptyFallbacks();
+      for (const k of LIST_FIELDS) {
+        const fb = t.fallbacks[k];
+        if (fb?.mode === "text") f[k] = { mode: "text", text: fb.text };
+      }
+      setFallbacks(f);
+    });
+  }, []);
+
+  const used = useMemo(() => placeholdersIn(`${subject}\n${body}`).fields, [subject, body]);
+  const check = useMemo(() => (subject.trim() || body.trim() ? checkTemplate({ subject, body, fallbacks: toFallbacks(fallbacks) }, knownTerms) : null), [subject, body, fallbacks, knownTerms]);
+  const preview = useMemo(() => (body.trim() ? fillTemplate({ subject, body, fallbacks: toFallbacks(fallbacks) }, EXAMPLE_CONTACT) : null), [subject, body, fallbacks]);
+  const edit = (f: () => void) => {
+    f();
+    setResult(null);
+  };
+
+  return (
+    <section id="template" aria-labelledby="template-h">
+      <h2 id="template-h">Email template</h2>
+      <p className="muted">
+        Your own email, used instead of an AI draft when a company's research is thin, failed or missing, when Gemini's daily limit is used up, or when you
+        choose it. Write it from the greeting to your closing: Striker adds your signature and the opt-out line. Placeholders:{" "}
+        {TEMPLATE_FIELDS.map((f, i) => (
+          <span key={f}>
+            {i > 0 && ", "}
+            <code>{`{${f}}`}</code>
+          </span>
+        ))}
+        . <code>{"{personal_line}"}</code> is optional and left out when empty.
+      </p>
+      <label htmlFor={`${id}-subject`}>Subject template</label>
+      <input id={`${id}-subject`} type="text" maxLength={TEMPLATE_LIMITS.subjectChars} value={subject} onChange={(e) => edit(() => setSubject(e.target.value))} />
+      <label htmlFor={`${id}-body`}>Template text (greeting to closing)</label>
+      <textarea id={`${id}-body`} rows={12} maxLength={TEMPLATE_LIMITS.bodyChars + 500} value={body} onChange={(e) => edit(() => setBody(e.target.value))} />
+      {used.some((f) => f !== "personal_line") && (
+        <fieldset>
+          <legend>When a contact has no…</legend>
+          {LIST_FIELDS.filter((f) => used.includes(f)).map((f) => (
+            <div key={f} className="row">
+              <label>
+                <input
+                  type="radio"
+                  name={`${id}-fb-${f}`}
+                  checked={fallbacks[f].mode === "skip"}
+                  onChange={() => edit(() => setFallbacks({ ...fallbacks, [f]: { ...fallbacks[f], mode: "skip" } }))}
+                />
+                {FIELD_LABELS[f]}: skip the contact
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name={`${id}-fb-${f}`}
+                  checked={fallbacks[f].mode === "text"}
+                  onChange={() => edit(() => setFallbacks({ ...fallbacks, [f]: { ...fallbacks[f], mode: "text" } }))}
+                />
+                use instead
+              </label>
+              <input
+                type="text"
+                aria-label={`Text to use without a ${FIELD_LABELS[f]}`}
+                maxLength={TEMPLATE_LIMITS.fallbackChars}
+                value={fallbacks[f].text}
+                disabled={fallbacks[f].mode !== "text"}
+                onChange={(e) => edit(() => setFallbacks({ ...fallbacks, [f]: { mode: "text", text: e.target.value } }))}
+              />
+            </div>
+          ))}
+        </fieldset>
+      )}
+      {check && (check.ok ? check.warnings : [...check.errors, ...check.warnings]).length > 0 && (
+        <ul className="warnings" aria-label="Template checks">
+          {!check.ok &&
+            check.errors.map((m) => (
+              <li key={m} className="error">
+                {m}
+              </li>
+            ))}
+          {check.warnings.map((m) => (
+            <li key={m} className="warning">
+              {m}
+            </li>
+          ))}
+        </ul>
+      )}
+      {preview?.ok && (
+        <details>
+          <summary>Preview for an example contact ({EXAMPLE_CONTACT.firstName} {EXAMPLE_CONTACT.lastName}, {EXAMPLE_CONTACT.title} at {EXAMPLE_CONTACT.company})</summary>
+          <pre className="preview" aria-label="Template preview">
+            {`Subject: ${preview.subject}\n\n${preview.body}\n\n[your signature]\n\n[opt-out line]`}
+          </pre>
+        </details>
+      )}
+      <button
+        type="button"
+        className="primary"
+        onClick={async () => {
+          const r = checkTemplate({ subject, body, fallbacks: toFallbacks(fallbacks) }, knownTerms);
+          if (!r.ok) {
+            setResult({ ok: false, messages: r.errors });
+            return;
+          }
+          await saveTemplate(r.template);
+          setSubject(r.template.subject);
+          setBody(r.template.body);
+          setResult({ ok: true, messages: ["Template saved."] });
+          onSaved();
+        }}
+      >
+        Save template
+      </button>
+      {result && (
+        <div role={result.ok ? "status" : "alert"} className={result.ok ? "status" : "error"}>
+          {result.messages.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+        </div>
       )}
     </section>
   );
