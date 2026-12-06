@@ -85,7 +85,7 @@ export async function testGeminiKey(key: string): Promise<KeyTestResult> {
 /** Used when the key's model list can't be read. */
 export const FALLBACK_GEMINI_MODEL = "models/gemini-2.5-flash";
 
-export type GenerateKind = KeyTestKind | "safety" | "bad_reply" | "too_long";
+export type GenerateKind = KeyTestKind | "safety" | "bad_reply" | "too_long" | "daily_limit";
 export type GenerateResult = { ok: true; json: unknown; model: string } | { ok: false; kind: GenerateKind; message: string };
 
 const GENERATE_MESSAGES: Record<GenerateKind, string> = {
@@ -97,6 +97,7 @@ const GENERATE_MESSAGES: Record<GenerateKind, string> = {
   safety: "Gemini declined to process this text. Check it for unusual content, or paste a shorter version.",
   bad_reply: "Gemini's answer couldn't be read. Try again.",
   too_long: "Gemini's answer was cut off because it was too long. Shorten the text and try again.",
+  daily_limit: "Gemini's daily free-tier limit is used up. It resets at midnight Pacific time.",
 };
 
 const genFail = (kind: GenerateKind, message = GENERATE_MESSAGES[kind]): GenerateResult => ({ ok: false, kind, message });
@@ -214,7 +215,11 @@ export async function generateJson(req: GenerateRequest): Promise<GenerateResult
 }
 
 async function httpKind(res: Response): Promise<GenerateKind> {
-  if (res.status === 429) return "rate_limited";
+  if (res.status === 429) {
+    // A per-day quota names itself (e.g. GenerateRequestsPerDayPerProjectPerModel).
+    const text = await res.text().catch(() => "");
+    return /PerDay|per day|daily/i.test(text) ? "daily_limit" : "rate_limited";
+  }
   if (res.status === 401) return "invalid";
   if (res.status === 403) return "forbidden";
   if (res.status === 400) {

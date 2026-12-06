@@ -7,7 +7,8 @@
  * in their quote, so invented facts are flagged, never silently kept
  * (NFR01). Items the user adds or edits are their own and aren't checked.
  */
-import { generateJson, type GenerateKind } from "./gemini";
+import type { GenerateKind } from "./gemini";
+import { countedGenerate } from "./geminiUsage";
 
 export type ItemOrigin = "resume" | "own";
 /** found: quote is in the resume; not_found: it isn't; numbers: the text has numbers its quote lacks. */
@@ -302,11 +303,12 @@ export function extractionPrompt(resumeText: string): string {
   return `Extract the profile from the resume between the markers.\n\n<<<RESUME\n${resumeText.replace(/<<<RESUME|RESUME>>>/g, "")}\nRESUME>>>`;
 }
 
-export type ExtractResult = { ok: true; profile: Profile; dropped: string[]; model: string } | { ok: false; kind: GenerateKind | "empty_profile"; message: string };
+export type ExtractResult = { ok: true; profile: Profile; dropped: string[]; model: string } | { ok: false; kind: GenerateKind | "budget" | "empty_profile"; message: string };
 
 /** Sends the (already contact-stripped) text to Gemini and returns a checked draft profile. */
 export async function extractProfile(key: string, sentText: string): Promise<ExtractResult> {
-  const r = await generateJson({ key, system: EXTRACTION_SYSTEM, prompt: extractionPrompt(sentText), schema: PROFILE_SCHEMA });
+  // Counts toward the shared daily counter (R8), without blocking on the budget.
+  const r = await countedGenerate("profile", { key, system: EXTRACTION_SYSTEM, prompt: extractionPrompt(sentText), schema: PROFILE_SCHEMA }, { enforceBudget: false });
   if (!r.ok) return r;
   const { profile, dropped } = validateProfile(r.json, "resume");
   const nothing = !profile.skills.length && !profile.experience.length && !profile.projects.length && !profile.achievements.length && !profile.education.length;
