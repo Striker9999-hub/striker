@@ -226,7 +226,7 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
       done; Sat/Sun greyed out with the FR29 note. Nothing confusing.
       Test resume: `tests/fixtures/test-resume.txt`.
 
-## M5 – Research · in progress
+## M5 – Research · done
 
 FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 (R1–R10 decided 6 Dec 2026, with adjustments to R4, R6 and R8).
@@ -269,9 +269,14 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
       company, repeated and scrap lines removed before sending, a
       4,000-character retry after a timeout, model and request times in
       the run summary.
-- [ ] In-browser run with a real Gemini key on a few real company sites:
-      Chrome's site prompt, ready / thin / held results, quotes and links,
-      a held company confirmed, a typed website, the budget stop.
+- [x] In-browser run with a real Gemini key on real company sites
+      (6 Dec 2026): Chrome's site prompt; Fly.io, Plausible, Linear and
+      37signals researched with quotes, links and publish/read dates (an
+      undated opening labelled inferred); failed companies stay ticked.
+      Not reported in the run: a held company confirmed, a typed website,
+      the budget stop (covered by tests).
+  - Tailscale: pending a retry after the quota reset (timed out on a slow
+    connection; the third-run fixes target it).
 - Backlog: read the company's own Greenhouse/Lever job board page
   (M5 only notes "Careers page hosted elsewhere"; R4).
 

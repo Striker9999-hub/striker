@@ -24,3 +24,6 @@ reference/.clasp.json
 
 # Live test scratch state
 .live-test-state.json
+
+# Personal files: never commit
+my-template.txt
