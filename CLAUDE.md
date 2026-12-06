@@ -55,7 +55,8 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
   `clampSendSettings`. No setting may raise the cap, shorten the gap, widen the
   window, skip review, or remove the opt-out line (NFR05, NFR17).
 - Extension permissions stay `storage` + `sidePanel`; site access is requested
-  per site at runtime (FR11).
+  per site at runtime (FR11) through `optional_host_permissions`
+  (`utils/siteAccess.ts`), never as `host_permissions`.
 - No keys, secrets or full email bodies in logs (NFR12). The Gemini key lives
   only in `chrome.storage.local`.
 - The web app is deployed `ANYONE_ANONYMOUS` on purpose: every request must
