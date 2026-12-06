@@ -83,6 +83,15 @@ describe("groupCompanies", () => {
     expect(g.find((x) => x.key === "beta.io")!.mismatch).toBe(false);
   });
 
+  it("uses the website for a personal email, with no mismatch", () => {
+    const g = groupCompanies([
+      { listId: "L", id: "1", email: "ann@gmail.com", company: "Acme", website: "https://www.acme.com/jobs" },
+      { listId: "L", id: "2", email: "bo@Outlook.com", company: "Acme", website: "acme.com" },
+    ]);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ key: "acme.com", domain: "acme.com", source: "website", mismatch: false });
+  });
+
   it("applies overrides: a typed website, or No website", () => {
     const g = groupCompanies(contacts, { "name:gamma": "gamma.de", "beta.io": null });
     const gamma = g.find((x) => x.key === "name:gamma")!;

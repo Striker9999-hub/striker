@@ -11,7 +11,7 @@ import { summaryTransport } from "@/utils/researchSummary";
 import { saveGeminiKey } from "@/utils/settings";
 import { permissionsApi } from "@/utils/siteAccess";
 import { siteTransport } from "@/utils/siteReader";
-import { geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
+import { geminiReply, restoreGemini, TIMEOUT, useFakeGemini } from "../helpers/fakeGemini";
 import { fakeSiteFetch } from "../helpers/fakeSite";
 
 const origSite = { ...siteTransport };
@@ -81,7 +81,7 @@ describe("Research page", () => {
     expect(within(row("Acme Robotics")).getByText(/acme\.example · 2 contacts/)).toBeTruthy();
     expect(within(row("Gamma")).getByText("No website")).toBeTruthy();
     expect((within(row("Gamma")).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
-    const estimate = screen.getByLabelText("Estimate");
+    const estimate = await screen.findByLabelText("Estimate");
     expect(estimate.textContent).toContain("Research: about 1 request (2 companies, 4 per request).");
     expect(estimate.textContent).toContain("Drafting these 3 contacts later (M6): about 1 request (estimate).");
     expect(estimate.textContent).toContain("Used today: 0 of your 20.");
@@ -183,5 +183,56 @@ describe("Research page", () => {
     await waitFor(() => expect(within(row("Gamma")).getByText(/gamma\.example · 1 contact/)).toBeTruthy());
     expect(await loadOverrides()).toEqual({ "name:gamma": "gamma.example" });
     expect((within(row("Gamma")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("marks a timed-out company Failed, keeps it ticked, and retries from the kept pages without a new Chrome prompt", async () => {
+    await saveGeminiKey("AIzaTestKey123");
+    useFakeGemini([TIMEOUT, TIMEOUT]);
+    const user = userEvent.setup();
+    render(<ResearchApp />);
+    await user.click(await screen.findByRole("button", { name: "Research 2 companies" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("0 companies researched, 1 held for you to check, 1 failed and stay ticked to try again.");
+    await waitFor(() => expect(within(row("Acme Robotics")).getByText(/^Failed — try again · /)).toBeTruthy());
+    expect((within(row("Acme Robotics")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    await user.click(within(row("Acme Robotics")).getByText("Details"));
+    expect(within(row("Acme Robotics")).getByText(/Research failed: Couldn't summarise: Gemini didn't answer in time/)).toBeTruthy();
+    expect(within(row("Acme Robotics")).queryByText(/Nothing found/)).toBeNull();
+
+    const g = useFakeGemini([
+      geminiReply({
+        companies: [
+          {
+            id: "acme.example",
+            facts: [
+              { kind: "product", text: "Builds warehouse robots.", quote: "Acme Robotics builds warehouse robots.", url: "https://acme.example/", basis: "stated" },
+              { kind: "technology", text: "Its planner is written in Rust.", quote: "Our planner is written in Rust.", url: "https://acme.example/", basis: "stated" },
+            ],
+          },
+        ],
+      }),
+    ]);
+    const fetched = requested.length;
+    await user.click(screen.getByRole("button", { name: "Research 1 company" }));
+    expect((await screen.findByRole("status")).textContent).toBe("1 company researched.");
+    // Pages from the first try were reused: no new Chrome prompt.
+    expect(requested.length).toBe(fetched);
+    expect(g.prompts).toHaveLength(1);
+    expect(within(row("Acme Robotics")).getByText(/^Ready · /)).toBeTruthy();
+  });
+
+  it("shows no mismatch warning for a personal email with a website", async () => {
+    await saveNewList({
+      name: "Personal",
+      fileName: "p.csv",
+      rejected: 0,
+      contacts: [contact("dee@gmail.com", { company: "Delta Freight", website: "https://www.delta.example/" })],
+    });
+    const user = userEvent.setup();
+    render(<ResearchApp />);
+    await screen.findByText("Delta Freight", { selector: "strong" });
+    expect(within(row("Delta Freight")).getByText(/delta\.example · 1 contact/)).toBeTruthy();
+    expect((within(row("Delta Freight")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    await user.click(within(row("Delta Freight")).getByText("Details"));
+    expect(within(row("Delta Freight")).queryByText(/different domains/)).toBeNull();
   });
 });

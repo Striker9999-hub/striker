@@ -12,6 +12,7 @@ import {
   loadResearch,
   removeNote,
   restoreResearch,
+  saveFailed,
   saveHeld,
   saveNothing,
   saveOutcome,
@@ -85,6 +86,21 @@ describe("saving research", () => {
     await addNote({ key: "c.com", domain: "c.com", name: "C" }, "They sell to hospitals.");
     expect((await loadResearch("c.com"))!.status).toBe("thin");
     expect((await loadResearch("c.com"))!.note).toBeUndefined();
+  });
+
+  it("records a failure apart from nothing found, keeping own notes and a confirmed site", async () => {
+    await saveHeld({ key: "d.com", domain: "d.com", name: "D", reason: "parked", researchedAt: AT });
+    await confirmHeld(["d.com"]);
+    await addNote({ key: "d.com", domain: "d.com", name: "D" }, "They sell to hospitals.");
+    await saveFailed({ key: "d.com", domain: "d.com", name: "D", note: "Couldn't summarise: Gemini didn't answer in time. Try again.", at: AT });
+    const rec = (await loadResearch("d.com"))!;
+    expect(rec).toMatchObject({ status: "failed", note: "Couldn't summarise: Gemini didn't answer in time. Try again.", userConfirmed: true, researchedAt: AT });
+    expect(rec.facts.map((f) => f.text)).toEqual(["They sell to hospitals."]);
+    expect((await loadIndex())["d.com"]!.status).toBe("failed");
+    // A note doesn't hide the failure.
+    await addNote({ key: "d.com", domain: "d.com", name: "D" }, "Second note.");
+    expect((await loadResearch("d.com"))!).toMatchObject({ status: "failed", note: expect.stringContaining("Couldn't summarise") });
+    expect(restoreResearch({ ...rec })!.status).toBe("failed");
   });
 
   it("removes a note and deletes a record", async () => {

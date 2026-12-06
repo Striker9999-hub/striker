@@ -115,12 +115,14 @@ function ResearchSummary() {
   const index = useLiveLoad<Record<string, IndexEntry>>(loadIndex);
   if (index === null) return null;
   const entries = Object.values(index);
-  const researched = entries.filter((e) => e.researchedAt && e.status !== "held").length;
+  const researched = entries.filter((e) => e.researchedAt && e.status !== "held" && e.status !== "failed").length;
+  const failed = entries.filter((e) => e.status === "failed").length;
   const held = entries.filter((e) => e.status === "held" && !e.userConfirmed).length;
   return (
     <section aria-labelledby="research-h">
       <h2 id="research-h">Research</h2>
       <p>{researched === 0 ? "No companies researched yet." : `${researched} ${researched === 1 ? "company" : "companies"} researched`}</p>
+      {failed > 0 && <p className="warning">{failed === 1 ? "1 company" : `${failed} companies`} failed; open research to try again.</p>}
       {held > 0 && <p className="warning">{held === 1 ? "1 company needs" : `${held} companies need`} checking before its contacts can be drafted.</p>}
       <button type="button" onClick={() => void openResearchPage()}>
         Open research

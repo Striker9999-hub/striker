@@ -8,7 +8,8 @@ import { confirmHeld, loadResearch } from "@/utils/researchStore";
 import { summaryTransport } from "@/utils/researchSummary";
 import { permissionsApi } from "@/utils/siteAccess";
 import { siteTransport } from "@/utils/siteReader";
-import { geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
+import { keptPages } from "@/utils/researchPages";
+import { geminiReply, restoreGemini, TIMEOUT, useFakeGemini } from "../helpers/fakeGemini";
 import { fakeSiteFetch, type FakeRoute } from "../helpers/fakeSite";
 
 const KEY = "AIzaTestKey";
@@ -19,7 +20,7 @@ let granted: Set<string>;
 
 beforeEach(() => {
   fakeBrowser.reset();
-  granted = new Set(["https://*.acme.example/*", "https://*.beta.example/*", "https://*.parked.example/*", "https://*.gone.example/*"]);
+  granted = new Set(["https://*.acme.example/*", "https://*.beta.example/*", "https://*.parked.example/*", "https://*.gone.example/*", "https://*.nopage.example/*"]);
   permissionsApi.contains = async (o) => o.every((x) => granted.has(x));
   permissionsApi.remove = async (o) => {
     o.forEach((x) => granted.delete(x));
@@ -53,6 +54,7 @@ const contacts: GroupableContact[] = [
   { listId: "L", id: "3", email: "cy@parked.example", company: "Parked" },
   { listId: "L", id: "4", email: "di@gone.example", company: "Gone" },
   { listId: "L", id: "5", email: "ed@noaccess.example", company: "Noaccess" },
+  { listId: "L", id: "6", email: "fo@nopage.example", company: "Nopage" },
 ];
 
 const acmeReply = (extra: object[] = []) =>
@@ -78,14 +80,14 @@ describe("withoutContacts (R5)", () => {
 });
 
 describe("runResearch", () => {
-  it("researches, holds and records nothing found, company by company", async () => {
+  it("researches, holds, and tells failures apart from nothing found, company by company", async () => {
     const site = fakeSiteFetch(ROUTES);
     siteTransport.fetch = site.fetch;
     const g = useFakeGemini([acmeReply()]);
     const events: RunEvent[] = [];
     const r = await runResearch(KEY, groupCompanies(contacts), { onEvent: (e) => events.push(e) });
 
-    expect(r).toEqual({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["gone.example", "noaccess.example"], notDone: [] });
+    expect(r).toEqual({ done: ["acme.example"], held: ["beta.example", "parked.example"], none: ["nopage.example"], failed: ["gone.example", "noaccess.example"], notDone: [] });
     expect(g.prompts).toHaveLength(1);
     // Contact names and emails never go to Gemini (R5).
     expect(g.prompts[0]).not.toContain("Ann Lee");
@@ -105,8 +107,10 @@ describe("runResearch", () => {
 
     expect(await loadResearch("beta.example")).toMatchObject({ status: "held", hold: { reason: "name_not_found" } });
     expect(await loadResearch("parked.example")).toMatchObject({ status: "held", hold: { reason: "parked" } });
-    expect(await loadResearch("gone.example")).toMatchObject({ status: "none", note: "Couldn't reach the site." });
-    expect(await loadResearch("noaccess.example")).toMatchObject({ status: "none", note: "Chrome access to this site wasn't given." });
+    // Unreachable or no access: failed, to try again. A 404 homepage: nothing found.
+    expect(await loadResearch("gone.example")).toMatchObject({ status: "failed", note: "Couldn't reach the site." });
+    expect(await loadResearch("noaccess.example")).toMatchObject({ status: "failed", note: "Chrome access to this site wasn't given." });
+    expect(await loadResearch("nopage.example")).toMatchObject({ status: "none", note: "The site answered with an error." });
     // Access given back after reading; nothing fetched without access.
     expect(granted.size).toBe(0);
     expect(site.calls.some((u) => u.includes("noaccess"))).toBe(false);
@@ -134,5 +138,53 @@ describe("runResearch", () => {
     const r = await runResearch(KEY, groupCompanies(contacts).filter((c) => c.key === "acme.example"));
     expect(r).toMatchObject({ stopped: "budget", notDone: ["acme.example"], done: [] });
     expect(await loadResearch("acme.example")).toBeNull();
+  });
+
+  it("marks a company failed when Gemini times out, keeps its pages, and reuses them on the next try", async () => {
+    const site = fakeSiteFetch(ROUTES);
+    siteTransport.fetch = site.fetch;
+    const acme = groupCompanies(contacts).filter((c) => c.key === "acme.example");
+    // The request times out, then once more with half the text.
+    useFakeGemini([TIMEOUT, TIMEOUT]);
+    const first = await runResearch(KEY, acme);
+    expect(first).toMatchObject({ done: [], none: [], failed: ["acme.example"] });
+    expect(await loadResearch("acme.example")).toMatchObject({ status: "failed", note: "Couldn't summarise: Gemini didn't answer in time. Try again." });
+    expect((await keptPages("acme.example", "acme.example"))!.pages.map((p) => p.url)).toEqual(["https://acme.example/", "https://acme.example/about", "https://acme.example/careers"]);
+
+    // Next try: no site access, no fetching, just Gemini.
+    const fetchedBefore = site.calls.length;
+    granted.clear();
+    const g = useFakeGemini([acmeReply()]);
+    const events: RunEvent[] = [];
+    const second = await runResearch(KEY, acme, { onEvent: (e) => events.push(e) });
+    expect(second.done).toEqual(["acme.example"]);
+    expect(site.calls.length).toBe(fetchedBefore);
+    expect(g.prompts[0]).toContain("[contact] leads engineering.");
+    expect(events[0]).toEqual({ key: "acme.example", stage: "reading", message: "Using the pages read earlier." });
+    expect(await loadResearch("acme.example")).toMatchObject({ status: "ready", identity: "name: Acme Robotics" });
+    expect(await keptPages("acme.example", "acme.example")).toBeNull();
+  });
+
+  it("ignores kept pages for a different website or after a day", async () => {
+    siteTransport.fetch = fakeSiteFetch(ROUTES).fetch;
+    const acme = groupCompanies(contacts).filter((c) => c.key === "acme.example");
+    useFakeGemini([TIMEOUT, TIMEOUT]);
+    await runResearch(KEY, acme);
+    expect(await keptPages("acme.example", "other.example")).toBeNull();
+    expect(await keptPages("acme.example", "acme.example", new Date(Date.now() + 25 * 3_600_000))).toBeNull();
+    // Expired copies are deleted.
+    expect(await keptPages("acme.example", "acme.example")).toBeNull();
+  });
+
+  it("researches a contact with a personal email through the list's website, with no mismatch warning", async () => {
+    granted.add("https://*.acme.example/*");
+    siteTransport.fetch = fakeSiteFetch(ROUTES).fetch;
+    const personal: GroupableContact[] = [{ listId: "L", id: "9", email: "ann.lee@gmail.com", company: "Acme Robotics", website: "https://www.acme.example/", firstName: "Ann", lastName: "Lee" }];
+    const companies = groupCompanies(personal);
+    expect(companies).toMatchObject([{ key: "acme.example", domain: "acme.example", source: "website", mismatch: false }]);
+    useFakeGemini([acmeReply()]);
+    const r = await runResearch(KEY, companies);
+    expect(r.done).toEqual(["acme.example"]);
+    expect((await loadResearch("acme.example"))!.status).toBe("ready");
   });
 });

@@ -24,13 +24,20 @@ export async function openResearchPage(): Promise<void> {
   await browser.tabs.create({ url: browser.runtime.getURL(RESEARCH_PAGE) });
 }
 
-export type ResearchStatus = "ready" | "thin" | "none" | "held";
+/**
+ * ready / thin / none: the pages were read and summarised (none: nothing
+ * usable on them). held: waiting for the user to check the site. failed:
+ * something went wrong on the way (timeout, no answer, no access); the
+ * company stays ticked so the next run tries again.
+ */
+export type ResearchStatus = "ready" | "thin" | "none" | "held" | "failed";
 
 export const STATUS_LABELS: Record<ResearchStatus, string> = {
   ready: "Ready",
   thin: "Thin",
   none: "None",
   held: "Held",
+  failed: "Failed — try again",
 };
 
 export const STALE_DAYS = 30;
@@ -49,7 +56,7 @@ export interface CompanyResearch {
   domain: string | null;
   name: string;
   status: ResearchStatus;
-  /** Shown for none (why nothing was found). */
+  /** Shown for none (why nothing was found) and failed (what went wrong). */
   note?: string;
   hold?: { reason: HoldReason; detail?: string };
   /** The user said the held site is right; research it on the next run. */
@@ -79,7 +86,7 @@ const recordKey = (key: string) => `research:${key}`;
 const KINDS: readonly FactKind[] = ["product", "technology", "engineering", "opening", "news", "person"];
 const LABELS: readonly FactLabel[] = ["confirmed", "inferred", "unknown"];
 const PAGE_KINDS: readonly PageKind[] = ["home", "about", "product", "careers", "blog"];
-const STATUSES: readonly ResearchStatus[] = ["ready", "thin", "none", "held"];
+const STATUSES: readonly ResearchStatus[] = ["ready", "thin", "none", "held", "failed"];
 const HOLDS: readonly HoldReason[] = ["redirected", "parked", "empty", "name_not_found"];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -95,7 +102,7 @@ const httpsUrl = (v: unknown) => {
 const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
 
 /** Ready: 2+ confirmed facts about product, technology or engineering (own notes count). Thin: anything usable. */
-export function statusFor(facts: readonly Fact[]): Exclude<ResearchStatus, "held"> {
+export function statusFor(facts: readonly Fact[]): Exclude<ResearchStatus, "held" | "failed"> {
   const core = facts.filter((f) => f.label === "confirmed" && (f.origin === "own" || f.kind === "product" || f.kind === "technology" || f.kind === "engineering") && f.kind !== "person");
   if (core.length >= 2) return "ready";
   return facts.some((f) => f.label !== "unknown" && f.kind !== "person") ? "thin" : "none";
@@ -245,13 +252,26 @@ export async function saveHeld(input: { key: string; domain: string | null; name
   return saveResearch(rec);
 }
 
-/** Nothing could be read (no access, unreachable, couldn't summarise): status none, own notes kept. */
+/** The pages truly had nothing usable (robots.txt, not a web page, …): status none, own notes kept. */
 export async function saveNothing(input: { key: string; domain: string | null; name: string; note: string; researchedAt?: string }): Promise<CompanyResearch> {
   const prev = await loadResearch(input.key);
   const own = prev?.facts.filter((f) => f.origin === "own") ?? [];
   const rec: CompanyResearch = { key: input.key, domain: input.domain, name: input.name, status: statusFor(own), facts: own, pages: [] };
   if (rec.status === "none") rec.note = input.note;
   if (input.researchedAt) rec.researchedAt = input.researchedAt;
+  return saveResearch(rec);
+}
+
+/**
+ * Research went wrong on the way (timeout, Gemini error, site unreachable,
+ * no access): status failed with what happened. Own notes and the user's
+ * confirmation of a held site are kept; the company is ticked again.
+ */
+export async function saveFailed(input: { key: string; domain: string | null; name: string; note: string; at: string }): Promise<CompanyResearch> {
+  const prev = await loadResearch(input.key);
+  const own = prev?.facts.filter((f) => f.origin === "own") ?? [];
+  const rec: CompanyResearch = { key: input.key, domain: input.domain, name: input.name, status: "failed", note: input.note.slice(0, 300), facts: own, pages: [], researchedAt: input.at };
+  if (prev?.userConfirmed && prev.domain === input.domain) rec.userConfirmed = true;
   return saveResearch(rec);
 }
 
@@ -275,8 +295,9 @@ export async function addNote(company: { key: string; domain: string | null; nam
   const note: Fact = { kind: "product", text: t, label: "confirmed", origin: "own", retrievedAt: now.toISOString() };
   const base: CompanyResearch = prev ?? { key: company.key, domain: company.domain, name: company.name, status: "none", facts: [], pages: [] };
   const facts = capFacts([...base.facts.filter((f) => f.origin === "own"), note, ...base.facts.filter((f) => f.origin !== "own")]);
-  const rec: CompanyResearch = { ...base, facts, status: base.status === "held" ? "held" : statusFor(facts) };
-  delete rec.note;
+  const keep = base.status === "held" || base.status === "failed";
+  const rec: CompanyResearch = { ...base, facts, status: keep ? base.status : statusFor(facts) };
+  if (!keep) delete rec.note;
   return saveResearch(rec);
 }
 
@@ -286,7 +307,7 @@ export async function removeNote(key: string, text: string): Promise<CompanyRese
   const i = prev.facts.findIndex((f) => f.origin === "own" && f.text === text);
   if (i < 0) return prev;
   const facts = prev.facts.filter((_, j) => j !== i);
-  return saveResearch({ ...prev, facts, status: prev.status === "held" ? "held" : statusFor(facts) });
+  return saveResearch({ ...prev, facts, status: prev.status === "held" || prev.status === "failed" ? prev.status : statusFor(facts) });
 }
 
 export async function loadOverrides(): Promise<WebsiteOverrides> {

@@ -23,7 +23,7 @@ to other devices.
 | `sampleEmail` | Your sample email, its greeting, closing and call to action, and the tone you picked | Drafting guidance (M6): structure only, never its facts. |
 | `preferences` | Your name, target roles, seniority, opportunity type, where you can work, remote preference, availability, portfolio and resume links, signature | Drafting (M6). |
 | `profileConsent` | The date you agreed to send resume text to Gemini | So the notice is shown once. |
-| `research:<company>` | One company's research: its status (ready, thin, none, held), the facts found (each with the page URL, a short quote, the page's date, when Striker read it, and a label: confirmed, inferred or unknown), the list of pages read (URL, kind, title, date), the identity check result, and notes you typed. Mentions of a contact's name on the company's pages are kept with that contact's email | Drafting (M6) uses only these facts. |
+| `research:<company>` | One company's research: its status (ready, thin, none, held, failed), the facts found (each with the page URL, a short quote, the page's date, when Striker read it, and a label: confirmed, inferred or unknown), the list of pages read (URL, kind, title, date), the identity check result, and notes you typed. Mentions of a contact's name on the company's pages are kept with that contact's email | Drafting (M6) uses only these facts. |
 | `researchIndex` | Per company: name, status, date, number of facts | The Research page and side panel. |
 | `researchOverrides` | Websites you typed for a company, or "No website" | Research uses your choice instead of the list's. |
 | `geminiUsage`, `geminiBudget` | Today's count of Gemini requests (research, drafting, resume) and your daily budget | Estimates and stopping at the budget. Counts only, no text. |
@@ -31,7 +31,13 @@ to other devices.
 
 Not stored: rejected CSV rows (you can download them right after the import),
 columns you didn't match, the CSV file itself, your resume file, the text
-read from it, company pages (their HTML and text), and Gemini's raw replies.
+read from it, company pages' HTML, and Gemini's raw replies.
+
+Held in memory only: when a company's summary fails, the text read from its
+pages is kept in `chrome.storage.session` (`researchPages:<company>`) so
+trying again doesn't fetch the site again. It is never written to disk, is
+deleted as soon as the company is summarised, is ignored after 24 hours, and
+is gone when Chrome closes.
 
 ## In your Google Sheet
 

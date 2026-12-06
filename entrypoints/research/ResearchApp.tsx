@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { loadAllContacts, openContactsPage, type Contact, type ContactList } from "@/utils/contacts";
 import { estimate, estimateText, loadBudget, loadUsage, nextReset, type Estimate, type Usage } from "@/utils/geminiUsage";
 import { HOLD_MESSAGES } from "@/utils/identity";
+import { companiesWithKeptPages } from "@/utils/researchPages";
 import { groupCompanies, NO_DOMAIN_MESSAGES, typedWebsiteDomain, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "@/utils/researchDomains";
 import { runResearch, type RunEvent, type RunResult } from "@/utils/researchRun";
 import {
@@ -25,7 +26,7 @@ import {
 } from "@/utils/researchStore";
 import { DROP_MESSAGES, FACT_KIND_LABELS, type DropReason, type Fact } from "@/utils/researchSummary";
 import { loadGeminiKey } from "@/utils/settings";
-import { requestSiteAccess } from "@/utils/siteAccess";
+import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
 
 interface Data {
   lists: ContactList[];
@@ -35,6 +36,8 @@ interface Data {
   key: string;
   usage: Usage;
   budget: number;
+  /** Companies whose pages from a failed try are still kept: no new site access needed. */
+  kept: Set<string>;
 }
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -51,10 +54,10 @@ function currentRecord(c: ResearchCompany, rec: CompanyResearch | null | undefin
   return rec && rec.domain === c.domain ? rec : null;
 }
 
-/** Ticked by default: has a website and is not researched, stale, or a held company the user confirmed. */
+/** Ticked by default: has a website and is not researched, failed, stale, or a held company the user confirmed. */
 function wantsResearch(c: ResearchCompany, rec: CompanyResearch | null, now: Date): boolean {
   if (!c.domain) return false;
-  if (!rec || !rec.researchedAt) return true;
+  if (!rec || !rec.researchedAt || rec.status === "failed") return true;
   if (rec.status === "held") return !!rec.userConfirmed;
   return isStale(rec, now);
 }
@@ -66,7 +69,8 @@ export function ResearchApp() {
   const [listFilter, setListFilter] = useState("all");
   /** The user's own ticks and unticks; everything else follows wantsResearch. */
   const [manual, setManual] = useState<Map<string, boolean>>(new Map());
-  const [est, setEst] = useState<Estimate | null>(null);
+  /** The estimate and the ticks it was made for (shown only while they still match). */
+  const [estFor, setEstFor] = useState<{ e: Estimate; companies: number; contacts: number } | null>(null);
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<Map<string, RunEvent>>(new Map());
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -79,7 +83,8 @@ export function ResearchApp() {
     const companies = groupCompanies(contacts.map(toGroupable), overrides);
     const records: Record<string, CompanyResearch | null> = {};
     await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
-    setData({ lists, contacts, overrides, records, key, usage, budget });
+    const kept = await companiesWithKeptPages(companies);
+    setData({ lists, contacts, overrides, records, key, usage, budget, kept });
   }, []);
 
   useEffect(() => {
@@ -113,12 +118,14 @@ export function ResearchApp() {
   useEffect(() => {
     let current = true;
     void estimate({ companies: chosen.length, contactsToDraft: contactsInChosen }).then((e) => {
-      if (current) setEst(e);
+      if (current) setEstFor({ e, companies: chosen.length, contacts: contactsInChosen });
     });
     return () => {
       current = false;
     };
   }, [chosen.length, contactsInChosen, data]);
+
+  const est = estFor && estFor.companies === chosen.length && estFor.contacts === contactsInChosen ? estFor.e : null;
 
   if (!data) return <main className="wide" aria-busy="true">Loading…</main>;
 
@@ -130,8 +137,11 @@ export function ResearchApp() {
   const onResearch = () => {
     setMessage(null);
     const run = [...chosen];
+    // Companies with pages kept from a failed try need no site access.
+    const needAccess = run.filter((c) => !data.kept.has(c.key)).map((c) => c.domain!);
     // Straight from the click, before any await: Chrome needs the user gesture for its prompt (R2).
-    void requestSiteAccess(run.map((c) => c.domain!)).then(async (access) => {
+    const asked: Promise<AccessResult> = needAccess.length > 0 ? requestSiteAccess(needAccess) : Promise.resolve({ ok: true });
+    void asked.then(async (access) => {
       if (!access.ok) {
         setMessage({ ok: false, text: access.message });
         return;
@@ -259,10 +269,11 @@ function runSummary(r: RunResult): { ok: boolean; text: string } {
   const parts = [`${plural(r.done.length, "company", "companies")} researched`];
   if (r.held.length) parts.push(`${r.held.length} held for you to check`);
   if (r.none.length) parts.push(`${r.none.length} with nothing found`);
+  if (r.failed.length) parts.push(`${r.failed.length} failed and stay ticked to try again`);
   let text = `${parts.join(", ")}.`;
   if (r.stopped === "cancelled") text += ` Stopped: ${plural(r.notDone.length, "company", "companies")} not done.`;
   else if (r.stopped) text += ` Stopped: ${r.message ?? "Gemini didn't answer."} ${plural(r.notDone.length, "company", "companies")} not done; they stay ticked for next time.`;
-  return { ok: !r.stopped || r.stopped === "cancelled", text };
+  return { ok: (!r.stopped || r.stopped === "cancelled") && r.failed.length === 0, text };
 }
 
 function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
@@ -277,7 +288,7 @@ function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
 
 function statusText(c: ResearchCompany, rec: CompanyResearch | null, event: RunEvent | undefined): string {
   if (event) {
-    const stage = { reading: "Reading the site…", summarising: "Summarising…", done: "Done", held: "Held", none: "Nothing found", not_done: "Not done" }[event.stage];
+    const stage = { reading: "Reading the site…", summarising: "Summarising…", done: "Done", held: "Held", none: "Nothing found", failed: "Failed", not_done: "Not done" }[event.stage];
     return event.message ? `${stage}: ${event.message}` : stage;
   }
   if (!c.domain) return "No website";
@@ -333,6 +344,11 @@ function CompanyDetails({ company: c, record, current, onChanged }: { company: R
       {!c.domain && c.problem && <p className="muted">{NO_DOMAIN_MESSAGES[c.problem]}</p>}
       {c.mismatch && <p className="warning">A contact's website and work email point at different domains. Check this is the right company.</p>}
       {current?.status === "none" && current.note && <p className="muted">Nothing found: {current.note}</p>}
+      {current?.status === "failed" && (
+        <p className="warning">
+          Research failed: {current.note ?? "something went wrong."} It stays ticked; click Research to try again.
+        </p>
+      )}
       {current?.status === "thin" && <p className="muted">Thin research: drafts for these contacts will stay close to the few facts there are. Add a note, or try a different website.</p>}
       {current && isStale(current) && <p className="warning">Researched over {STALE_DAYS} days ago. Tick it and research again to refresh.</p>}
       {current?.identity && <p className="muted">Right company: checked by {current.identity}.</p>}

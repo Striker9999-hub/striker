@@ -229,26 +229,49 @@ const STOP_ON = new Set<CountedKind>(["budget", "daily_limit"]);
 const ABORT_ON = new Set<CountedKind>(["invalid", "forbidden", "bad_characters", "empty", "offline", "blocked"]);
 
 /**
+ * How long one research request may take: 90 s plus 30 s per company
+ * (1 → 2 min, 4 → 3.5 min). Gemini writes the whole answer before it
+ * replies, and a slow connection adds to that.
+ */
+export const RESEARCH_TIMEOUT = { baseMs: 90_000, perCompanyMs: 30_000 } as const;
+export const researchTimeoutMs = (companies: number) => RESEARCH_TIMEOUT.baseMs + RESEARCH_TIMEOUT.perCompanyMs * companies;
+
+/** A single company's text when its request timed out: the first half, cut at a line break. */
+export function shortenInput(input: SummaryInput): SummaryInput {
+  const half = Math.floor(input.text.length / 2);
+  const cut = input.text.lastIndexOf("\n", half);
+  return { ...input, text: input.text.slice(0, cut > half / 2 ? cut : half) };
+}
+
+type RunStop = { stopped: StopReason | "error"; message?: string; remaining: string[] };
+
+/**
  * Summarises companies in batches of 4, calling `onResult` as each company
- * finishes (so the caller saves it, NFR08). A bad reply for a batch is
- * retried as single companies; a per-minute 429 waits a minute and retries
- * once; the budget or Gemini's daily limit stops the run, returning the
- * companies not done. Problems with the key or connection stop it too.
+ * finishes (so the caller saves it, NFR08).
+ *
+ * - Timeout: a batch is split in halves (4 → 2 + 2 → 1 + 1); a single
+ *   company is tried once more with half its text, then reported failed.
+ * - Bad reply, too long or blocked: the batch is retried as single companies.
+ * - Per-minute 429: waits a minute and retries once.
+ * - The budget or Gemini's daily limit stops the run, returning the
+ *   companies not done. Problems with the key or connection stop it too.
  */
 export async function summariseCompanies(
   key: string,
   inputs: readonly SummaryInput[],
   opts: { onResult: (id: string, outcome: SummaryOutcome) => Promise<void> | void; cancelled?: () => boolean },
 ): Promise<{ stopped?: StopReason | "error"; message?: string; remaining: string[] }> {
-  const queue: SummaryInput[][] = [];
-  for (let i = 0; i < inputs.length; i += RESEARCH_PER_REQUEST) queue.push(inputs.slice(i, i + RESEARCH_PER_REQUEST));
-  const remainingFrom = (i: number, current: readonly SummaryInput[] = []) => [...current, ...queue.slice(i).flat()].map((c) => c.id);
+  const ids = (b: readonly SummaryInput[]) => b.map((c) => c.id);
 
   const call = async (batch: readonly SummaryInput[]) => {
     const wait = summaryTransport.lastAt + REQUEST_SPACING_MS - summaryTransport.now().getTime();
     if (summaryTransport.lastAt && wait > 0) await summaryTransport.sleep(wait);
     summaryTransport.lastAt = summaryTransport.now().getTime();
-    return countedGenerate("research", { key, system: RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384 }, { now: summaryTransport.now });
+    return countedGenerate(
+      "research",
+      { key, system: RESEARCH_SYSTEM, prompt: researchPrompt(batch), schema: RESEARCH_SCHEMA, maxOutputTokens: 16_384, timeoutMs: researchTimeoutMs(batch.length) },
+      { now: summaryTransport.now },
+    );
   };
 
   const deliver = async (batch: readonly SummaryInput[], json: unknown, model: string) => {
@@ -264,9 +287,17 @@ export async function summariseCompanies(
     }
   };
 
-  for (let i = 0; i < queue.length; i++) {
-    const batch = queue[i]!;
-    if (opts.cancelled?.()) return { stopped: "cancelled", remaining: remainingFrom(i) };
+  /** Runs parts one after another; if one stops the run, the later parts are not done. */
+  const inTurn = async (parts: readonly (readonly SummaryInput[])[], run: (part: readonly SummaryInput[]) => Promise<RunStop | null>): Promise<RunStop | null> => {
+    for (let i = 0; i < parts.length; i++) {
+      const stop = await run(parts[i]!);
+      if (stop) return { ...stop, remaining: [...stop.remaining, ...parts.slice(i + 1).flatMap(ids)] };
+    }
+    return null;
+  };
+
+  const attempt = async (batch: readonly SummaryInput[], shortened = false): Promise<RunStop | null> => {
+    if (opts.cancelled?.()) return { stopped: "cancelled", remaining: ids(batch) };
     let r = await call(batch);
     if (!r.ok && r.kind === "rate_limited") {
       await summaryTransport.sleep(60_000);
@@ -274,22 +305,22 @@ export async function summariseCompanies(
     }
     if (r.ok) {
       await deliver(batch, r.json, r.model);
-      continue;
+      return null;
     }
-    if (STOP_ON.has(r.kind)) return { stopped: r.kind as StopReason, message: r.message, remaining: remainingFrom(i) };
-    if (ABORT_ON.has(r.kind)) return { stopped: "error", message: r.message, remaining: remainingFrom(i) };
-    if (SPLIT_ON.has(r.kind) && batch.length > 1) {
-      for (let j = 0; j < batch.length; j++) {
-        const one = batch[j]!;
-        if (opts.cancelled?.()) return { stopped: "cancelled", remaining: remainingFrom(i + 1, batch.slice(j)) };
-        const single = await call([one]);
-        if (single.ok) await deliver([one], single.json, single.model);
-        else if (STOP_ON.has(single.kind)) return { stopped: single.kind as StopReason, message: single.message, remaining: remainingFrom(i + 1, batch.slice(j)) };
-        else await opts.onResult(one.id, { ok: false, kind: single.kind, message: single.message });
-      }
-      continue;
+    if (STOP_ON.has(r.kind)) return { stopped: r.kind as StopReason, message: r.message, remaining: ids(batch) };
+    if (ABORT_ON.has(r.kind)) return { stopped: "error", message: r.message, remaining: ids(batch) };
+    if (r.kind === "timeout" && batch.length > 1) {
+      const mid = Math.ceil(batch.length / 2);
+      return inTurn([batch.slice(0, mid), batch.slice(mid)], (part) => attempt(part));
     }
+    if (r.kind === "timeout" && !shortened) return attempt([shortenInput(batch[0]!)], true);
+    if (SPLIT_ON.has(r.kind) && batch.length > 1) return inTurn(batch.map((c) => [c]), (one) => attempt(one));
     for (const c of batch) await opts.onResult(c.id, { ok: false, kind: r.kind, message: r.message });
-  }
-  return { remaining: [] };
+    return null;
+  };
+
+  const batches: SummaryInput[][] = [];
+  for (let i = 0; i < inputs.length; i += RESEARCH_PER_REQUEST) batches.push(inputs.slice(i, i + RESEARCH_PER_REQUEST));
+  const stop = await inTurn(batches, (b) => attempt(b));
+  return stop ?? { remaining: [] };
 }

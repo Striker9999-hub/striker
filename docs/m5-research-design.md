@@ -144,8 +144,18 @@ Checked locally before anything is sent to Gemini (R6):
   isn't found, or whose URL wasn't one of that company's pages, is
   dropped, not flagged; there's no user confirmation step for research.
   Dropped counts are shown ("3 facts dropped: quote not found").
-- **Failures:** a bad reply for a batch is retried once split into single
-  companies; a company that still fails is marked "Couldn't summarise".
+- **Failures** (changed 6 Dec 2026 after the first Chrome run, where every
+  request timed out on a slow connection):
+  - Each request may take 90 s plus 30 s per company (1 → 2 min,
+    4 → 3.5 min).
+  - A timed-out batch is split in halves (4 → 2 + 2 → 1 + 1) rather than
+    sent again at the same size; a single company that times out is tried
+    once more with half its text. Each try counts toward the budget.
+  - A bad reply, an over-long answer or a blocked answer: the batch is
+    retried as single companies.
+  - A company that still fails is marked **Failed — try again** (§8), not
+    "None". Its pages are kept in session memory (§9), so the next run
+    asks Gemini again without reading the site or asking for access.
 - **One shared counter (R8):** Gemini doesn't report remaining quota, so
   Striker counts its own requests per day in one counter shared by
   research (M5), drafting (M6) and reading a resume (M4), resetting at
@@ -200,8 +210,13 @@ Each company gets a status after research:
 - **Ready:** at least 2 confirmed facts about product, technology or
   engineering.
 - **Thin:** 1 such fact, or only inferred facts.
-- **None:** no usable facts, no website, access not given, or couldn't
-  summarise.
+- **None:** the pages were read but had nothing usable, or there's nothing
+  Striker may read (robots.txt, not a web page, a 404, a redirect elsewhere
+  the user already confirmed).
+- **Failed — try again:** something went wrong on the way: Gemini timed out
+  or gave no usable answer, the site was unreachable, slow or answered with
+  a server error, or Chrome access wasn't given. The company stays ticked
+  for the next run; own notes are kept.
 - **Held:** identity check failed (§5); blocks the company's contacts.
 
 For thin and none, the Research page offers: add your own note, type a
@@ -223,6 +238,10 @@ them too. A draft never invents company facts to fill the gap (NFR01).
   "Sent elsewhere" line: company page text goes to Gemini; contact names
   and emails do not.
 - No new logs; no URLs with query strings in error messages (NFR12).
+- `researchPages:<domain>` in `chrome.storage.session` (memory only): the
+  page text of a company whose summary failed, saved only after its
+  identity check passed. Deleted once the company is summarised, ignored
+  after 24 hours, gone when Chrome closes.
 
 ## 10. Decisions (accepted 6 Dec 2026)
 

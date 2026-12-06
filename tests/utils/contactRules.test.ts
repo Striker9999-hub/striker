@@ -153,6 +153,17 @@ describe("validateContact: warnings (§4.2)", () => {
     expect(infoMessage("personal_address", c)).toBe("Personal address.");
   });
 
+  it("never flags a domain mismatch for a personal address with a Website column", () => {
+    for (const email of ["ann@gmail.com", "ann@Outlook.com", "ann@hotmail.co.uk", "ann@icloud.com", "ann@proton.me", "ann@yahoo.com"]) {
+      const c = ok({ ...full, email, website: "https://www.acme.com/" });
+      expect(c.warnings).not.toContain("domain_mismatch");
+      expect(c.info).toContain("personal_address");
+      expect(c.website).toBeTruthy();
+    }
+    // A work address on another domain still warns.
+    expect(ok({ ...full, email: "ann@other.com", website: "https://www.acme.com/" }).warnings).toEqual(["domain_mismatch"]);
+  });
+
   it("flags an email domain that doesn't match the website, allowing subdomains", () => {
     expect(ok({ ...full, email: "ann@other.com" }).warnings).toEqual(["domain_mismatch"]);
     expect(ok({ ...full, email: "ann@eu.acme.com" }).warnings).toEqual([]);

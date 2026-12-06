@@ -9,7 +9,7 @@ import { saveNewList } from "@/utils/contacts";
 import { validateProfile } from "@/utils/profile";
 import { confirmProfile, saveDraft, saveSample } from "@/utils/profileStore";
 import { loadSetupProgress, markSetupComplete, saveSetupStep } from "@/utils/setup";
-import { saveHeld, saveOutcome } from "@/utils/researchStore";
+import { saveFailed, saveHeld, saveOutcome } from "@/utils/researchStore";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
 beforeEach(() => {
@@ -130,8 +130,10 @@ describe("side panel", () => {
     const fact = { kind: "product" as const, text: "Builds robots.", quote: "builds robots", url: "https://acme.example/", label: "confirmed" as const, origin: "research" as const };
     await saveOutcome({ key: "acme.example", domain: "acme.example", name: "Acme", facts: [fact], pages: [], researchedAt: "2026-12-06T12:00:00.000Z" });
     await saveHeld({ key: "beta.example", domain: "beta.example", name: "Beta", reason: "parked", researchedAt: "2026-12-06T12:00:00.000Z" });
+    await saveFailed({ key: "gamma.example", domain: "gamma.example", name: "Gamma", note: "Couldn't summarise: Gemini didn't answer in time. Try again.", at: "2026-12-06T12:00:00.000Z" });
     render(<App />);
     await screen.findByText("1 company researched");
+    expect(screen.getByText("1 company failed; open research to try again.")).toBeTruthy();
     expect(screen.getByText("1 company needs checking before its contacts can be drafted.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Open research" }));
     expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/research.html"));

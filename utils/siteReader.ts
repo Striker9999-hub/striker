@@ -444,7 +444,7 @@ export type SiteRead =
       careersElsewhere?: string;
       retrievedAt: string;
     }
-  | { ok: false; domain: string; kind: FetchFailure; redirectedTo?: string; retrievedAt: string };
+  | { ok: false; domain: string; kind: FetchFailure; redirectedTo?: string; status?: number; retrievedAt: string };
 
 /**
  * Reads the homepage and up to 5 chosen pages of one company. `startUrl`
@@ -486,6 +486,7 @@ export async function readSite(domain: string, startUrl?: string, now = new Date
     const f = firstFailure ?? { ok: false as const, kind: "unreachable" as const };
     const out: SiteRead = { ok: false, domain, kind: f.kind, retrievedAt };
     if (f.kind === "off_site" && f.url) out.redirectedTo = new URL(f.url).hostname;
+    if (f.status) out.status = f.status;
     return out;
   }
   const homePage = parsePage(home.html, home.url, now);
@@ -510,6 +511,15 @@ export async function readSite(domain: string, startUrl?: string, now = new Date
   const out: SiteRead = { ok: true, domain, home: homePage, pages, skipped, retrievedAt };
   if (picked.careersElsewhere) out.careersElsewhere = picked.careersElsewhere;
   return out;
+}
+
+/**
+ * Failures that may go away on their own (slow or busy site): the company
+ * is marked failed and tried again, not "nothing found".
+ */
+export function isPassingFailure(kind: FetchFailure, status?: number): boolean {
+  if (kind === "unreachable" || kind === "timeout") return true;
+  return kind === "http" && (status === undefined || status === 429 || status >= 500);
 }
 
 export interface SentPage {

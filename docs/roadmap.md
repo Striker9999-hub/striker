@@ -250,6 +250,13 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
       `[contact]` in page text before it goes to Gemini), Research page
       with estimate, held companies and "Confirm all checked", side-panel
       and contacts-page entry points.
+- [x] Fixes from the first Chrome run (6 Dec 2026): Chrome's real error
+      shown instead of "access wasn't given"; side panel updates live;
+      research requests may take 90 s + 30 s per company, timed-out
+      batches are split and a single company retried with shorter text;
+      new "Failed — try again" status (stays ticked) instead of "None";
+      a retry reuses the pages already read (session memory, no new
+      prompt).
 - [ ] In-browser run with a real Gemini key on a few real company sites:
       Chrome's site prompt, ready / thin / held results, quotes and links,
       a held company confirmed, a typed website, the budget stop.

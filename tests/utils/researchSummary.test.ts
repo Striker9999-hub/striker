@@ -5,13 +5,15 @@ import {
   checkFacts,
   labelFor,
   researchPrompt,
+  researchTimeoutMs,
+  shortenInput,
   summariseCompanies,
   summaryTransport,
   unknownFacts,
   type SummaryInput,
   type SummaryOutcome,
 } from "@/utils/researchSummary";
-import { dailyLimitReply, geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
+import { dailyLimitReply, geminiReply, restoreGemini, TIMEOUT, useFakeGemini } from "../helpers/fakeGemini";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 const KEY = "AIzaTestKey";
@@ -128,6 +130,43 @@ describe("summariseCompanies", () => {
     expect(slept).toEqual([12_000]);
     expect(results.map(([id, o]) => [id, o.ok])).toEqual(ids.map((id) => [id, true]));
     expect((await loadUsage(summaryTransport.now())).byKind.research).toBe(2);
+  });
+
+  it("allows 90 s plus 30 s per company for each request", () => {
+    expect([1, 2, 4].map(researchTimeoutMs)).toEqual([120_000, 150_000, 210_000]);
+  });
+
+  it("splits a timed-out batch in halves, and retries a single company once with half its text", async () => {
+    const ids = ["a.com", "b.com", "c.com", "d.com"];
+    const g = useFakeGemini([TIMEOUT, good(["a.com", "b.com"]), TIMEOUT, TIMEOUT, good(["c.com"]), good(["d.com"])]);
+    const { out, results } = await run(ids.map((id) => input(id)));
+    expect(out).toEqual({ remaining: [] });
+    expect(results.map(([id, o]) => [id, o.ok])).toEqual(ids.map((id) => [id, true]));
+    // 4 → 2 + 2; c+d timed out → c alone timed out → c with half its text; then d.
+    expect(g.timeouts.filter((t) => t > 15_000)).toEqual([210_000, 150_000, 150_000, 120_000, 120_000, 120_000]);
+    expect(g.prompts[4]!.length).toBeLessThan(g.prompts[3]!.length);
+    expect((await loadUsage(summaryTransport.now())).byKind.research).toBe(6);
+  });
+
+  it("reports a company failed when its shorter retry times out too", async () => {
+    const g = useFakeGemini([TIMEOUT, TIMEOUT]);
+    const { out, results } = await run([input("a.com")]);
+    expect(out).toEqual({ remaining: [] });
+    expect(results).toEqual([["a.com", { ok: false, kind: "timeout", message: "Gemini didn't answer in time. Try again." }]]);
+    expect(g.left()).toBe(0);
+  });
+
+  it("returns the companies not done when the budget runs out while splitting", async () => {
+    await saveBudget(2);
+    useFakeGemini([TIMEOUT, good(["a.com", "b.com"])]);
+    const { out, results } = await run(["a.com", "b.com", "c.com", "d.com"].map((id) => input(id)));
+    expect(out).toMatchObject({ stopped: "budget", remaining: ["c.com", "d.com"] });
+    expect(results.map(([id]) => id)).toEqual(["a.com", "b.com"]);
+  });
+
+  it("shortens a company's text at a line break", () => {
+    const long = input("a.com", { text: `${"x".repeat(50)}\n${"y".repeat(50)}\n${"z".repeat(50)}` });
+    expect(shortenInput(long).text).toBe("x".repeat(50));
   });
 
   it("retries a bad batch as single companies", async () => {

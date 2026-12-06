@@ -22,6 +22,11 @@ export type KeyTestResult = { ok: true; message: string } | { ok: false; kind: K
 export const geminiTransport = {
   fetch: (input: string, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init),
   timeoutMs: 15_000,
+  /** Starts the timeout timer; returns a function that cancels it. */
+  startTimer: (onTimeout: () => void, ms: number): (() => void) => {
+    const t = setTimeout(onTimeout, ms);
+    return () => clearTimeout(t);
+  },
 };
 
 const MESSAGES: Record<KeyTestKind, string> = {
@@ -44,7 +49,7 @@ const fail = (kind: KeyTestKind, message = MESSAGES[kind]): KeyTestResult => ({ 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = geminiTransport.timeoutMs): Promise<Response | "error" | "timeout"> {
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const stopTimer = geminiTransport.startTimer(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
@@ -53,7 +58,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = gemi
   } catch {
     return timedOut ? "timeout" : "error";
   } finally {
-    clearTimeout(timer);
+    stopTimer();
   }
 }
 
