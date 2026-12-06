@@ -136,4 +136,16 @@ describe("side panel", () => {
     await user.click(screen.getByRole("button", { name: "Open research" }));
     expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/research.html"));
   });
+
+  it("updates contacts and research while it stays open", async () => {
+    await complete();
+    render(<App />);
+    await screen.findByText("No contacts yet.");
+    await screen.findByText("No companies researched yet.");
+    await saveNewList({ name: "Leads", fileName: "leads.csv", rejected: 0, contacts: [{ email: "ann@acme.example", emailRaw: "ann@acme.example", warnings: [], info: [], row: 2 }] });
+    await screen.findByText("1 contact in 1 list");
+    const fact = { kind: "product" as const, text: "Builds robots.", quote: "builds robots", url: "https://acme.example/", label: "confirmed" as const, origin: "research" as const };
+    await saveOutcome({ key: "acme.example", domain: "acme.example", name: "Acme", facts: [fact], pages: [], researchedAt: "2026-12-06T12:00:00.000Z" });
+    await screen.findByText("1 company researched");
+  });
 });

@@ -12,6 +12,8 @@ export const permissionsApi = {
   request: (origins: string[]): Promise<boolean> => browser.permissions.request({ origins }),
   contains: (origins: string[]): Promise<boolean> => browser.permissions.contains({ origins }),
   remove: (origins: string[]): Promise<boolean> => browser.permissions.remove({ origins }),
+  /** optional_host_permissions of the running copy of Striker. */
+  optionalOrigins: (): readonly string[] => (browser.runtime.getManifest() as { optional_host_permissions?: string[] }).optional_host_permissions ?? [],
 };
 
 /** Covers the domain itself and its subdomains. */
@@ -23,18 +25,42 @@ function patterns(domains: readonly string[]): string[] {
   return [...new Set(domains.filter((d) => d && !isBlockedSite(d)).map(originPattern))];
 }
 
+export type AccessResult = { ok: true } | { ok: false; reason: "refused" | "not_in_manifest" | "chrome_error" | "nothing_to_ask"; message: string };
+
+export const ACCESS_MESSAGES = {
+  refused: "Chrome access to the sites wasn't given, so nothing was researched.",
+  not_in_manifest: "This installed copy of Striker can't ask Chrome for site access. In chrome://extensions, remove any older Striker copies, reload Striker from the latest build, and try again.",
+  nothing_to_ask: "None of these companies has a website Striker can read.",
+} as const;
+
 /**
- * One Chrome prompt for these companies. Must be called straight from a
- * click (Chrome needs the user gesture). Chrome grants all or none.
+ * One Chrome prompt for these companies. Chrome grants all or none.
+ *
+ * Deliberately not async: chrome.permissions.request is called
+ * synchronously, inside the click, because Chrome refuses it ("must be
+ * called during a user gesture") once the click's activation has passed.
+ * Chrome's errors are reported, not hidden as a refusal.
  */
-export async function requestSiteAccess(domains: readonly string[]): Promise<boolean> {
+export function requestSiteAccess(domains: readonly string[]): Promise<AccessResult> {
   const origins = patterns(domains);
-  if (origins.length === 0) return false;
+  if (origins.length === 0) return Promise.resolve({ ok: false, reason: "nothing_to_ask", message: ACCESS_MESSAGES.nothing_to_ask });
+  let declared: readonly string[];
   try {
-    return await permissionsApi.request(origins);
+    declared = permissionsApi.optionalOrigins();
   } catch {
-    return false;
+    declared = [];
   }
+  if (!declared.includes("https://*/*")) return Promise.resolve({ ok: false, reason: "not_in_manifest", message: ACCESS_MESSAGES.not_in_manifest });
+  let pending: Promise<boolean>;
+  try {
+    pending = permissionsApi.request(origins);
+  } catch (e) {
+    pending = Promise.reject(e);
+  }
+  return pending.then(
+    (granted): AccessResult => (granted ? { ok: true } : { ok: false, reason: "refused", message: ACCESS_MESSAGES.refused }),
+    (e: unknown): AccessResult => ({ ok: false, reason: "chrome_error", message: `Chrome didn't show its access prompt: ${e instanceof Error ? e.message : String(e)}` }),
+  );
 }
 
 export async function hasSiteAccess(domain: string): Promise<boolean> {

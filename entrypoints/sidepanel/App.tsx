@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { useLiveLoad } from "@/hooks/useLiveLoad";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
 import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
 import { isSenderVersionSupported } from "@/utils/connection";
@@ -10,10 +10,7 @@ import { type IndexEntry, loadIndex, openResearchPage } from "@/utils/researchSt
 
 /** M3 design §5: "Finish setup" until setup is complete, then a read-only status block. */
 export function App() {
-  const [progress, setProgress] = useState<SetupProgress | null>(null);
-  useEffect(() => {
-    void loadSetupProgress().then(setProgress);
-  }, []);
+  const progress = useLiveLoad<SetupProgress>(loadSetupProgress);
 
   return (
     <main className="panel">
@@ -95,10 +92,7 @@ function SenderStatus() {
 
 /** M4 design §7: contact count and the way into the contacts page. */
 function ContactsSummary() {
-  const [lists, setLists] = useState<ContactList[] | null>(null);
-  useEffect(() => {
-    void loadLists().then(setLists);
-  }, []);
+  const lists = useLiveLoad<ContactList[]>(loadLists);
   if (lists === null) return null;
   const total = lists.reduce((n, l) => n + l.counts.imported, 0);
   return (
@@ -118,10 +112,7 @@ function ContactsSummary() {
 
 /** M5 design §1: research status at a glance. */
 function ResearchSummary() {
-  const [index, setIndex] = useState<Record<string, IndexEntry> | null>(null);
-  useEffect(() => {
-    void loadIndex().then(setIndex);
-  }, []);
+  const index = useLiveLoad<Record<string, IndexEntry>>(loadIndex);
   if (index === null) return null;
   const entries = Object.values(index);
   const researched = entries.filter((e) => e.researchedAt && e.status !== "held").length;
@@ -146,10 +137,7 @@ const READY_ITEMS: [keyof Readiness, string, ProfileSection][] = [
 
 /** M4 profile design §1: what drafting (M6) needs. */
 function ReadyToDraft() {
-  const [r, setR] = useState<Readiness | null>(null);
-  useEffect(() => {
-    void loadReadiness().then(setR);
-  }, []);
+  const r = useLiveLoad<Readiness>(loadReadiness);
   if (r === null) return null;
   const firstMissing = READY_ITEMS.find(([k]) => !r[k]);
   return (

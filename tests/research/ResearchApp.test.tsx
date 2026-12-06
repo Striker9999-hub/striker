@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
@@ -47,6 +47,7 @@ beforeEach(async () => {
     o.forEach((x) => granted.add(x));
     return true;
   };
+  permissionsApi.optionalOrigins = () => ["https://*/*"];
   permissionsApi.contains = async (o) => o.every((x) => granted.has(x));
   permissionsApi.remove = async (o) => {
     o.forEach((x) => granted.delete(x));
@@ -125,6 +126,28 @@ describe("Research page", () => {
     expect(within(row("Beta")).getByText(/confirmed by you/)).toBeTruthy();
     expect((within(row("Beta")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("button", { name: "Research 1 company" })).toBeTruthy();
+  });
+
+  it("asks Chrome for access inside the click, before anything is awaited (user gesture)", async () => {
+    await saveGeminiKey("AIzaTestKey123");
+    useFakeGemini([]);
+    render(<ResearchApp />);
+    const button = await screen.findByRole("button", { name: "Research 2 companies" });
+    fireEvent.click(button);
+    // Checked synchronously after the click: an await before the request would lose Chrome's gesture.
+    expect(requested).toEqual([["https://*.acme.example/*", "https://*.beta.example/*"]]);
+    await waitFor(() => expect(screen.queryByRole("status") ?? screen.queryByRole("alert")).toBeTruthy());
+  });
+
+  it("shows Chrome's own error instead of calling it a refusal", async () => {
+    await saveGeminiKey("AIzaTestKey123");
+    permissionsApi.request = async () => {
+      throw new Error("This function must be called during a user gesture");
+    };
+    const user = userEvent.setup();
+    render(<ResearchApp />);
+    await user.click(await screen.findByRole("button", { name: "Research 2 companies" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Chrome didn't show its access prompt: This function must be called during a user gesture");
   });
 
   it("does nothing when Chrome access is refused", async () => {

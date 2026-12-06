@@ -130,10 +130,10 @@ export function ResearchApp() {
   const onResearch = () => {
     setMessage(null);
     const run = [...chosen];
-    // Straight from the click: Chrome needs the user gesture for its prompt (R2).
-    void requestSiteAccess(run.map((c) => c.domain!)).then(async (ok) => {
-      if (!ok) {
-        setMessage({ ok: false, text: "Chrome access to the sites wasn't given, so nothing was researched." });
+    // Straight from the click, before any await: Chrome needs the user gesture for its prompt (R2).
+    void requestSiteAccess(run.map((c) => c.domain!)).then(async (access) => {
+      if (!access.ok) {
+        setMessage({ ok: false, text: access.message });
         return;
       }
       cancel.current = false;
