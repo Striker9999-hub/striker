@@ -1,0 +1,125 @@
+/**
+ * Batch approval and queueing (M6 design §9, §10; FR19, NFR08, NFR09; D2,
+ * D13, D14). Approval is recorded first, then the approved emails go to the
+ * user's Sheet through the sender's addToQueue, which re-checks every item
+ * and reports ids it already has as duplicates, so queueing again after a
+ * failure never adds an email twice.
+ */
+import type { SendSettings } from "@/shared/limits";
+import { loadSender } from "./connection";
+import { loadContacts, recipientTimeZone } from "./contacts";
+import { finalBody } from "./emailAssembly";
+import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
+import { loadBatch, saveBatch, setCurrentBatch, type DraftBatch } from "./draftStore";
+import { callSender, type SenderError } from "./sender";
+import type { QueueItemInput } from "@/shared/types";
+
+/** Mirrors the sender's MAX_ITEMS_PER_REQUEST. */
+export const QUEUE_CHUNK = 200;
+
+export interface ScheduleDay {
+  /** Local date, YYYY-MM-DD. */
+  date: string;
+  count: number;
+}
+
+const minutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/**
+ * D14: when `count` new emails would go out, from the daily cap, the average
+ * gap and the weekday window (in this computer's time zone; the Sheet uses
+ * each recipient's). Emails already queued go first. An estimate only.
+ */
+export function sendSchedule(count: number, settings: SendSettings, now: Date, opts: { sentToday?: number; alreadyQueued?: number } = {}): ScheduleDay[] {
+  const out: ScheduleDay[] = [];
+  const gap = (settings.gapRangeMinutes[0] + settings.gapRangeMinutes[1]) / 2;
+  const start = minutes(settings.sendWindow.start);
+  const end = minutes(settings.sendWindow.end);
+  let ahead = opts.alreadyQueued ?? 0;
+  let left = count;
+  for (let i = 0; left > 0 && i < 60; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    if (!settings.sendWindow.days.includes(day.getDay())) continue;
+    const from = i === 0 ? Math.max(start, now.getHours() * 60 + now.getMinutes()) : start;
+    if (from >= end) continue;
+    const fit = Math.floor((end - from) / gap) + 1;
+    let capacity = Math.min(settings.dailySends - (i === 0 ? (opts.sentToday ?? 0) : 0), fit);
+    if (capacity <= 0) continue;
+    const used = Math.min(ahead, capacity);
+    ahead -= used;
+    capacity -= used;
+    const n = Math.min(left, capacity);
+    if (n > 0) out.push({ date: localDate(day), count: n });
+    left -= n;
+  }
+  return out;
+}
+
+export function scheduleText(days: readonly ScheduleDay[]): string {
+  const fmt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  if (days.length === 0) return "";
+  return `About ${days.map((d) => `${d.count} on ${fmt(d.date)}`).join(", ")} (estimate; your Sheet decides, in each recipient's time zone).`;
+}
+
+export type QueueResult =
+  | { ok: true; added: number; duplicates: number; rejected: { email: string; message: string }[] }
+  | { ok: false; error: SenderError | { kind: "blocked" | "nothing" | "no_sender"; message: string } };
+
+/**
+ * Approves and queues a batch. Blocking flags or a missing sender stop it
+ * before anything is recorded. The approval time is saved before the first
+ * request, and each answered chunk marks its drafts queued.
+ */
+export async function approveAndQueue(batchId: string, signature: string, knownTerms: readonly string[] = [], now = new Date()): Promise<QueueResult> {
+  const batch = await loadBatch(batchId);
+  if (!batch) return { ok: false, error: { kind: "nothing", message: "This batch no longer exists." } };
+  const sending = toSend(batch);
+  if (sending.length === 0) return { ok: false, error: { kind: "nothing", message: "No drafted emails to approve." } };
+  if (blockedDrafts(batchFlags(batch, signature, knownTerms)).length > 0) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
+  const sender = await loadSender();
+  if (!sender) return { ok: false, error: { kind: "no_sender", message: "Connect your sender in Settings first." } };
+
+  const approvedAt = batch.approvedAt ?? now.toISOString();
+  let current: DraftBatch = await saveBatch({ ...batch, approvedAt }, now);
+
+  const zones = new Map<string, string | undefined>();
+  for (const listId of new Set(sending.map((d) => d.listId))) for (const c of await loadContacts(listId)) zones.set(c.id, recipientTimeZone(c));
+
+  const items: QueueItemInput[] = sending.map((d) => {
+    const zone = zones.get(d.contactId);
+    return { id: d.id, campaignId: batch.campaignId, to: d.email, subject: d.subject, body: finalBody(d.text, signature), ...(zone ? { recipientTimeZone: zone } : {}) };
+  });
+
+  let added = 0;
+  let duplicates = 0;
+  const rejected: { email: string; message: string }[] = [];
+  for (let i = 0; i < items.length; i += QUEUE_CHUNK) {
+    const chunk = items.slice(i, i + QUEUE_CHUNK);
+    const r = await callSender(sender, "addToQueue", { batchId: batch.id, approvedAt, items: chunk });
+    if (!r.ok) return { ok: false, error: r.error };
+    added += r.data.added;
+    duplicates += r.data.duplicates.length;
+    const refused = new Map(r.data.rejected.map((x) => [x.id, x.message ?? x.reason]));
+    const accepted = new Set([...chunk.map((c) => c.id).filter((id) => !refused.has(id))]);
+    current = await saveBatch(
+      {
+        ...current,
+        drafts: current.drafts.map((d) => {
+          if (accepted.has(d.id)) return { ...d, state: "queued" as const };
+          if (refused.has(d.id)) return { ...d, note: `Your sender refused this email: ${refused.get(d.id)}` };
+          return d;
+        }),
+      },
+      now,
+    );
+    for (const [id, message] of refused) rejected.push({ email: current.drafts.find((d) => d.id === id)?.email ?? id, message });
+  }
+  const queue = { added, duplicates: [] as string[], rejected: rejected.map((r) => ({ id: r.email, reason: r.message })) };
+  await saveBatch({ ...current, queuedAt: now.toISOString(), queue }, now);
+  await setCurrentBatch(null);
+  return { ok: true, added, duplicates, rejected };
+}

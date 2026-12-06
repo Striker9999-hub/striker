@@ -27,6 +27,7 @@ import {
 import { DROP_MESSAGES, FACT_KIND_LABELS, type DropReason, type Fact } from "@/utils/researchSummary";
 import { loadGeminiKey } from "@/utils/settings";
 import { requestsLine } from "@/utils/requestsLine";
+import { openDraftsPage } from "@/utils/draftStore";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
 
 interface Data {
@@ -226,6 +227,12 @@ export function ResearchApp() {
           </section>
           <section aria-labelledby="run-h">
             <h2 id="run-h">Research</h2>
+            <p className="muted">
+              Done researching?{" "}
+              <button type="button" className="link" onClick={() => void openDraftsPage()}>
+                Draft emails
+              </button>
+            </p>
             {est && chosen.length > 0 && (
               <div className="notice" aria-label="Estimate">
                 {estimateText(est, { companies: chosen.length, contactsToDraft: contactsInChosen }).map((line) => (

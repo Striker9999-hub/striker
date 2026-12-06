@@ -297,7 +297,7 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
 - [x] Step 5: Drafts page: generate, estimate, progress, run summary.
 - [x] Step 6: review: evidence, flags, accept per flag, edit, regenerate,
       switch to template, skip, retry research later.
-- [ ] Step 7: batch approval with send-schedule estimate, `addToQueue`,
+- [x] Step 7: batch approval with send-schedule estimate, `addToQueue`,
       side-panel and Research entry points, `docs/data.md`.
 - [ ] In-browser run with a real key on a few contacts (DEV_MODE on).
 

@@ -39,7 +39,7 @@ export function fakeTransport(replies: Reply[], opts: { probe?: boolean } = {}) 
   const calls: { url: string; init: RequestInit; body: Record<string, unknown> | null }[] = [];
   const sleeps: number[] = [];
   const probes: string[] = [];
-  transport.timeoutMs = { getStatus: 20, pushSettings: 20, sendTestEmail: 20, checkContacts: 20, addExclusion: 20 };
+  transport.timeoutMs = { getStatus: 20, pushSettings: 20, sendTestEmail: 20, checkContacts: 20, addExclusion: 20, addToQueue: 20 };
   transport.sleep = vi.fn(async (ms: number) => void sleeps.push(ms));
   transport.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     if (init.mode === "no-cors") {

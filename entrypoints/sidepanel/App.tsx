@@ -7,6 +7,7 @@ import { type ContactList, loadLists, openContactsPage } from "@/utils/contacts"
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { type ProfileSection, type Readiness, loadReadiness, openProfilePage } from "@/utils/profileStore";
 import { type IndexEntry, loadIndex, openResearchPage } from "@/utils/researchStore";
+import { type BatchSummary, loadBatchIndex, openDraftsPage } from "@/utils/draftStore";
 
 /** M3 design §5: "Finish setup" until setup is complete, then a read-only status block. */
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
           <SenderStatus />
           <ContactsSummary />
           <ResearchSummary />
+          <DraftsSummary />
           <ReadyToDraft />
         </>
       ) : (
@@ -105,6 +107,36 @@ function ContactsSummary() {
       </p>
       <button type="button" className="primary" onClick={() => void openContactsPage()}>
         {lists.length === 0 ? "Import contacts" : "Open contacts"}
+      </button>
+    </section>
+  );
+}
+
+/** M6 design §1: the open batch and the last queued one. */
+function DraftsSummary() {
+  const index = useLiveLoad<Record<string, BatchSummary>>(loadBatchIndex);
+  if (index === null) return null;
+  const batches = Object.values(index).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const open = batches.find((b) => !b.queuedAt);
+  const queued = batches.find((b) => b.queuedAt);
+  const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return (
+    <section aria-labelledby="drafts-h">
+      <h2 id="drafts-h">Drafts</h2>
+      {!open && !queued && <p>No drafts yet.</p>}
+      {open && (
+        <p>
+          Open batch: {open.total} {open.total === 1 ? "email" : "emails"}, {open.counts.drafted ?? 0} drafted
+          {(open.counts.pending ?? 0) + (open.counts.failed ?? 0) > 0 && `, ${(open.counts.pending ?? 0) + (open.counts.failed ?? 0)} still to draft`}.
+        </p>
+      )}
+      {queued && (
+        <p className="muted">
+          Last queued: {queued.counts.queued ?? 0} {(queued.counts.queued ?? 0) === 1 ? "email" : "emails"} on {fmt(queued.queuedAt!)}.
+        </p>
+      )}
+      <button type="button" onClick={() => void openDraftsPage()}>
+        Open drafts
       </button>
     </section>
   );

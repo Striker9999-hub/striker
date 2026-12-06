@@ -8,6 +8,8 @@ import { draftTransport } from "@/utils/drafting";
 import { loadCurrentBatch, loadUseTemplate } from "@/utils/draftStore";
 import { geminiReply, restoreGemini, TIMEOUT, useFakeGemini } from "../helpers/fakeGemini";
 import { acmeDraft, seedDrafting } from "../helpers/draftFixtures";
+import { connectSender } from "@/utils/connection";
+import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
 const origDraft = { ...draftTransport };
 
@@ -197,5 +199,55 @@ describe("Review (§9, D12)", () => {
     await waitFor(() => expect(ann().textContent).toContain("A fresh subject"));
     expect(g2.prompts).toHaveLength(1);
     expect(within(ann()).queryByText("Edited")).toBeNull();
+  });
+});
+
+describe("Approve (§9, §10, D2, D13, D14)", () => {
+  it("needs every Must fix resolved and the review confirmed, then queues the batch in the Sheet", async () => {
+    await seedDrafting();
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: status({ devMode: true }) }]);
+    const g = useFakeGemini([replyForPrompt(() => g.prompts.at(-1)!, { body: "I scaled Terraform at Luxoft.\n\nWould you be open to a short chat?" })]);
+    const user = userEvent.setup();
+    render(<DraftsApp />);
+    await user.click(await screen.findByRole("button", { name: "Create 2 drafts" }));
+    await screen.findByRole("status");
+
+    const summary = screen.getByLabelText("Approval summary");
+    expect(summary.textContent).toContain("2 emails ready to queue.");
+    expect(summary.textContent).toContain("Must fix first: Ann Lee.");
+    expect(summary.textContent).toContain("DEV_MODE is on in your Sheet");
+    expect(summary.textContent).toMatch(/About 2 on .* \(estimate; your Sheet decides/);
+    const approve = screen.getByRole("button", { name: "Approve and queue 2 emails" });
+    expect(approve).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("I've reviewed these 2 emails.")).toHaveProperty("disabled", true);
+
+    const ann = screen.getByRole("listitem", { name: "Draft for Ann Lee" });
+    await user.click(within(ann).getByRole("button", { name: "Accept “Terraform”: it's true" }));
+    await waitFor(() => expect(screen.getByLabelText("Approval summary").textContent).not.toContain("Must fix first"));
+    expect(approve).toHaveProperty("disabled", true);
+    await user.click(screen.getByLabelText("I've reviewed these 2 emails."));
+
+    const before = t.calls.length;
+    fakeTransport([{ ok: true, data: { added: 2, duplicates: [], rejected: [] } }]);
+    await user.click(screen.getByRole("button", { name: "Approve and queue 2 emails" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/^Queued 2 emails in your Sheet\. About 2 on /);
+    expect(before).toBe(1);
+    expect(await loadCurrentBatch()).toBeNull();
+    // Back to a new batch: queued contacts are left out from now on.
+    await waitFor(() => expect(screen.getByText(/ann@acme.example/).closest("li")!.textContent).toContain("Already queued by Striker"));
+  });
+
+  it("can't queue without a connected sender", async () => {
+    await seedDrafting();
+    const g = useFakeGemini([replyForPrompt(() => g.prompts.at(-1)!)]);
+    const user = userEvent.setup();
+    render(<DraftsApp />);
+    await user.click(await screen.findByRole("button", { name: "Create 2 drafts" }));
+    await screen.findByRole("status");
+    expect(screen.getByLabelText("Approval summary").textContent).toContain("Your sender isn't connected");
+    await user.click(screen.getByLabelText("I've reviewed these 2 emails."));
+    expect(screen.getByRole("button", { name: "Approve and queue 2 emails" })).toHaveProperty("disabled", true);
   });
 });

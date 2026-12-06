@@ -1,6 +1,6 @@
 # What Striker stores
 
-Status: covers M0–M5 (6 Dec 2026). M7 adds outcomes (replies, opt-outs).
+Status: covers M0–M6 (7 Dec 2026). M7 adds outcomes (replies, opt-outs).
 
 Striker has no server. Your data lives in two places you control: **this
 browser** and **your own Google Sheet** (with its Apps Script). The developer
@@ -28,6 +28,8 @@ to other devices.
 | `researchIndex` | Per company: name, status, date, number of facts | The Research page and side panel. |
 | `researchOverrides` | Websites you typed for a company, or "No website" | Research uses your choice instead of the list's. |
 | `geminiUsage`, `geminiBudget` | Today's count of Gemini requests (research, drafting, resume) and your daily budget | Estimates and stopping at the budget. Counts only, no text. |
+| `draftBatch:<id>` | One batch of drafts: per contact the email address, first and last name, company and job title from your list, whether it's an AI or template draft and why, its state, the subject and text (greeting to closing), whether you edited it, the personal line, and for AI drafts the facts and profile items it could use, the connections and match explanation, and the terms you accepted. After approval: when you approved it and what your Sheet answered | Review and approval (M6). The signature and opt-out line are added when queued. |
+| `draftBatches`, `draftCurrent`, `draftUseTemplate` | Per batch: dates and counts by state; which batch is open; companies you sent to the template although not researched | The Drafts page and side panel. |
 | `importMappings` | Which column held which field, per set of CSV headers | Re-importing the same export needs no clicks. Holds header names only, no contact data. |
 
 Not stored: rejected CSV rows (you can download them right after the import),
@@ -44,7 +46,7 @@ is gone when Chrome closes.
 
 | Where | What |
 | --- | --- |
-| Queue tab | Each approved email: recipient, subject, body, status, times. Written only when a campaign starts (M7). |
+| Queue tab | Each approved email: recipient, subject, body (with your signature and the opt-out line), the recipient's time zone, status, times. Written when you approve a batch on the Drafts page (M6). |
 | SendLog tab | One line per send attempt: time, queue id, recipient, status, code. |
 | Exclusions tab | Your do-not-contact list (addresses and @domains). |
 | Settings tab | Send settings, DEV_MODE, the allowlist, your web app URL. |
@@ -63,7 +65,13 @@ never sends back the Exclusions or Queue lists.
   with `[removed]`, and you see the list. From M5, the text of company
   pages Striker read (up to 12,000 characters per company) with the
   company's name and domain; contact names and emails are **not** sent.
-  From M6, what a draft needs. All of it uses your own key under Google's
+  From M6, for AI drafts: your confirmed profile, the preferences drafting
+  needs (target roles, seniority, opportunity type, locations, remote
+  preference, availability), your sample email's tone, length, call to
+  action and example subject (not its text), the saved facts of each
+  company, and each contact's job title. Never contact names, email
+  addresses, your template or your sample's text. Personal lines for
+  template emails use the same data. All of it uses your own key under Google's
   terms for the free tier, which allow Google to use the text to improve
   its products.
 - **Company websites** (from M5): ordinary page requests (homepage,

@@ -21,7 +21,12 @@ import {
   type DraftBatch,
 } from "@/utils/draftStore";
 import { draftingRequests, loadBudget, loadUsage, nextReset, type Usage } from "@/utils/geminiUsage";
-import { batchFlags } from "@/utils/draftChecks";
+import { batchFlags, blockedDrafts, toSend } from "@/utils/draftChecks";
+import { approveAndQueue, scheduleText, sendSchedule } from "@/utils/draftQueue";
+import { checkSender } from "@/utils/connection";
+import type { SendSettings } from "@/shared/limits";
+import type { SenderStatus } from "@/shared/types";
+import type { EmailFlag } from "@/utils/emailAssembly";
 import { loadConfirmedProfile, loadPreferences, loadReadiness, loadTemplate, openProfilePage, type Readiness } from "@/utils/profileStore";
 import { requestsLine } from "@/utils/requestsLine";
 import { loadOverrides, loadResearch, openResearchPage, STATUS_LABELS, type CompanyResearch } from "@/utils/researchStore";
@@ -36,6 +41,7 @@ interface Data {
   usage: Usage;
   budget: number;
   dailyCap: number;
+  settings: SendSettings;
   routed: RoutedCompany[];
   records: Record<string, CompanyResearch | null>;
   batch: DraftBatch | null;
@@ -53,7 +59,13 @@ export function DraftsApp() {
   const [data, setData] = useState<Data | null>(null);
   const [running, setRunning] = useState<null | "drafts" | "lines">(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  /** The sender's status (DEV_MODE, today's sends, queue), read once; null when not connected or unreachable. */
+  const [status, setStatus] = useState<SenderStatus | null | undefined>(undefined);
   const cancel = useRef(false);
+
+  useEffect(() => {
+    void checkSender().then((r) => setStatus(r?.ok ? r.data : r === null ? null : null));
+  }, []);
 
   const refresh = useCallback(async () => {
     const [prefs, profile] = await Promise.all([loadPreferences(), loadConfirmedProfile()]);
@@ -83,6 +95,7 @@ export function DraftsApp() {
       usage,
       budget,
       dailyCap: settings.dailySends,
+      settings,
       routed,
       records,
       batch,
@@ -149,6 +162,11 @@ export function DraftsApp() {
           onStop={() => (cancel.current = true)}
           onChanged={refresh}
           onBatch={(b) => setData({ ...data, batch: b })}
+          status={status}
+          onQueued={(text) => {
+            setMessage({ ok: true, text });
+            void refresh();
+          }}
         />
       ) : (
         <NewBatch data={data} onCreate={(inc) => void create(inc)} onChanged={refresh} message={message} />
@@ -319,6 +337,8 @@ function BatchSection(props: {
   onStop: () => void;
   onChanged: () => Promise<void>;
   onBatch: (b: DraftBatch) => void;
+  status: SenderStatus | null | undefined;
+  onQueued: (text: string) => void;
 }) {
   const { data, batch, running } = props;
   const pending = toDraft(batch);
@@ -397,6 +417,72 @@ function BatchSection(props: {
           </div>
         ))}
       </section>
+      <ApproveSection data={data} batch={batch} flags={flags} status={props.status} disabled={!!running} onQueued={props.onQueued} />
     </>
+  );
+}
+
+function ApproveSection(props: { data: Data; batch: DraftBatch; flags: Map<string, EmailFlag[]>; status: SenderStatus | null | undefined; disabled: boolean; onQueued: (text: string) => void }) {
+  const { data, batch, status } = props;
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sending = toSend(batch);
+  const blocked = blockedDrafts(props.flags);
+  const notReady = batch.drafts.filter((d) => d.state === "pending" || d.state === "failed" || d.state === "needs_template").length;
+  const settings = status?.settings ?? data.settings;
+  const schedule = sendSchedule(sending.length, settings, new Date(), status ? { sentToday: status.sentToday, alreadyQueued: (status.counts.queued ?? 0) + (status.counts.scheduled ?? 0) } : {});
+  const nameOf = (id: string) => {
+    const d = batch.drafts.find((x) => x.id === id)!;
+    return [d.fields.firstName, d.fields.lastName].filter(Boolean).join(" ") || d.email;
+  };
+  const connected = status !== null;
+  const can = sending.length > 0 && blocked.length === 0 && checked && connected && !busy && !props.disabled;
+
+  return (
+    <section aria-labelledby="approve-h">
+      <h2 id="approve-h">Approve</h2>
+      <div className="notice" aria-label="Approval summary">
+        <p>{plural(sending.length, "email")} ready to queue.</p>
+        {blocked.length > 0 && <p className="error">Must fix first: {blocked.map(nameOf).join(", ")}.</p>}
+        {notReady > 0 && <p>{plural(notReady, "email")} not drafted yet will stay out of this batch unless you draft or switch them first.</p>}
+        {sending.length > 0 && <p>{scheduleText(schedule)}</p>}
+        {status?.devMode && <p className="warning">DEV_MODE is on in your Sheet: only allowlisted addresses are sent; the others are marked skipped.</p>}
+        {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
+      </div>
+      <label>
+        <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={sending.length === 0 || blocked.length > 0} />
+        I've reviewed these {plural(sending.length, "email")}.
+      </label>
+      <button
+        type="button"
+        className="primary"
+        disabled={!can}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const r = await approveAndQueue(batch.id, data.signature, data.knownTerms);
+            if (!r.ok) {
+              setError(r.error.message);
+              return;
+            }
+            const parts = [`Queued ${plural(r.added, "email")} in your Sheet`];
+            if (r.duplicates) parts.push(`${r.duplicates} already there`);
+            if (r.rejected.length) parts.push(`${r.rejected.length} refused by your sender (${r.rejected.map((x) => `${x.email}: ${x.message}`).join("; ")})`);
+            props.onQueued(`${parts.join(", ")}. ${scheduleText(schedule)}`);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Queueing…" : `Approve and queue ${plural(sending.length, "email")}`}
+      </button>
+      {error && (
+        <p role="alert" className="error">
+          {error} Nothing is sent twice if you try again.
+        </p>
+      )}
+    </section>
   );
 }

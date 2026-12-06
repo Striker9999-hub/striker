@@ -150,4 +150,19 @@ describe("side panel", () => {
     await saveOutcome({ key: "acme.example", domain: "acme.example", name: "Acme", facts: [fact], pages: [], researchedAt: "2026-12-06T12:00:00.000Z" });
     await screen.findByText("1 company researched");
   });
+
+  it("summarises drafts and opens the Drafts page", async () => {
+    const user = userEvent.setup();
+    await complete();
+    render(<App />);
+    await screen.findByText("No drafts yet.");
+    const { saveBatch } = await import("@/utils/draftStore");
+    const draft = (state: "drafted" | "pending" | "queued", i: number) => ({ id: `d${i}`, listId: "L", contactId: `c${i}`, email: `x${i}@a.example`, fields: {}, company: { key: "a", name: "A", domain: null }, mode: "ai" as const, state, subject: "s", text: "t", edited: false });
+    await saveBatch({ id: "b1", campaignId: "b1", createdAt: "2026-12-05T10:00:00.000Z", updatedAt: "", queuedAt: "2026-12-05T11:00:00.000Z", drafts: [draft("queued", 1), draft("queued", 2)] });
+    await saveBatch({ id: "b2", campaignId: "b2", createdAt: "2026-12-06T10:00:00.000Z", updatedAt: "", drafts: [draft("drafted", 3), draft("pending", 4)] });
+    await screen.findByText("Open batch: 2 emails, 1 drafted, 1 still to draft.");
+    expect(screen.getByText("Last queued: 2 emails on 5 Dec.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Open drafts" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/drafts.html"));
+  });
 });

@@ -12,7 +12,7 @@
  * is never logged (NFR12). Replies are data, never instructions (NFR15).
  */
 import { type Connection, isValidSecret, isValidWebAppUrl } from "@/shared/connection";
-import type { AddExclusionResult, CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
+import type { AddExclusionResult, AddToQueueResult, CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
 
 export interface ActionData {
   getStatus: SenderStatus;
@@ -20,6 +20,7 @@ export interface ActionData {
   sendTestEmail: TestEmailResult;
   checkContacts: CheckContactsResult;
   addExclusion: AddExclusionResult;
+  addToQueue: AddToQueueResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -61,6 +62,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   sendTestEmail: 60_000,
   checkContacts: 30_000,
   addExclusion: 20_000,
+  addToQueue: 45_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -70,13 +72,18 @@ export const transport = {
   timeoutMs: { ...TIMEOUTS_MS } as Record<SenderAction, number>,
 };
 
-/** These repeat safely (addExclusion is idempotent); sendTestEmail is never retried (§1.3). */
+/**
+ * These repeat safely (addExclusion is idempotent; addToQueue reports ids
+ * it already has as duplicates and never adds them twice); sendTestEmail is
+ * never retried (§1.3).
+ */
 const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   getStatus: [2_000, 5_000],
   pushSettings: [2_000, 5_000],
   sendTestEmail: [],
   checkContacts: [2_000, 5_000],
   addExclusion: [2_000, 5_000],
+  addToQueue: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
