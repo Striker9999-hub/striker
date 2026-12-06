@@ -12,8 +12,10 @@ export const TIMEOUT = "timeout" as const;
  * TIMEOUT reply times out without waiting; `timeouts` records each
  * request's time limit in ms.
  */
-export function useFakeGemini(replies: (Response | (() => Response) | typeof TIMEOUT)[]) {
+export function useFakeGemini(replies: (Response | (() => Response) | typeof TIMEOUT)[], opts: { lite?: boolean } = {}) {
   const prompts: string[] = [];
+  const systems: string[] = [];
+  const models: string[] = [];
   const timeouts: number[] = [];
   resetGeminiModelCache();
   geminiTransport.startTimer = (onTimeout, ms) => {
@@ -22,9 +24,15 @@ export function useFakeGemini(replies: (Response | (() => Response) | typeof TIM
     return () => clearTimeout(t);
   };
   geminiTransport.fetch = async (url, init) => {
-    if (url.includes("/models?")) return Response.json({ models: [{ name: "models/gemini-9.1-flash", supportedGenerationMethods: ["generateContent"] }] });
-    const body = JSON.parse(String(init?.body ?? "{}")) as { contents?: { parts?: { text?: string }[] }[] };
+    if (url.includes("/models?")) {
+      const list = [{ name: "models/gemini-9.1-flash", supportedGenerationMethods: ["generateContent"] }];
+      if (opts.lite) list.push({ name: "models/gemini-9.1-flash-lite", supportedGenerationMethods: ["generateContent"] });
+      return Response.json({ models: list });
+    }
+    const body = JSON.parse(String(init?.body ?? "{}")) as { contents?: { parts?: { text?: string }[] }[]; systemInstruction?: { parts?: { text?: string }[] } };
     prompts.push(body.contents?.[0]?.parts?.[0]?.text ?? "");
+    systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+    models.push(/\/v1beta\/models\/([^:]+):/.exec(url)?.[1] ?? "");
     const next = replies.shift();
     if (!next) throw new TypeError("no more replies");
     if (next === TIMEOUT) {
@@ -32,7 +40,7 @@ export function useFakeGemini(replies: (Response | (() => Response) | typeof TIM
     }
     return typeof next === "function" ? next() : next;
   };
-  return { prompts, timeouts, left: () => replies.length };
+  return { prompts, systems, models, timeouts, left: () => replies.length };
 }
 
 export function restoreGemini() {

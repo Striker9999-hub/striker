@@ -90,7 +90,10 @@ Local checks on every AI draft (shown as flags in review, §9):
   products, technologies, employers) in the subject and body must appear
   in the facts used, the profile, preferences, or the company name (the
   same check as M5's "beyond the quote"). Anything else is flagged
-  "Unsupported: AGPL", for the user to fix or accept.
+  "Unsupported: AGPL", for the user to fix or accept. A capitalised word
+  at the start of a sentence is only checked when it has several capitals
+  (AGPL, SaaS), since ordinary sentence starts are capitalised too; the
+  user's review covers the rest.
 - **Hiring claims (FR17):** phrases like "your open role", "you're hiring",
   "the position you posted" when there is no confirmed opening fact
   younger than 60 days: **blocking** until edited.

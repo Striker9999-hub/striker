@@ -52,12 +52,17 @@ export function finalBody(text: string, signature: string): string {
 
 export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical";
 
+/** Flags only AI drafts get (drafting.ts). */
+export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research";
+
 export interface EmailFlag {
-  code: BodyCode | SubjectFlag["code"];
+  code: BodyCode | SubjectFlag["code"] | AiCode;
   severity: "block" | "warn";
   message: string;
   /** "subject" or "body": where to look. */
   where: "subject" | "body";
+  /** For "unsupported": the term, so the user can accept this flag (D12). */
+  term?: string;
 }
 
 export interface DraftParts {
