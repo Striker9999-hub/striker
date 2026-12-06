@@ -226,16 +226,38 @@ decisions P1–P6 and contact-detail removal recorded 6 Dec 2026):
       done; Sat/Sun greyed out with the FR29 note. Nothing confusing.
       Test resume: `tests/fixtures/test-resume.txt`.
 
+## M5 – Research · in progress
+
+FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
+(R1–R10 decided 6 Dec 2026, with adjustments to R4, R6 and R8).
+
+- [x] Step 1: company domains and grouping (website column, else work-email
+      domain; two-part suffixes; social and job-board sites never used).
+- [x] Step 2: site reader: robots.txt, https HTML only, 2 MB / 15 s,
+      same-domain redirects, hidden text removed, dates, page picking
+      (homepage + up to 5, chosen locally).
+- [x] Step 3: per-site access via `optional_host_permissions`; one prompt
+      per run, access given back after each company.
+- [x] Step 4: identity checks (legal suffixes, case and punctuation
+      ignored, shorter form and initials accepted; redirects, parked and
+      near-empty sites held) and the local name search.
+- [x] Step 5: Gemini batches (4 companies, 12,000 characters each), quote
+      and URL checks, labels by page kind and date, one shared daily
+      counter (research, drafting, resume) with a budget in Settings.
+- [x] Step 6: research storage, statuses (ready, thin, none, held), own
+      notes, website overrides, `docs/data.md`.
+- [x] Step 7: run orchestration (contact names and emails replaced with
+      `[contact]` in page text before it goes to Gemini), Research page
+      with estimate, held companies and "Confirm all checked", side-panel
+      and contacts-page entry points.
+- [ ] In-browser run with a real Gemini key on a few real company sites:
+      Chrome's site prompt, ready / thin / held results, quotes and links,
+      a held company confirmed, a typed website, the budget stop.
+- Backlog: read the company's own Greenhouse/Lever job board page
+  (M5 only notes "Careers page hosted elsewhere"; R4).
+
 ## Planned
 
-- **M5 – Research (FR09–FR15):** per-site permission requests, public-page
-  reader, evidence storage with dates and confidence labels. Design:
-  `docs/m5-research-design.md` (R1–R10 decided 6 Dec 2026).
-  - **Quota budget (NFR22):** company research is fetched and summarised
-    once per company and reused for all its contacts (FR15); summaries for
-    several companies go in one Gemini request where they fit.
-  - Backlog: read the company's own Greenhouse/Lever job board page
-    (M5 only notes "Careers page hosted elsewhere"; R4).
 - **M6 – Drafting and review (FR16–FR19, FR30):** Gemini drafting with match
   explanation, flags for unsupported claims, batch approval.
   - **Template mode (FR30)**, planned, not built: the user writes one

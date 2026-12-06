@@ -7,6 +7,7 @@ import { OptionsApp } from "@/entrypoints/options/OptionsApp";
 import { clampSendSettings } from "@/shared/limits";
 import { connectSender, loadSender } from "@/utils/connection";
 import { geminiTransport } from "@/utils/gemini";
+import { loadBudget } from "@/utils/geminiUsage";
 import { loadGeminiKey, loadSendSettings, saveGeminiKey, saveSendSettings } from "@/utils/settings";
 import { CODE, SECRET, fakeTransport, status } from "../utils/fakeSender";
 
@@ -92,6 +93,19 @@ describe("OptionsApp", () => {
     expect(stored.dailySends).toBe(40);
     expect(stored.gapRangeMinutes).toEqual([5, 6]);
     expect(stored.sendWindow.days).toEqual([1, 2, 3, 4]);
+  });
+
+  it("saves the shared daily Gemini budget, clamped", async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const box = screen.getByLabelText("Requests per day") as HTMLInputElement;
+    expect(box.value).toBe("20");
+    await user.clear(box);
+    await user.type(box, "5000");
+    await user.click(screen.getByRole("button", { name: "Save budget" }));
+    await screen.findByText("Saved: 1000 requests a day.");
+    expect(await loadBudget()).toBe(1000);
+    expect(screen.getByText(/Used today: 0 \(research 0, drafting 0, resume 0\)/)).toBeTruthy();
   });
 
   it("shows Saturday and Sunday as disabled with the FR29 note", async () => {

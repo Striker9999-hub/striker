@@ -125,7 +125,9 @@ Checked locally before anything is sent to Gemini (R6):
   fetched text. If found, the sentence around it is kept as evidence (for
   example a blog post they wrote, or a team page). If it shows a different
   role than the list's title, both are shown and the list's title stays
-  in use. The contact's name and email are never sent to Gemini (R5).
+  in use. The contact's name and email are never sent to Gemini (R5):
+  before page text is sent, the company's contacts' full names and email
+  addresses in it are replaced with `[contact]`.
 
 ## 6. Summarising with Gemini (quota plan, NFR15)
 

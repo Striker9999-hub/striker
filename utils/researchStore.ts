@@ -17,6 +17,13 @@ import type { DropReason, Fact, FactKind, FactLabel } from "./researchSummary";
 import { FACT_LIMITS } from "./researchSummary";
 import type { PageKind } from "./siteReader";
 
+export const RESEARCH_PAGE = "/research.html";
+
+/** Opens the Research page in a new tab (tabs.create needs no permission). */
+export async function openResearchPage(): Promise<void> {
+  await browser.tabs.create({ url: browser.runtime.getURL(RESEARCH_PAGE) });
+}
+
 export type ResearchStatus = "ready" | "thin" | "none" | "held";
 
 export const STATUS_LABELS: Record<ResearchStatus, string> = {

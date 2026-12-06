@@ -1,3 +1,4 @@
+import { BUDGET_LIMITS, loadBudget, loadUsage, saveBudget, type Usage } from "@/utils/geminiUsage";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   DEFAULT_WINDOW_END,
@@ -68,9 +69,66 @@ export function OptionsApp() {
         </button>
       </section>
       <GeminiKeySection />
+      <GeminiBudgetSection />
       <SendingSection conn={conn} />
       <DeleteSection />
     </main>
+  );
+}
+
+/** R8: one daily request budget shared by research, drafting and resume reading. */
+export function GeminiBudgetSection() {
+  const id = useId();
+  const [value, setValue] = useState("");
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => {
+    void Promise.all([loadBudget(), loadUsage()]).then(([b, u]) => {
+      setValue(String(b));
+      setUsage(u);
+    });
+  }, []);
+  return (
+    <section aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Daily Gemini budget</h2>
+      <p className="muted">
+        Gemini's free tier allows only a limited number of requests a day (Google doesn't say how many are left). Striker counts its own requests
+        for research, drafting and reading your resume in one daily total, and stops research and drafting at this budget. The count resets at
+        midnight Pacific time.
+      </p>
+      <label htmlFor={`${id}-b`}>Requests per day</label>
+      <input
+        id={`${id}-b`}
+        type="number"
+        min={BUDGET_LIMITS.min}
+        max={BUDGET_LIMITS.max}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setSaved(null);
+        }}
+      />
+      <button
+        type="button"
+        onClick={async () => {
+          const b = await saveBudget(value);
+          setValue(String(b));
+          setSaved(`Saved: ${b} requests a day.`);
+        }}
+      >
+        Save budget
+      </button>
+      {usage && (
+        <p className="muted">
+          Used today: {usage.requests} (research {usage.byKind.research}, drafting {usage.byKind.drafting}, resume {usage.byKind.profile}).
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="status">
+          {saved}
+        </p>
+      )}
+    </section>
   );
 }
 

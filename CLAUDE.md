@@ -6,8 +6,8 @@ that each user deploys into their own Google account. Requirements live in
 
 ## Layout
 
-- `entrypoints/` – extension UI (side panel, options, setup, contacts and
-  profile pages, background).
+- `entrypoints/` – extension UI (side panel, options, setup, contacts,
+  profile and research pages, background).
   `components/` and `hooks/` hold React pieces shared by those pages;
   `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
   `sender.ts`, which is the only code that calls the sender).

@@ -1,3 +1,4 @@
+import { openResearchPage } from "@/utils/researchStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
 import { ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
@@ -535,6 +536,13 @@ function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOp
   return (
     <section aria-labelledby="lists-h">
       <h2 id="lists-h">Your lists</h2>
+      {lists.length > 0 && (
+        <p>
+          <button type="button" onClick={() => void openResearchPage()}>
+            Research companies
+          </button>
+        </p>
+      )}
       {lists.length === 0 ? (
         <p className="muted">No contacts yet.</p>
       ) : (

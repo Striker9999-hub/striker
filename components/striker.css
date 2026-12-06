@@ -148,3 +148,12 @@ ul.checklist a { color: var(--accent); }
 .item-controls button { margin: 4px 4px 0 0; padding: 2px 8px; }
 .tag { font-size: 12px; }
 ul.warnings { list-style: none; padding: 0; }
+
+/* Research page (M5) */
+ul.lists.research li { padding: 0.5rem 0; }
+.company-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.company-details { padding: 0.5rem 0 0.5rem 1.5rem; }
+ul.facts-list { padding-left: 1.25rem; }
+ul.facts-list li { margin: 0.35rem 0; }
+ul.facts-list .muted { font-size: 0.9em; }
+details > summary { cursor: pointer; }
