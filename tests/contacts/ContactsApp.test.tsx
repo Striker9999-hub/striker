@@ -230,7 +230,7 @@ describe("contacts page", () => {
     await choose(user);
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText(/Couldn't check these contacts against your Sheet/)).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toMatch(/sender hit an error/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Something went wrong in your sender/);
     await user.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/^Checked against your Sheet/)).toBeTruthy();
   });

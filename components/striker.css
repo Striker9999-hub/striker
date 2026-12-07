@@ -33,7 +33,24 @@
   --red-soft: #fdecea;
   --gray-soft: #f1f5f9;
   --gray-ink: #475569;
+  /* Spacing (4 px steps), type scale, radius and shadows: docs/design-system.md. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 24px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
   --radius: 14px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-2: 0 12px 40px rgb(0 0 0 / 0.25);
   --focus: 0 0 0 3px rgba(14, 116, 144, 0.35);
   /* Older names, kept as aliases. */
   --blue: var(--primary);
@@ -74,21 +91,27 @@
     --gray-soft: #1a1a26;
     --gray-ink: #cbd5e1;
     --focus: 0 0 0 3px rgba(103, 232, 249, 0.4);
+    --shadow-1: none;
+    --shadow-2: 0 12px 40px rgb(0 0 0 / 0.6);
   }
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: var(--text-md)/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
 main.wide { max-width: 1100px; }
-h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
-h2 { font-size: 16px; margin: 0 0 8px; }
+h1 { font-size: var(--text-xl); margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: var(--text-lg); margin: 0 0 8px; }
 h3 { font-size: 15px; margin: 16px 0 4px; }
 a { color: var(--primary-ink); }
 .muted { color: var(--muted); }
 
 /* Cards (older pages use <section>) */
-section, .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-top: 16px; }
+section, .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-top: var(--space-4); box-shadow: var(--shadow-1); }
+.card-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.card-head h2 { margin: 0; }
+.card-head .card-action { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; }
+.card-head .card-action > button, .card-head .card-action > .btn { margin: 0; }
 .card h2 { display: flex; align-items: center; gap: 8px; }
 /* The next step: a plain card with a thin cyan-to-pink edge (no filled block). */
 .card.hero { background: linear-gradient(90deg, var(--primary), var(--pink)) top / 100% 3px no-repeat, var(--card); }
@@ -117,7 +140,12 @@ a.btn { text-decoration: none; }
 button:hover:not(:disabled) { border-color: var(--primary); }
 button.primary, .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 button.accent, .btn.accent { background: var(--pink); border-color: var(--pink); color: var(--on-pink); }
-button.danger { border-color: var(--red); color: var(--red); }
+button.danger, .btn.danger { border-color: var(--red); color: var(--red); }
+button.danger.solid { background: var(--red); color: #fff; }
+@media (prefers-color-scheme: dark) { button.danger.solid { color: #1a0505; } }
+button.ghost, .btn.ghost { border-color: transparent; background: none; }
+button.ghost:hover:not(:disabled) { background: var(--gray-soft); border-color: transparent; }
+button.sm, .btn.sm { padding: 4px 10px; font-size: var(--text-sm); margin-top: 0; }
 button.lg, .btn.lg { padding: 12px 20px; font-size: 15px; }
 button.block, .btn.block { width: 100%; justify-content: center; margin-right: 0; }
 button.link { border: 0; background: none; color: var(--primary-ink); padding: 4px 2px; margin-top: 0; font-weight: 600; text-decoration: none; }
@@ -135,7 +163,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* Status chips: green = connected / OK / sent / done, blue = in progress (cyan), yellow = needs you or paused (amber),
    red = must fix, grey = waiting. One style: the colour as text on a light tint of itself. Never pink: pink is brand. */
-.chip, .tag { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--gray-soft); color: var(--gray-ink); }
+.chip, .tag { display: inline-flex; align-items: center; gap: 5px; border-radius: var(--radius-pill); padding: 1px 10px; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; background: var(--gray-soft); color: var(--gray-ink); }
 .chip.green { background: var(--green-soft); color: var(--green); }
 .chip.blue { background: var(--primary-soft); color: var(--primary-ink); }
 .chip.yellow { background: var(--yellow-soft); color: var(--yellow-ink); }
@@ -175,7 +203,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 /* A faint ring so the black mark stays visible on the near-black dark theme. */
 .signal-mark { border-radius: 23%; box-shadow: 0 0 0 1px var(--line); flex: none; }
 .brand-h { display: flex; align-items: center; gap: 10px; }
-.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+/* One layout everywhere: title, one-line hint, the primary action top right, then content. */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-2); }
+.page-head h1 { margin: 0; }
+.page-head .sub { margin: 4px 0 0; }
+.page-head .page-action { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.page-head .page-action > button, .page-head .page-action > .btn { margin: 0; }
 .page-head .pulse-line { margin-top: 6px; }
 @media (max-width: 760px) { .page-head .pulse-line { display: none; } }
 .pulse-line { display: block; opacity: 0.75; }
@@ -212,6 +245,7 @@ ul.rows > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; b
 ul.rows > li:first-child { border-top: 0; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--primary-soft); color: var(--primary-ink); display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
 table.grid { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; display: table; }
+table.grid th.num, table.grid td.num, .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.grid th, table.grid td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
 table.grid thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
 table.grid td.wrap { overflow-wrap: anywhere; }
@@ -294,14 +328,43 @@ h2.group-h:first-of-type { margin-top: 16px; }
 .checklist li { display: flex; align-items: center; gap: 8px; }
 .hstack > button, .hstack > .btn { margin-top: 0; }
 
-/* Delete dialog (sender 1.6.0). */
+/* The shared Dialog (components/Dialog.tsx). */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.45); }
-.dialog { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; max-width: 520px; width: 100%; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); }
+.dialog { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; max-width: 520px; width: 100%; box-shadow: var(--shadow-2); max-height: calc(100vh - 32px); overflow: auto; }
+.dialog:focus-visible { box-shadow: var(--shadow-2), var(--focus); }
 .dialog h2 { margin-top: 0; }
+.dialog p { margin: 8px 0 0; }
 .dialog .dialog-check { margin: 14px 0 0; }
-.dialog .hstack { margin-top: 16px; }
+.dialog-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); }
+.dialog-actions > button { margin: 0; }
 
 /* Settings: "Emails per day: min / max" (sender 1.9.0). */
 .daily-range { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; }
 .daily-range legend { width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; }
 .daily-range input { width: 5em; }
+
+/* Field: label, control, one-line hint, error (components/ui.tsx). */
+.field { margin-top: var(--space-3); }
+.field > label { margin: 0 0 var(--space-1); }
+.field .hint { color: var(--muted); font-size: var(--text-sm); margin: var(--space-1) 0 0; }
+.field .error { font-size: var(--text-sm); margin: var(--space-1) 0 0; }
+
+/* Info tip: a small ⓘ button that shows a short explanation. */
+.info-tip { position: relative; display: inline-flex; vertical-align: middle; }
+.info-tip > button { margin: 0; padding: 0; width: 20px; height: 20px; border-radius: 50%; justify-content: center; font-size: var(--text-xs); font-weight: 700; color: var(--muted); background: none; border: 1px solid var(--line); }
+.info-tip > [role="tooltip"] { position: absolute; z-index: 20; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 300px; background: var(--ink); color: var(--card); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); box-shadow: var(--shadow-2); text-align: left; }
+
+/* "Learn more": the longer explanation, closed by default. */
+details.learn-more { margin-top: var(--space-2); font-size: var(--text-sm); }
+details.learn-more > summary { font-weight: 600; }
+details.learn-more > :not(summary) { color: var(--muted); margin: var(--space-1) 0 0; }
+
+/* Update banner: one action, not a version number. */
+.notice.action { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.notice.action > :first-child { flex: 1; min-width: 200px; }
+.notice.action button, .notice.action .btn { margin: 0; }
+
+/* Recipient cell: address with the company underneath; status with its reason underneath. */
+.cell-sub { display: block; color: var(--muted); font-size: var(--text-xs); }
+td.actions { white-space: nowrap; text-align: right; }
+td.actions button { margin: 0 0 0 var(--space-1); }

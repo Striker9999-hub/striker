@@ -1,9 +1,10 @@
 /**
- * Small shared UI pieces for the M9 design (§7): line icons (inline SVG, no
- * icon font), status chips, progress bar, the campaign stepper and empty
- * states. Colour is never the only signal: chips always carry text.
+ * The shared components (docs/design-system.md): line icons (inline SVG, no
+ * icon font), Button, PageHeader, Card, Chip, ProgressBar, Field, InfoTip,
+ * LearnMore, the campaign stepper and EmptyState. The Dialog lives in
+ * Dialog.tsx. Colour is never the only signal: chips always carry text.
  */
-import type { ReactNode } from "react";
+import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, cloneElement, useId, useState } from "react";
 import { PulseLine } from "./Signal";
 
 const PATHS = {
@@ -109,5 +110,106 @@ export function EmptyState({ title, text, action }: { title: string; text: strin
       <p className="muted">{text}</p>
       {action}
     </div>
+  );
+}
+
+export type ButtonVariant = "primary" | "accent" | "secondary" | "danger" | "ghost";
+
+/**
+ * primary: the screen's one main action (cyan); accent: the same, for the
+ * brand moments Approve and Send (pink); secondary: everything else;
+ * danger: deletes or skips, always behind a Dialog; ghost: quiet extras.
+ */
+export function Button({ variant = "secondary", size, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: "sm" | "lg" }) {
+  const cls = [variant === "secondary" ? "" : variant, size ?? "", className ?? ""].filter(Boolean).join(" ");
+  return <button type="button" {...rest} className={cls || undefined} />;
+}
+
+/** Title, one-line hint, the primary action top right. */
+export function PageHeader({ title, hint, action }: { title: ReactNode; hint?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {hint && <p className="sub">{hint}</p>}
+      </div>
+      {action && <div className="page-action">{action}</div>}
+    </div>
+  );
+}
+
+/** A card with a heading, an optional action at the right of the heading. */
+export function Card({ title, id, action, children, className, ...rest }: { title?: ReactNode; id?: string; action?: ReactNode; children?: ReactNode; className?: string; "aria-busy"?: boolean }) {
+  const autoId = useId();
+  const headingId = id ?? autoId;
+  return (
+    <section className={`card${className ? ` ${className}` : ""}`} aria-labelledby={title ? headingId : undefined} {...rest}>
+      {(title || action) && (
+        <div className="card-head">
+          {title && <h2 id={headingId}>{title}</h2>}
+          {action && <div className="card-action">{action}</div>}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** A label, its control, a one-line hint and an error, wired with ids. */
+export function Field({ label, hint, error, children }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactElement<Record<string, unknown>> }) {
+  const id = useId();
+  const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-err` : ""].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {cloneElement(children, { id, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
+      {hint && (
+        <p className="hint" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p className="error" id={`${id}-err`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** ⓘ: a short explanation on hover, focus or click. `label` names what it explains. */
+export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <span className="info-tip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        aria-describedby={open ? id : undefined}
+        onClick={() => setOpen((o) => !o)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+      >
+        i
+      </button>
+      {open && (
+        <span role="tooltip" id={id}>
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The longer explanation, closed by default. */
+export function LearnMore({ summary = "Learn more", children }: { summary?: string; children: ReactNode }) {
+  return (
+    <details className="learn-more">
+      <summary>{summary}</summary>
+      {children}
+    </details>
   );
 }

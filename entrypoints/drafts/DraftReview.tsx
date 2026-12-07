@@ -4,8 +4,10 @@
  * by one), subject and text editable in place, the full email as it will
  * be sent, the evidence and match explanation, and the actions.
  */
+import { formatFullDate } from "@/utils/dates";
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
+import { useConfirm } from "@/components/Dialog";
 import { finalBody, type EmailFlag } from "@/utils/emailAssembly";
 import { TEMPLATE_REASON_LABELS } from "@/utils/draftRouting";
 import {
@@ -30,7 +32,7 @@ export function draftLabel(d: Draft): string {
 }
 
 const WEAK = new Set(["thin", "none", "failed"]);
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const shortDate = formatFullDate;
 
 export function DraftReview(props: {
   batchId: string;
@@ -56,6 +58,7 @@ export function DraftReview(props: {
   const d = props.draft;
   const id = useId();
   const [editing, setEditing] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
   const [subject, setSubject] = useState(d.subject);
   const [text, setText] = useState(d.text);
   useEffect(() => {
@@ -77,6 +80,7 @@ export function DraftReview(props: {
 
   return (
     <li aria-label={`Draft for ${name}`} className={out ? "muted" : undefined}>
+      {confirmDialog}
       <div className="company-head">
         {props.selected !== undefined && (
           <input
@@ -226,8 +230,8 @@ export function DraftReview(props: {
           <button
             type="button"
             disabled={props.disabled || !props.canRegenerate}
-            onClick={() => {
-              if (!d.edited || confirm("Regenerate this email? Your edits to it will be replaced.")) props.onRegenerate(d.id);
+            onClick={async () => {
+              if (!d.edited || (await ask({ title: "Regenerate this email?", body: "Your edits to it will be replaced.", confirmLabel: "Regenerate · 1 request" }))) props.onRegenerate(d.id);
             }}
           >
             Regenerate · 1 request

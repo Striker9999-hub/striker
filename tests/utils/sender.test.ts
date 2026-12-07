@@ -106,12 +106,15 @@ describe("callSender", () => {
     ["no_owner_email", "no_owner_email", /allow access/],
     ["invalid_settings", "invalid_settings", /didn't accept/],
     ["needs_authorization", "needs_authorization", /Set up \/ repair and allow access/],
-    ["something_new", "other", /\(something_new\)/],
+    ["something_new", "other", /couldn't do this/],
   ])("maps %s", async (code, kind, message) => {
     t = fakeTransport([{ ok: false, error: code }]);
     const r = await callSender(conn, "sendTestEmail");
     expect(r).toMatchObject({ ok: false, error: { kind } });
     if (!r.ok) expect(r.error.message).toMatch(message);
+    // Codes stay out of the message, behind "Details for support".
+    if (!r.ok && kind === "other") expect(r.error).toMatchObject({ detail: "something_new" });
+    if (!r.ok) expect(r.error.message).not.toContain(code === "unknown_action" ? "unknown_action" : `(${code})`);
   });
 
   it("treats a readable non-JSON or malformed reply as unreadable", async () => {

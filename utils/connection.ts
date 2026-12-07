@@ -17,6 +17,30 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 /** Oldest sender this extension works with (NFR19). */
 export const MIN_SENDER_VERSION = "1.1.0";
 
+/** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
+export const LATEST_SENDER_VERSION = "1.9.0";
+
+/** What each sender version adds, in plain words, for the update banner. */
+export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
+  { version: "1.4.0", adds: "campaigns, outcomes and pause alerts" },
+  { version: "1.6.0", adds: "deleting campaigns" },
+  { version: "1.7.0", adds: "your own opt-out line and Not now" },
+  { version: "1.8.0", adds: "Send now" },
+  { version: "1.9.0", adds: "a daily range up to 70 emails" },
+];
+
+/** True when a newer sender than the connected one comes with this extension. */
+export function senderUpdateReady(version: unknown): boolean {
+  return typeof version === "string" && !isSenderVersionSupported(version, LATEST_SENDER_VERSION);
+}
+
+/** "Send now and a daily range up to 70 emails": what updating from `version` adds. */
+export function senderUpdateAdds(version: unknown): string {
+  const newer = SENDER_CHANGES.filter((c) => !isSenderVersionSupported(version, c.version)).map((c) => c.adds);
+  if (newer.length <= 1) return newer[0] ?? "";
+  return `${newer.slice(0, -1).join(", ")} and ${newer.at(-1)}`;
+}
+
 export interface StoredSender {
   url: string;
   secret: string;

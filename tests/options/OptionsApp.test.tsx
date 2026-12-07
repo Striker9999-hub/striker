@@ -330,7 +330,17 @@ describe("OptionsApp: connection (M3)", () => {
     await connected(old);
     fakeTransport([{ ok: true, data: old }]);
     render(<OptionsApp />);
-    expect((await screen.findByText(/Update your sender\./)).closest("[role=note]")?.textContent).toMatch(/New version/);
+    expect((await screen.findByText(/Update your sender:/)).closest("[role=note]")?.textContent).toMatch(/older than this extension.*New version/);
+  });
+
+  it("offers a newer sender as an update with its steps, without a version-number warning", async () => {
+    await connected(status({ version: "1.8.0" }));
+    fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }]);
+    render(<OptionsApp />);
+    const note = await screen.findByRole("note", { name: "Sender update" });
+    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails.");
+    expect(within(note).getByText("How to update")).toBeTruthy();
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.9.0/);
   });
 
   it("disconnects from this browser only, after confirmation", async () => {
@@ -395,6 +405,6 @@ describe("OptionsApp: pause alerts (M7 C12)", () => {
     await connectSender({ code: CODE });
     fakeTransport([{ ok: true, data: status({ version: "1.3.0" }) }]);
     render(<OptionsApp />);
-    expect(await screen.findByText("Update your sender to 1.4.0 to use pause alerts.")).toBeTruthy();
+    expect(await screen.findByText("Pause alerts: needs the latest sender.")).toBeTruthy();
   });
 });

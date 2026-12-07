@@ -186,18 +186,17 @@ describe("Review (§9, D12)", () => {
 
   it("regenerates one draft for one request, asking first when it was edited", async () => {
     const { user, g } = await drafted();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.click(within(ann()).getByRole("button", { name: "Edit" }));
     await user.type(within(ann()).getByLabelText("Subject for Ann Lee"), " soon");
     await user.click(within(ann()).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(within(ann()).getByText("Edited")).toBeTruthy());
     await user.click(within(ann()).getByRole("button", { name: "Regenerate · 1 request" }));
-    expect(window.confirm).toHaveBeenCalled();
+    await user.click(within(screen.getByRole("dialog", { name: "Regenerate this email?" })).getByRole("button", { name: "Cancel" }));
     expect(g.prompts).toHaveLength(1);
 
-    vi.mocked(window.confirm).mockReturnValue(true);
     const g2 = useFakeGemini([replyForPrompt(() => g2.prompts.at(-1)!, { subject: "A fresh subject" })]);
     await user.click(within(ann()).getByRole("button", { name: "Regenerate · 1 request" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Regenerate · 1 request" }));
     await waitFor(() => expect(ann().textContent).toContain("A fresh subject"));
     expect(g2.prompts).toHaveLength(1);
     expect(within(ann()).queryByText("Edited")).toBeNull();
@@ -219,7 +218,7 @@ describe("Approve (§9, §10, D2, D13, D14)", () => {
     const summary = screen.getByLabelText("Approval summary");
     expect(summary.textContent).toContain("2 emails ready to queue.");
     expect(summary.textContent).toContain("Must fix first: Ann Lee.");
-    expect(summary.textContent).toContain("DEV_MODE is on in your Sheet");
+    expect(summary.textContent).toContain("Test mode is on: only your test addresses receive email");
     expect(summary.textContent).toMatch(/About 2 on .* \(estimate; your Sheet decides/);
     const approve = screen.getByRole("button", { name: "Approve and queue 2 emails" });
     expect(approve).toHaveProperty("disabled", true);

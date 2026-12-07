@@ -59,18 +59,17 @@ describe("Campaign page (M7)", () => {
 
   it("cancels a campaign after confirming, naming how many emails are skipped", async () => {
     const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
-    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     const user = userEvent.setup();
     render(<CampaignApp />);
     const cancel = await screen.findByRole("button", { name: "Cancel campaign" });
     await user.click(cancel);
-    expect(ask).toHaveBeenLastCalledWith("Skip the email not sent yet? Sent emails stay sent.");
+    await user.click(within(screen.getByRole("dialog", { name: "Skip the email not sent yet?" })).getByRole("button", { name: "Keep sending" }));
     expect(t.calls.some((c) => c.body?.action === "cancel")).toBe(false);
     t.replies.push({ ok: true, data: { cancelled: 1 } }, { ok: true, data: S14 }, list(ITEMS));
     await user.click(cancel);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip 1 email" }));
     expect(await screen.findByText(/Campaign cancelled: 1 email skipped/)).toBeTruthy();
     expect(t.calls.find((c) => c.body?.action === "cancel")?.body).toMatchObject({ payload: { campaignId: "c1" } });
-    ask.mockRestore();
   });
 
   it("says when today's emails won't fit in business hours (sender 1.9.0)", async () => {
@@ -242,7 +241,7 @@ describe("Campaign page (M7)", () => {
       await user.click((await screen.findAllByRole("button", { name: "Delete campaign" }))[0]!);
       const dialog = screen.getByRole("dialog");
       await user.click(within(dialog).getByRole("checkbox", { name: /Also forget these contacts/ }));
-      expect(within(dialog).getByRole("note").textContent).toMatch(/Opt-outs and bounces are never forgotten/);
+      expect(within(dialog).getByRole("note").textContent).toMatch(/Opt-outs and bounces stay on your do-not-contact list/);
       t.replies.push({ ok: true, data: { ...deleted, suppressed: 0, forgotten: 1, contacts: [] } }, { ok: true, data: S16 }, list([ITEMS[3]!]));
       await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
       expect(await screen.findByText(/1 emailed address was forgotten: you can email it again/)).toBeTruthy();
@@ -258,7 +257,9 @@ describe("Campaign page (M7)", () => {
       cleanup();
       fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
       render(<CampaignApp />);
-      expect(await screen.findByText("Update your sender to 1.8.0 to delete campaigns and send chosen emails now (Settings → Your sender).")).toBeTruthy();
+      const update = await screen.findByRole("note", { name: "Sender update" });
+      expect(update.textContent).toContain("A sender update is ready. It adds deleting campaigns, your own opt-out line and Not now, Send now and a daily range up to 70 emails.");
+      expect(within(update).getByRole("button", { name: "Update sender" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
     });
   });
@@ -266,7 +267,8 @@ describe("Campaign page (M7)", () => {
   it("asks to update an older sender, and doesn't call the new actions", async () => {
     const t = fakeTransport([{ ok: true, data: status({ version: "1.3.0" }) }]);
     render(<CampaignApp />);
-    expect(await screen.findByText(/Update your sender to 1.4.0/)).toBeTruthy();
+    expect(await screen.findByText("Seeing campaigns here: needs the latest sender.")).toBeTruthy();
+    expect(screen.getByRole("note", { name: "Sender update" }).textContent).toMatch(/^A sender update is ready\. It adds campaigns, outcomes and pause alerts, /);
     expect(screen.getByRole("button", { name: "Pause sending" })).toBeTruthy();
     expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus"]);
   });
@@ -350,7 +352,6 @@ describe("Campaign page (M7)", () => {
     it("checks an uncertain email in Gmail Sent, then marks it sent; not sent needs a confirmation", async () => {
       const items = [row({ id: "u", to: "unsure@x.co", status: "uncertain", statusReason: "unknown send error" })];
       const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(items)]);
-      const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
       const user = userEvent.setup();
       render(<CampaignApp />);
       await user.click(await screen.findByRole("button", { name: "Check: email to unsure@x.co" }));
@@ -358,7 +359,7 @@ describe("Campaign page (M7)", () => {
       await user.click(screen.getByRole("button", { name: "Check Gmail Sent again" }));
       expect(await screen.findByText(/Not found in Gmail Sent/)).toBeTruthy();
       await user.click(screen.getByRole("button", { name: "Mark not sent" }));
-      expect(ask).toHaveBeenCalled();
+      await user.click(within(screen.getByRole("dialog", { name: "Mark the email to unsure@x.co as not sent?" })).getByRole("button", { name: "Cancel" }));
       expect(t.calls.some((c) => c.body?.action === "resolveUncertain")).toBe(false);
       t.replies.push({ ok: true, data: { found: true } });
       await user.click(screen.getByRole("button", { name: "Check Gmail Sent again" }));
@@ -368,7 +369,6 @@ describe("Campaign page (M7)", () => {
       await user.click(screen.getByRole("button", { name: "Mark sent" }));
       expect(await screen.findByText(/Marked as sent/)).toBeTruthy();
       expect(t.calls.find((c) => c.body?.action === "resolveUncertain")?.body).toMatchObject({ payload: { id: "u", as: "sent" } });
-      ask.mockRestore();
     });
   });
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { formatDateTime, formatFullDate } from "@/utils/dates";
 import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { Chip, Icon, ProgressBar } from "@/components/ui";
@@ -190,7 +191,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
       <h2 id="resume-h">Resume</h2>
       {state.confirmed && !state.draft && (
         <p className="status">
-          Profile confirmed {new Date(state.confirmed.confirmedAt).toLocaleDateString()}. Edits below are saved straight away.
+          Profile confirmed {formatFullDate(state.confirmed.confirmedAt)}. Edits below are saved straight away.
         </p>
       )}
       {error && (
@@ -248,7 +249,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
             onChange={(e) => stage.kind === "review" && setStage({ ...stage, text: e.target.value })}
           />
           {consentAt ? (
-            <p className="muted">You agreed on {new Date(consentAt).toLocaleDateString()} that resume text is sent to Google Gemini with your own key.</p>
+            <p className="muted">You agreed on {formatFullDate(consentAt)} that resume text is sent to Google Gemini with your own key.</p>
           ) : (
             <div className="notice">
               <p>
@@ -313,7 +314,7 @@ function DraftEditor({ state, dropped, onState }: { state: ProfileState; dropped
     <>
       <h3>Check your profile</h3>
       <p>
-        Read from {draft.fileName ?? "pasted text"} on {new Date(draft.extractedAt).toLocaleString()}. Correct anything that's wrong; drafts use only what you confirm.
+        Read from {draft.fileName ?? "pasted text"} on {formatDateTime(draft.extractedAt)}. Correct anything that's wrong; drafts use only what you confirm.
         {state.confirmed && " Your current confirmed profile stays in use until you confirm this one."}
       </p>
       {dropped.length > 0 && <p className="warning">Not kept: {dropped.join("; ")}.</p>}

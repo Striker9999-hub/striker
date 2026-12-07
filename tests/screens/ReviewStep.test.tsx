@@ -64,13 +64,14 @@ describe("Review step (M9 U5, U6)", () => {
 
   it("a Must fix blocks Approve; Approve all remaining leaves it for you", async () => {
     await seedBatch(true);
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
     render(<ReviewStep />);
     await screen.findByText("Email 1 of 3");
     expect(recipients().getByText("Must fix")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Approve all 2 remaining" }));
-    expect(window.confirm).toHaveBeenCalledWith("Approve 2 emails? 1 email with a Must fix stays for you.");
+    const dialog = screen.getByRole("dialog", { name: "Approve 2 emails?" });
+    expect(within(dialog).getByText("1 email with a Must fix stays for you.")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Approve 2 emails" }));
     expect((await screen.findByRole("status")).textContent).toBe("2 emails approved.");
     expect(screen.getByText("Email 2 of 3")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);

@@ -2,6 +2,7 @@
  * Campaign page (M7 design §2–§9): sender status with Pause/Resume, then
  * one section per campaign with its emails, then stats.
  */
+import { formatDateTime } from "@/utils/dates";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { ProgressBar } from "@/components/ui";
@@ -41,6 +42,9 @@ import { loadAllContacts } from "@/utils/contacts";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { DeleteDialog } from "@/components/DeleteDialog";
+import { useConfirm } from "@/components/Dialog";
+import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
+import { SendingHeading, SendingView, useResumeCheck } from "@/components/HomeCards";
 import { SendNowDialog } from "@/components/SendNowDialog";
 import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
 import { type SendNowEstimate, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
@@ -64,10 +68,9 @@ export interface PageData {
   notNowDays: number;
 }
 
+/** The one date format (utils/dates.ts). */
 export function formatWhen(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  return formatDateTime(iso);
 }
 
 async function loadKnown(items: readonly QueueItemView[]): Promise<Known> {
@@ -102,6 +105,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   const [data, setData] = useState<PageData | null>(null);
   const [error, setError] = useState<SenderError | null>(null);
   const [acting, setActing] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
+  const [resumeOk, resumeDialog] = useResumeCheck();
   const [message, setMessage] = useState<string | null>(flash ?? null);
   const [filter, setFilter] = useState<ItemFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
@@ -150,10 +155,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   }, REFRESH_MS);
 
   const control = async (action: "pause" | "resume") => {
-    if (action === "resume" && status) {
-      const question = resumeConfirmation(status.pauseReason);
-      if (question && !confirm(question)) return;
-    }
+    if (action === "resume" && !(await resumeOk(status))) return;
     setActing(true);
     try {
       const r = await senderCall(action);
@@ -246,9 +248,16 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
     return null;
   };
 
-  const onCancel = (c: Campaign) => {
+  const onCancel = async (c: Campaign) => {
     const n = pendingCount(c);
-    if (!confirm(`Skip the ${n === 1 ? "email" : `${n} emails`} not sent yet? Sent emails stay sent.`)) return;
+    const ok = await ask({
+      title: `Skip the ${n === 1 ? "email" : `${n} emails`} not sent yet?`,
+      body: "Sent emails stay sent. You can restore skipped ones one by one.",
+      confirmLabel: n === 1 ? "Skip 1 email" : `Skip ${n} emails`,
+      cancelLabel: "Keep sending",
+      danger: true,
+    });
+    if (!ok) return;
     void act(async () => {
       const r = await senderCall("cancel", { campaignId: c.id });
       return r.ok ? { ok: true } : r;
@@ -319,33 +328,21 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           ))}
         </div>
       )}
-      <section aria-labelledby="sender-h">
-        <h2 id="sender-h">Your sender</h2>
+      <section className="card" aria-labelledby="campaign-sending-h">
+        <SendingHeading status={status} connected id="campaign-sending-h" />
         {status ? (
-          <>
-            <p className="status-line" role="status">
-              {statusLine(status)}
-            </p>
-            {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
-            <p>
-              Sent today: {status.sentToday} of {status.dailyCap}
-              {status.devMode && " · DEV_MODE is on: only allowlisted addresses receive mail."}
-            </p>
-            {fitText && (
-              <p className="notice" role="note">
-                {fitText}
-              </p>
-            )}
-            {status.paused ? (
-              <button type="button" className="primary" disabled={acting || !canResume(status)} onClick={() => void control("resume")}>
-                {acting ? "Working…" : "Resume sending"}
-              </button>
-            ) : (
-              <button type="button" disabled={acting} onClick={() => void control("pause")}>
-                {acting ? "Working…" : "Pause sending"}
-              </button>
-            )}
-          </>
+          <SendingView
+            status={status}
+            acting={acting}
+            onControl={(a) => void control(a)}
+            extra={
+              fitText && (
+                <p className="notice" role="note">
+                  {fitText}
+                </p>
+              )
+            }
+          />
         ) : (
           !error && <p aria-busy="true">Checking your sender…</p>
         )}
@@ -357,16 +354,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
         )}
       </section>
 
-      {status && supportsCampaigns(status) && !supportsSendNow(status) && (
-        <p className="muted">
-          Update your sender to 1.8.0 to {supportsDelete(status) ? "" : "delete campaigns and "}send chosen emails now (Settings → Your sender).
-        </p>
-      )}
-      {status && !supportsCampaigns(status) && (
-        <div className="notice" role="note">
-          Update your sender to 1.4.0 to see and manage campaigns here (Settings → Your sender). Pause and Resume already work.
-        </div>
-      )}
+      {status && !supportsCampaigns(status) && <p className="muted">Seeing campaigns here: {NEEDS_LATEST_SENDER.toLowerCase()}</p>}
 
       {data && campaigns.length === 0 && <p>No emails queued yet. Approve emails in a campaign's Review step, then queue them in Send &amp; track.</p>}
       {campaigns.length > 0 && <ListOrderSelect value={order} onChange={setOrder} />}
@@ -380,7 +368,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           outcomes={outcomes}
           busy={acting}
           onItem={onItem}
-          onCancel={() => onCancel(c)}
+          onCancel={() => void onCancel(c)}
           notNowLabel={notNowLabel}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
           {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : {})}
@@ -397,6 +385,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           </p>
         </section>
       )}
+      {confirmDialog}
+      {resumeDialog}
       {sendingNow && (
         <SendNowDialog estimate={sendingNow.estimate} now={sendingNow.now} busy={acting} onConfirm={onSendNow} onClose={() => setSendingNow(null)} />
       )}
@@ -694,12 +684,20 @@ function ResolvePanel(props: { item: QueueItemView; busy: boolean; onClose: () =
     }
   };
 
-  const notSent = () => {
-    if (confirm(`Mark the email to ${item.to} as not sent? If it did go out, they may get a second email from a new campaign.`)) props.onResolve("skipped");
+  const [ask, confirmDialog] = useConfirm();
+  const notSent = async () => {
+    const ok = await ask({
+      title: `Mark the email to ${item.to} as not sent?`,
+      body: "If it did go out, they may get a second email from a new campaign.",
+      confirmLabel: "Mark not sent",
+      danger: true,
+    });
+    if (ok) props.onResolve("skipped");
   };
 
   return (
     <div className="notice" role="group" aria-label={`Check the email to ${item.to}`}>
+      {confirmDialog}
       <p>
         Striker can't tell whether this email went out ({reasonText(item).toLowerCase() || "uncertain"}). It is held and never sent again on its own.
       </p>
@@ -721,7 +719,7 @@ function ResolvePanel(props: { item: QueueItemView; busy: boolean; onClose: () =
         <button type="button" className={found === true ? "primary" : undefined} disabled={props.busy} onClick={() => props.onResolve("sent")}>
           Mark sent
         </button>
-        <button type="button" disabled={props.busy || found === true} onClick={notSent}>
+        <button type="button" disabled={props.busy || found === true} onClick={() => void notSent()}>
           Mark not sent
         </button>
         <button type="button" onClick={props.onClose}>
@@ -757,19 +755,21 @@ function OutcomesPanel(props: {
   const [blockDomain, setBlockDomain] = useState(false);
   const domain = item.to.slice(item.to.lastIndexOf("@"));
 
-  const toggle = (o: Outcome, on: boolean) => {
+  const [ask, confirmDialog] = useConfirm();
+  const toggle = async (o: Outcome, on: boolean) => {
     if (o === "opted_out" && on) return setOptOut(true);
-    if (o === "bounced" && on && !confirm(`Mark ${item.to} as bounced? They're added to your do-not-contact list.`)) return;
+    if (o === "bounced" && on && !(await ask({ title: `Mark ${item.to} as bounced?`, body: "They're added to your do-not-contact list.", confirmLabel: "Mark bounced", danger: true }))) return;
     props.onChange(o, on ? "add" : "remove");
   };
 
   return (
     <div className="notice">
+      {confirmDialog}
       <fieldset>
         <legend>Outcomes for {item.to}</legend>
         {OUTCOMES.map((o) => (
           <label key={o}>
-            <input type="checkbox" checked={current.has(o)} disabled={props.busy} onChange={(e) => toggle(o, e.target.checked)} /> {OUTCOME_LABELS[o]}
+            <input type="checkbox" checked={current.has(o)} disabled={props.busy} onChange={(e) => void toggle(o, e.target.checked)} /> {OUTCOME_LABELS[o]}
           </label>
         ))}
       </fieldset>

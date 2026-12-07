@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
@@ -133,14 +133,16 @@ describe("side panel controls (M7)", () => {
 
   it("a pause by the sender becomes the next step; asks before resuming after bounces; no resume without access", async () => {
     const t = await ready({ paused: true, pauseReason: "bounces", idleReason: "paused" });
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByRole("button", { name: "See why sending paused" })).toBeTruthy();
     await user.click(await screen.findByRole("button", { name: "Resume sending" }));
-    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/checked the bounced addresses/));
+    const dialog = screen.getByRole("dialog", { name: "Resume sending?" });
+    expect(within(dialog).getByText(/checking the bounced addresses/)).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus"]);
-    ask.mockRestore();
     cleanup();
 
     fakeTransport([{ ok: true, data: status({ paused: true, pauseReason: "auth", idleReason: "paused", needsAuthorization: true }) }]);

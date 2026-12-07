@@ -3,7 +3,9 @@
  * and sending (status, sent today, next time, Pause and Resume).
  */
 import { useEffect, useState } from "react";
+import { useConfirm } from "@/components/Dialog";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { UpdateBanner } from "@/components/UpdateBanner";
 import { Chip, Icon, ProgressBar } from "@/components/ui";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
@@ -11,7 +13,6 @@ import { AUTHORIZATION_HELP, statusLine } from "@/shared/statusText";
 import type { ContactOutcomes, QueueItemView, SenderStatus } from "@/shared/types";
 import { openApp } from "@/utils/appNav";
 import { canResume, PAUSE_GUIDANCE, REFRESH_MS, resumeConfirmation, senderCall, supportsCampaigns, updateBadge } from "@/utils/campaign";
-import { isSenderVersionSupported } from "@/utils/connection";
 import type { NextStep } from "@/utils/nextStep";
 import type { SenderError } from "@/utils/sender";
 
@@ -44,11 +45,73 @@ export function statusChip(status: SenderStatus | null, connected: boolean) {
   );
 }
 
-/** Status line, sent today of the cap, Pause and Resume; warnings only when you need to act. */
+/**
+ * The Sending card's content, shared by Home, the side panel and a campaign's
+ * Send & track page (M11 §4.1 item 9): status, sent today of the cap, Pause
+ * or Resume; warnings only when you need to act.
+ */
+export function SendingView(props: {
+  status: SenderStatus;
+  acting: boolean;
+  onControl: (action: "pause" | "resume") => void;
+  extra?: React.ReactNode;
+}) {
+  const { status, acting } = props;
+  return (
+    <>
+      <p className="status-line" role="status">
+        {statusLine(status)}
+      </p>
+      {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
+      <p>
+        Sent today: {status.sentToday} of {status.dailyCap}
+      </p>
+      <ProgressBar value={status.sentToday} max={status.dailyCap} label="Sent today" />
+      {props.extra}
+      {status.needsAuthorization && (
+        <div className="notice" role="note">
+          {AUTHORIZATION_HELP}
+        </div>
+      )}
+      <UpdateBanner version={status.version} />
+      {status.paused ? (
+        <button type="button" disabled={acting || !canResume(status)} onClick={() => props.onControl("resume")}>
+          <Icon name="play" /> {acting ? "Resuming…" : "Resume sending"}
+        </button>
+      ) : (
+        <button type="button" disabled={acting} onClick={() => props.onControl("pause")}>
+          <Icon name="pause" /> {acting ? "Pausing…" : "Pause sending"}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The card heading: "Sending", the status chip, and "Test mode" when on. */
+export function SendingHeading({ status, connected, id = "sending-h" }: { status: SenderStatus | null; connected: boolean; id?: string }) {
+  return (
+    <h2 id={id}>
+      Sending {statusChip(status, connected)} {status?.devMode && <Chip tone="gray">Test mode</Chip>}
+    </h2>
+  );
+}
+
+/** Resume after an automatic pause asks first, in the shared Dialog. */
+export function useResumeCheck() {
+  const [ask, dialog] = useConfirm();
+  const check = async (status: SenderStatus | null) => {
+    const question = status ? resumeConfirmation(status.pauseReason) : null;
+    return !question || ask({ title: "Resume sending?", body: question, confirmLabel: "Resume sending" });
+  };
+  return [check, dialog] as const;
+}
+
+/** Home and the side panel: the Sending card with its own status refresh. */
 export function SendingCard({ conn, extra }: { conn: SenderConnection; extra?: React.ReactNode }) {
   const { sender, status, error, busy } = conn;
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState<SenderError | null>(null);
+  const [resumeOk, confirmDialog] = useResumeCheck();
   useVisibleInterval(() => {
     if (!busy && !acting) void conn.check();
   }, REFRESH_MS);
@@ -57,10 +120,7 @@ export function SendingCard({ conn, extra }: { conn: SenderConnection; extra?: R
   }, [status]);
 
   const control = async (action: "pause" | "resume") => {
-    if (action === "resume" && status) {
-      const question = resumeConfirmation(status.pauseReason);
-      if (question && !confirm(question)) return;
-    }
+    if (action === "resume" && !(await resumeOk(status))) return;
     setActing(true);
     setActionError(null);
     try {
@@ -76,48 +136,15 @@ export function SendingCard({ conn, extra }: { conn: SenderConnection; extra?: R
   if (sender === null) {
     return (
       <section className="card" aria-labelledby="sending-h">
-        <h2 id="sending-h">Sending {statusChip(null, false)}</h2>
+        <SendingHeading status={null} connected={false} />
         <p className="muted">This browser isn't connected to your sender. Paste your connection code in Settings.</p>
       </section>
     );
   }
   return (
     <section className="card" aria-labelledby="sending-h" aria-busy={busy}>
-      <h2 id="sending-h">
-        Sending {statusChip(status, true)} {status?.devMode && <Chip tone="gray">Test mode</Chip>}
-      </h2>
-      {status && (
-        <>
-          <p className="status-line" role="status">
-            {statusLine(status)}
-          </p>
-          {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
-          <p>
-            Sent today: {status.sentToday} of {status.dailyCap}
-          </p>
-          <ProgressBar value={status.sentToday} max={status.dailyCap} label="Sent today" />
-          {extra}
-          {status.needsAuthorization && (
-            <div className="notice" role="note">
-              {AUTHORIZATION_HELP}
-            </div>
-          )}
-          {!isSenderVersionSupported(status.version) && (
-            <div className="notice" role="note">
-              Update your sender: it is older than this extension. See Settings → Your sender.
-            </div>
-          )}
-          {status.paused ? (
-            <button type="button" disabled={acting || !canResume(status)} onClick={() => void control("resume")}>
-              <Icon name="play" /> {acting ? "Resuming…" : "Resume sending"}
-            </button>
-          ) : (
-            <button type="button" disabled={acting} onClick={() => void control("pause")}>
-              <Icon name="pause" /> {acting ? "Pausing…" : "Pause sending"}
-            </button>
-          )}
-        </>
-      )}
+      <SendingHeading status={status} connected />
+      {status && <SendingView status={status} acting={acting} onControl={(a) => void control(a)} extra={extra} />}
       {error && (
         <>
           <SenderErrorMessage error={error} />
@@ -127,6 +154,7 @@ export function SendingCard({ conn, extra }: { conn: SenderConnection; extra?: R
         </>
       )}
       {actionError && <SenderErrorMessage error={actionError} />}
+      {confirmDialog}
     </section>
   );
 }

@@ -10,6 +10,7 @@ import {
   type SendSettings,
 } from "@/shared/limits";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { senderCall } from "@/utils/campaign";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
@@ -715,7 +716,7 @@ function PauseAlertSection({ conn }: { conn: SenderConnection }) {
           Email me when the sender pauses itself
         </label>
       ) : (
-        <p>Update your sender to 1.4.0 to use pause alerts.</p>
+        <p className="muted">Pause alerts: {NEEDS_LATEST_SENDER.toLowerCase()}</p>
       )}
       {note && (
         <p role="status" className={note.ok ? "status" : "warning"}>

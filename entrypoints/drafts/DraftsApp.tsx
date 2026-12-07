@@ -574,7 +574,7 @@ function ApproveSection(props: { data: Data; batch: DraftBatch; flags: Map<strin
         {blocked.length > 0 && <p className="error">Must fix first: {blocked.map(nameOf).join(", ")}.</p>}
         {notReady > 0 && <p>{plural(notReady, "email")} not drafted yet will stay out of this batch unless you draft or switch them first.</p>}
         {sending.length > 0 && <p>{scheduleText(schedule)}</p>}
-        {status?.devMode && <p className="warning">DEV_MODE is on in your Sheet: only allowlisted addresses are sent; the others are marked skipped.</p>}
+        {status?.devMode && <p className="warning">Test mode is on: only your test addresses receive email; the others are skipped.</p>}
         {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
       </div>
       <label>

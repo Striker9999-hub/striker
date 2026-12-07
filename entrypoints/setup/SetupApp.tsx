@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { LearnMore } from "@/components/ui";
 import { GeminiKeySection } from "@/entrypoints/options/OptionsApp";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { WEBAPP_URL_HELP, webAppUrlProblem } from "@/shared/connection";
@@ -287,8 +288,8 @@ function Connect({ conn, next }: StepProps) {
               <dd>{status.version ?? "unknown"}</dd>
               <dt>Sheet time zone</dt>
               <dd>{status.sheetTimeZone ?? "unknown"}</dd>
-              <dt>DEV_MODE</dt>
-              <dd>{status.devMode ? `On (${status.allowlistCount} allowlisted)` : "Off"}</dd>
+              <dt>Test mode</dt>
+              <dd>{status.devMode ? `On (${status.allowlistCount} test ${status.allowlistCount === 1 ? "address" : "addresses"})` : "Off"}</dd>
               <dt>Sending</dt>
               <dd>{status.paused ? "Paused" : "Running"}</dd>
             </dl>
@@ -573,17 +574,13 @@ function Done({ progress, onFinish }: { progress: SetupProgress; onFinish(): Pro
   }
   return (
     <>
-      <p>Your sender is ready, in a safe mode:</p>
-      <ul>
-        <li>
-          <strong>DEV_MODE is on.</strong> While it's on, only the addresses in the Settings tab's DEV_ALLOWLIST receive
-          mail. Everyone else is skipped. Use it to try Striker on addresses you own.
-        </li>
-        <li>
-          When you're ready to send for real, set DEV_MODE to FALSE by hand in the Settings tab. The extension never
-          turns it off for you.
-        </li>
-      </ul>
+      <p>
+        Your sender is ready in <strong>test mode</strong>: only your test addresses receive email, everyone else is skipped. Try Striker on addresses you
+        own first.
+      </p>
+      <LearnMore summary="How to send for real">
+        <p>In your Sheet's Settings tab, set the row DEV_MODE to FALSE. Your test addresses are in the row DEV_ALLOWLIST. Striker never turns test mode off for you.</p>
+      </LearnMore>
       <button type="button" className="primary" onClick={() => void onFinish()}>
         Finish setup
       </button>

@@ -3,6 +3,7 @@
  * for campaigns, grouped by domain. One Chrome prompt per run for the
  * ticked companies (R2); the page must stay open while research runs.
  */
+import { formatFullDate } from "@/utils/dates";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findable, findTarget, wantsResearch } from "@/utils/campaignPlan";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -62,7 +63,7 @@ interface Data {
   locations: Map<string, string | undefined>;
 }
 
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const shortDate = formatFullDate;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function toGroupable({ list, contact }: { list: ContactList; contact: Contact }): GroupableContact {

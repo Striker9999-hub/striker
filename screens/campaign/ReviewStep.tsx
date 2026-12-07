@@ -5,6 +5,7 @@
  * kept on the drafts; queueing happens at the start of Send & track.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { dialogOpen, useConfirm } from "@/components/Dialog";
 import { Chip, EmptyState, Icon, ProgressBar, type ChipTone } from "@/components/ui";
 import { DraftReview } from "@/entrypoints/drafts/DraftReview";
 import { ROUTES } from "@/utils/appNav";
@@ -78,6 +79,7 @@ export function ReviewStep() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const [ask, confirmDialog] = useConfirm();
 
   useEffect(() => {
     void load().then(setData);
@@ -126,7 +128,7 @@ export function ReviewStep() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!current || busy || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
+      if (!current || busy || dialogOpen() || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
       const k = e.key.toLowerCase();
       if (k === "a") approve(current);
       else if (k === "e" && current.state === "drafted") setEditSignal((n) => n + 1);
@@ -151,9 +153,14 @@ export function ReviewStep() {
   const reviewable = drafts.filter((d) => d.state === "drafted").length;
   const undrafted = drafts.filter((d) => ["pending", "failed", "needs_template"].includes(d.state)).length;
 
-  const approveAll = () => {
+  const approveAll = async () => {
     const n = remaining.length;
-    if (!confirm(`Approve ${plural(n, "email")}? ${mustFix ? `${plural(mustFix, "email")} with a Must fix stay${mustFix === 1 ? "s" : ""} for you.` : ""}`.trim())) return;
+    const ok = await ask({
+      title: `Approve ${plural(n, "email")}?`,
+      body: mustFix ? `${plural(mustFix, "email")} with a Must fix stay${mustFix === 1 ? "s" : ""} for you.` : undefined,
+      confirmLabel: `Approve ${plural(n, "email")}`,
+    });
+    if (!ok) return;
     void approveMany(
       batch.id,
       remaining.map((d) => d.id),
@@ -172,6 +179,7 @@ export function ReviewStep() {
   const curFlags = flags.get(cur.id) ?? [];
   return (
     <>
+      {confirmDialog}
       <section className="card" aria-labelledby="rev-h">
         <div className="hstack">
           <h2 id="rev-h" style={{ margin: 0 }}>
@@ -183,12 +191,12 @@ export function ReviewStep() {
           </span>
           <span style={{ flex: 1 }} />
           {remaining.length > 0 && (
-            <button type="button" onClick={approveAll}>
+            <button type="button" onClick={() => void approveAll()}>
               <Icon name="check" /> Approve all {remaining.length} remaining
             </button>
           )}
           {approved > 0 && (
-            <a className="btn primary" href={`#${ROUTES.current("send")}`}>
+            <a className={remaining.length === 0 ? "btn primary" : "btn"} href={`#${ROUTES.current("send")}`}>
               Continue to Send
             </a>
           )}

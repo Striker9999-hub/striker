@@ -77,6 +77,7 @@ describe("campaign helpers (M7)", () => {
   it("confirms risky resumes and blocks an auth resume until access is back", () => {
     expect(resumeConfirmation("user")).toBeNull();
     expect(resumeConfirmation("quota")).toMatch(/sending limit/);
+    expect(resumeConfirmation("bounces")).toMatch(/checking the bounced addresses/);
     expect(canResume({ paused: true, pauseReason: "auth", needsAuthorization: true })).toBe(false);
     expect(canResume({ paused: true, pauseReason: "auth", needsAuthorization: false })).toBe(true);
     expect(canResume({ paused: false, pauseReason: null, needsAuthorization: false })).toBe(false);

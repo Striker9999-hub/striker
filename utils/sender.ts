@@ -91,6 +91,8 @@ export interface SenderError {
   message: string;
   /** Steps to check, in order (only for "unreadable"). */
   checklist?: string[];
+  /** The sender's own code, shown only behind "Details for support". */
+  detail?: string;
 }
 
 export type SenderResult<T> = { ok: true; data: T } | { ok: false; error: SenderError };
@@ -180,7 +182,7 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   unauthorized: "The secret doesn't match. If you generated a new one, paste the new connection code.",
   busy: "The sender is busy, try again in a minute.",
   needs_update: "Your sender is older than this extension. Update it.",
-  internal_error: "The sender hit an error. Open the Sheet → Striker → Show status.",
+  internal_error: "Something went wrong in your sender. Try again in a minute. If it keeps happening, open your Sheet → Striker → Show status to see why.",
   cap_reached: "Today's sending limit is reached, so no test email can go out. Try again tomorrow.",
   test_limit_reached: "You've already sent 3 test emails today. Try again tomorrow.",
   send_failed:
@@ -252,7 +254,8 @@ export function senderError(kind: SenderErrorKind, code?: string): SenderError {
     const [c = "", ...rest] = (code ?? "").split(": ");
     return { kind, message: `${MESSAGES.invalid_content} ${CONTENT_ERRORS[c] ?? rest.join(": ") ?? ""}`.trim() };
   }
-  if (kind === "other") return { kind, message: `Your sender answered with an error (${code ?? "unknown"}).` };
+  if (kind === "other") return { kind, message: "Your sender couldn't do this. Refresh the page and try again; if it keeps happening, update your sender.", detail: code ?? "unknown" };
+  if (kind === "internal_error") return { kind, message: MESSAGES.internal_error, detail: code ?? "internal_error" };
   if (kind === "unreadable") return { kind, message: MESSAGES.unreadable, checklist: [...UNREADABLE_CHECKLIST] };
   return { kind, message: MESSAGES[kind] };
 }

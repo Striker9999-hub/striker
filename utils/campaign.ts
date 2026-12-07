@@ -53,9 +53,9 @@ export const PAUSE_GUIDANCE: Record<PauseReason, string> = {
 
 /** A confirmation before resuming after an automatic pause; null when none is needed. */
 export function resumeConfirmation(reason: PauseReason | null): string | null {
-  if (reason === "quota") return "Resume sending? Gmail reported its sending limit; if it's still reached, the sender pauses again.";
-  if (reason === "bounces") return "Resume sending? Confirm that you checked the bounced addresses. Bounces seen so far won't count again.";
-  if (reason === "auth") return "Resume sending? Only resume after allowing access again in the Sheet.";
+  if (reason === "quota") return "Gmail reported its sending limit. If it's still reached, sending pauses again.";
+  if (reason === "bounces") return "Only resume after checking the bounced addresses. Bounces seen so far won't count again.";
+  if (reason === "auth") return "Only resume after allowing access again in the Sheet.";
   return null;
 }
 
@@ -89,7 +89,7 @@ export const QUEUE_STATUS_LABELS: Record<string, string> = {
 };
 
 const REASON_TEXT: Record<string, string> = {
-  [STATUS_REASONS.notInDevAllowlist]: "Not in DEV_ALLOWLIST (DEV_MODE is on)",
+  [STATUS_REASONS.notInDevAllowlist]: "Not one of your test addresses (test mode is on)",
   [STATUS_REASONS.excluded]: "On your do-not-contact list",
   [STATUS_REASONS.missingOptOut]: "The opt-out line was missing",
   [STATUS_REASONS.cancelled]: "Campaign cancelled",

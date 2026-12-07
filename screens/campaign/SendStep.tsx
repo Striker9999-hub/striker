@@ -90,7 +90,7 @@ export function SendStep({ id }: { id: string }) {
       </h2>
       <p>{scheduleText(schedule)}</p>
       {outCount > 0 && <p className="muted">{plural(outCount, "email")} not approved (skipped, not drafted or not reviewed) stay out of this campaign.</p>}
-      {status?.devMode && <Chip tone="gray">Test mode is on: only allowlisted addresses receive mail</Chip>}
+      {status?.devMode && <Chip tone="gray">Test mode: only your test addresses receive email</Chip>}
       {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
       {blocked && <p className="error">An approved email now has a Must fix. Fix it in Review first.</p>}
       <div>

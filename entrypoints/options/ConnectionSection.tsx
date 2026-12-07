@@ -1,17 +1,14 @@
 import { useId, useState } from "react";
+import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
+import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { isSenderVersionSupported, maskDeploymentId, maskSecret } from "@/utils/connection";
 
-const UPDATE_STEPS =
-  "Copy the new Code.js into your Apps Script project, then Deploy → Manage deployments → Edit → Version: New version → Deploy. " +
-  "That keeps your URL and connection code. If Google asks for access again, open the Sheet → Striker → Set up / repair and allow it.";
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+const formatTime = (iso: string) => formatDateTime(iso);
 
 /** M3 design §5: masked URL id, last check, version, test, replace, disconnect. */
 export function ConnectionSection({ conn }: { conn: SenderConnection }) {
@@ -86,12 +83,8 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
             <dd>
               {status.sentToday} of {status.dailyCap}
             </dd>
-            <dt>DEV_MODE</dt>
-            <dd>
-              {status.devMode
-                ? `On: only the ${status.allowlistCount} allowlisted address${status.allowlistCount === 1 ? "" : "es"} receive mail`
-                : "Off"}
-            </dd>
+            <dt>Test mode</dt>
+            <dd>{status.devMode ? `On: only your ${status.allowlistCount === 1 ? "test address receives" : `${status.allowlistCount} test addresses receive`} email` : "Off"}</dd>
             <dt>Sheet time zone</dt>
             <dd>{status.sheetTimeZone ?? "unknown"}</dd>
           </>
@@ -109,9 +102,10 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
       )}
       {needsUpdate && (
         <div className="notice" role="note">
-          <strong>Update your sender.</strong> It is older than this extension (needs {"≥"} 1.1.0). {UPDATE_STEPS}
+          <strong>Update your sender:</strong> it is older than this extension and some things won't work. {UPDATE_STEPS}
         </div>
       )}
+      {!needsUpdate && status && <UpdateBanner version={status.version} steps />}
       {error && <SenderErrorMessage error={error} />}
       <button
         type="button"

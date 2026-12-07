@@ -52,7 +52,7 @@ describe("SetupApp", () => {
     await click(user, "Connect");
     await screen.findByText("Connected to your sender.");
     expect(screen.getByText("Europe/London")).toBeTruthy();
-    expect(screen.getByText("On (1 allowlisted)")).toBeTruthy();
+    expect(screen.getByText("On (1 test address)")).toBeTruthy();
     await click(user, "Next");
 
     expect(heading()).toMatch(/Sending pace/);
@@ -79,7 +79,7 @@ describe("SetupApp", () => {
     await click(user, "I got it");
     await click(user, "Next");
 
-    expect(screen.getByText(/DEV_MODE is on\./)).toBeTruthy();
+    expect(screen.getByText(/only your test addresses receive email/)).toBeTruthy();
     await click(user, "Finish setup");
     await screen.findByText("Setup is complete.");
     const p = await setupProgressItem.getValue();
