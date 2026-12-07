@@ -429,7 +429,13 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   later, optional Fridays only, same review, approval, cap, gap and
   window. No new OAuth scope.
 
-- **M9 – Cap ramp-up (NFR07)** (was M8; proposed move, F16): raise the daily cap from the starting value
+- **M9 – UX redesign, design proposed:** `docs/m9-ux-design.md`, mockups
+  in `docs/mockups/m9/`, decisions U1–U14 waiting. Screens only: one app
+  tab with a left menu (Home, Campaigns, Contacts, Profile, Settings), a
+  campaign as 4 steps (Contacts → Prepare → Review → Send & track), side
+  panel as a small dashboard with one next-step button. No change to logic,
+  safety rules or the sender. Proposed order: M9 before M8.
+- **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
   - Backlog for M8 · **warm weekend note (FR29)**, not built: one warm,
