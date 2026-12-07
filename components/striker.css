@@ -1,9 +1,10 @@
 /*
  * Striker styles (M9 design §7). One set of design tokens, light and dark
  * following the system setting (U14). Colours come from the "Signal" icon:
- * cyan for actions, links and progress; pink only for highlights (the next
- * step, the active step, Approve and Send, success). Amber (warnings,
- * paused) and red (errors, must fix) stay clearly apart from both accents.
+ * cyan for actions, links and progress; pink only for brand highlights (the
+ * next step, the active step, Approve and Send), never for a status. Status
+ * colours mean status: green (connected, running, sent, done), amber
+ * (warnings, paused) and red (errors, must fix), all apart from the accents.
  * Light uses darker cyan and pink so text passes WCAG AA. Older class names
  * (section, .notice, .warning, …) use the same tokens.
  */
@@ -27,7 +28,7 @@
   --yellow-soft: #fef3c7;
   --yellow-ink: #854d0e;
   --green: #15803d;
-  --green-soft: #e7f6ec;
+  --green-soft: #dcfce7;
   --red: #b42318;
   --red-soft: #fdecea;
   --gray-soft: #f1f5f9;
@@ -67,7 +68,7 @@
     --yellow-soft: #33240a;
     --yellow-ink: #fbbf24;
     --green: #4ade80;
-    --green-soft: #0f2e1c;
+    --green-soft: rgba(74, 222, 128, 0.15);
     --red: #f87171;
     --red-soft: #3b1414;
     --gray-soft: #1a1a26;
@@ -132,12 +133,17 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .error { color: var(--red); }
 .error p { margin: 8px 0 0; }
 
-/* Chips: "green" = done (pink highlight), blue = in progress (cyan), yellow = needs you (amber), red = must fix, grey = waiting */
+/* Status chips: green = connected / OK / sent / done, blue = in progress (cyan), yellow = needs you or paused (amber),
+   red = must fix, grey = waiting. One style: the colour as text on a light tint of itself. Never pink: pink is brand. */
 .chip, .tag { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--gray-soft); color: var(--gray-ink); }
-.chip.green { background: var(--pink-soft); color: var(--pink-ink); }
+.chip.green { background: var(--green-soft); color: var(--green); }
 .chip.blue { background: var(--primary-soft); color: var(--primary-ink); }
 .chip.yellow { background: var(--yellow-soft); color: var(--yellow-ink); }
 .chip.red { background: var(--red-soft); color: var(--red); }
+@media (prefers-color-scheme: dark) {
+  .chip.yellow { background: rgba(251, 191, 36, 0.15); }
+  .chip.red { background: rgba(248, 113, 113, 0.15); }
+}
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* Progress bar and big numbers */
@@ -283,7 +289,7 @@ ul.review-list small { display: block; color: var(--muted); font-weight: 400; }
 /* Group headings on long pages (Settings). */
 h2.group-h { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 8px; }
 h2.group-h:first-of-type { margin-top: 16px; }
-.bar.green > span { background: var(--pink); }
+.bar.green > span { background: var(--green); }
 .checklist { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .checklist li { display: flex; align-items: center; gap: 8px; }
 .hstack > button, .hstack > .btn { margin-top: 0; }
