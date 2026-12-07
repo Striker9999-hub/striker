@@ -121,6 +121,32 @@ function zoneFor(reading: Reading, parts: readonly string[]): { zone: string | n
   return { zone: entry.country.zone ?? null, byCity: false };
 }
 
+/**
+ * The country a place text names, by its display name ("United Kingdom"
+ * for "London, UK"), or null. Only a country named in the text, or a
+ * region that belongs to one country ("Sydney, NSW"); a city alone or an
+ * ambiguous word ("Georgia") gives null. Never guessed (M5.1 design §2).
+ */
+export function countryOf(text: string | undefined): string | null {
+  const parts = placeParts((text ?? "").trim());
+  if (parts.length === 0) return null;
+  const countryPart = [...parts].reverse().find((p) => BY_COUNTRY_NAME.has(p));
+  if (countryPart) {
+    if (parts.length === 1 && AMBIGUOUS.has(countryPart)) return null;
+    const entry = BY_COUNTRY_NAME.get(countryPart)!;
+    const alsoRegion = INDEX.some((e) => e !== entry && e.regions.has(countryPart));
+    if (alsoRegion && AMBIGUOUS.has(countryPart)) {
+      // "Atlanta, Georgia" vs "Tbilisi, Georgia": only a city settles it.
+      const byCity = INDEX.filter((e) => cityCandidates(parts).some((c) => e.cities.has(c)));
+      return byCity.length === 1 ? byCity[0]!.country.names[0]! : null;
+    }
+    return entry.country.names[0]!;
+  }
+  const last = parts.at(-1)!;
+  const owners = INDEX.filter((e) => e.regions.has(last));
+  return owners.length === 1 && !(parts.length === 1 && AMBIGUOUS.has(last)) ? owners[0]!.country.names[0]! : null;
+}
+
 /** Resolves place text (no IANA names; see resolveTimeZone). */
 export function resolvePlace(text: string | undefined): ZoneResult {
   const raw = (text ?? "").trim();

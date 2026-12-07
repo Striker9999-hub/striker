@@ -333,6 +333,9 @@ export function normalizeCompanyName(name: string | undefined): string {
 /** Company cells that don't name a company, so they never group people. */
 const NOT_A_COMPANY = new Set(["freelance", "freelancer", "self employed", "independent", "stealth", "stealth startup", "n a", "na", "none", "unknown", "confidential"]);
 
+/** "Freelance", "Stealth", "N/A" and the like: not a company name. */
+export const isNotACompany = (name: string | undefined): boolean => NOT_A_COMPANY.has(normalizeCompanyName(name));
+
 export interface CompanyGroupable {
   email: string;
   company?: string;
