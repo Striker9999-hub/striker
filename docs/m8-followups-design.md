@@ -3,7 +3,9 @@
 Status: **decided 7 Dec 2026**: F1–F16 as proposed, except F9 (3–14 days,
 default 3); plus the warm weekend note as the alternative second touch
 (§12, W-decisions). **Added 8 Dec 2026, design only:** "Reply with
-resume" (§13, R1–R12 proposed, open questions in §14). Built after M9. This brings FR28 forward from v2. The cap ramp-up becomes M9
+resume" (§13, R1–R15), **decided 8 Dec 2026** with the answers in §14;
+warm-note window and the unsent-weekend rule decided the same day (§12).
+Not built yet. Built after M9. This brings FR28 forward from v2. The cap ramp-up becomes M9
 (F16).
 
 ## 1. What it does
@@ -272,8 +274,9 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 - **Which one:**
   - First email sent on a **Thursday or Friday** (recipient's time zone),
     so the 3-day follow-up would fall on or after the weekend: Striker
-    offers the **warm weekend note**. It's sent Saturday or Sunday daytime
-    in the recipient's time zone, at least 1 day after the first email.
+    offers the **warm weekend note**. It's sent Saturday or Sunday,
+    **10:00–16:00** in the recipient's time zone, at least 1 day after the
+    first email.
   - Otherwise: the **normal follow-up**, from day 3 (F9).
 - **Same as follow-ups:**
   - eligibility (§5);
@@ -282,16 +285,25 @@ Queue, Outcomes and Exclusions. The extension only shows it.
   - the shared daily cap and the 5–6 min gap;
   - sent as a reply in the same thread.
 - **Different:**
-  - its own window (Sat and Sun daytime, recipient's time zone; the FR23
-    exception for this campaign type only);
+  - its own window (Sat and Sun 10:00–16:00, recipient's time zone; the
+    FR23 exception for this campaign type only);
   - a separate warm-note template;
   - ~~a softer opt-out line~~ **Decided 7 Dec 2026:** warm notes use the
     same opt-out line as every other email (since sender 1.5.0 that line is
     already soft: "If this isn't relevant, just let me know and I won't
     follow up."). No second wording.
 - **"Fridays only" (F10)** applies to business follow-ups only.
-- The decisions still open for this part (window hours, what happens when
-  a weekend passes unsent) will be listed before the sender part is built.
+- **Decided 8 Dec 2026 (W-window):** Saturday and Sunday, 10:00–16:00 in
+  the recipient's time zone (fallback zone when unknown).
+- **Decided 8 Dec 2026 (W-unsent): a weekend that passes unsent becomes a
+  normal follow-up.** A warm note still waiting at the end of Sunday's
+  window (e.g. paused, cap reached) is skipped with the reason
+  `weekend_passed`, and that contact appears in "Follow-ups due" for a
+  normal follow-up from the next weekday window (F9's 3 days are already
+  past). The follow-up is drafted, reviewed and approved like any other:
+  the approved warm text is never sent as a follow-up. The contact still
+  gets only one second touch: the skipped warm note doesn't count, and the
+  never-twice check (F8) covers the follow-up.
 
 ## 13. Reply with resume (added 8 Dec 2026, design only)
 
@@ -324,8 +336,15 @@ a reply with your resume attached. Striker prepares that reply as a Gmail
   `References` set to the reply's `Message-ID`), the same technique as
   follow-ups (§3, F2). `Subject: Re: <original subject>`, built by the
   sender.
-- **To:** the contact's address from the Queue row, never an address from
-  the request, and never only the reply's `Reply-To` (R5).
+- **To (R5, decided):** whoever replied in the thread. When that is the
+  contact, To is the contact's address from the Queue row. When a
+  colleague replied (an assistant, a recruiter), To is the colleague's
+  address, read by the sender from the thread's latest reply (`From`), and
+  the contact from the Queue row is in **Cc**. Never an address from the
+  request, never only a `Reply-To` header, and never a delivery notice.
+- **No quote (R13, decided):** the draft has only your text, the signature
+  and the attachment; their reply is not quoted below it (Gmail shows the
+  thread).
 - **Text:** your reply template from Profile, filled per contact, then your
   signature. The default template:
 
@@ -346,7 +365,9 @@ a reply with your resume attached. Striker prepares that reply as a Gmail
 ### 13.3 Where the resume PDF is kept: a saved Gmail draft (no new permission)
 
 - **Upload once in Profile:** "Resume for replies (PDF)", with Replace and
-  Remove. Up to 5 MB, one PDF, checked to be a real PDF (starts with
+  Remove. When you upload a resume for your profile (FR05), Profile also
+  offers "Also use this PDF for replies", **unticked by default**; only a
+  PDF qualifies, and ticking it saves it here as if uploaded in this field. Up to 5 MB, one PDF, checked to be a real PDF (starts with
   `%PDF-`). The extension reads the file and sends it once to your sender
   (`saveResume`). It doesn't keep a copy (P4 still holds).
 - **The sender keeps it in a Gmail draft** addressed to you, subject
@@ -406,8 +427,9 @@ a reply with your resume attached. Striker prepares that reply as a Gmail
   doesn't open the draft reliably, it links to the thread instead
   (`#all/<thread id>`), where the draft appears under the reply.
 - **Wrong account:** the link opens the account signed in to Gmail. When
-  you use several accounts, Profile asks once which `/u/<n>/` holds the
-  sender's account (Q-R5).
+  you use several accounts, Profile asks once which account the links
+  should open ("first account" = `/u/0/`, the default; or the 2nd, 3rd, …),
+  and every Gmail link uses it (R14).
 
 ### 13.6 Unchanged: everything Striker sends stays plain
 
@@ -420,51 +442,38 @@ a reply with your resume attached. Striker prepares that reply as a Gmail
 - The resume exists only in your storage draft and in reply drafts you
   send yourself.
 
-### 13.7 Decisions (proposed)
+### 13.7 Decisions (decided 8 Dec 2026)
 
-| # | Decision | Proposal |
+| # | Decision | Decided |
 | --- | --- | --- |
 | R1 | Draft, never send | Striker only creates a Gmail draft; you send it yourself in Gmail. No action sends a draft; not counted in the cap. |
 | R2 | Where offered | Every detected reply (and a reply you marked, when it's in Striker's thread); not unreviewed auto-replies. |
 | R3 | Resume request | Keyword hint read in memory during reply detection; only the flag `asks_resume` and its date are stored. |
 | R4 | Threading | Gmail API draft with `threadId`, `In-Reply-To` and `References` (as F2); `Re:` subject built by the sender. |
-| R5 | Recipient | The contact's address from the Queue row (see Q-R2 for a colleague who replied). |
-| R6 | Opt-out line | Not added to the reply draft (it answers their reply, and you send it). |
+| R5 | Recipient | Whoever replied: the contact (address from the Queue row), or a colleague who replied in the thread, with the contact in Cc. Never from the request. |
+| R6 | Opt-out line | Not added to the reply draft (it answers their reply, and you send it). **Agreed.** |
 | R7 | Text | Your reply template from Profile, default "Thank you for getting back to me, {first_name}. Please find my resume attached.", then your signature. |
-| R8 | Resume storage | A Gmail draft to yourself holding the PDF, its id in Script properties; no new permission. Fallback after a failed S2: an extension copy (no permission). |
-| R9 | File limits | One PDF, up to 5 MB, real PDF check; Replace and Remove in Profile. |
+| R8 | Resume storage | A Gmail draft to yourself holding the PDF, its id in Script properties; no new permission. It stays visible in Drafts (fine). Fallback after a failed S2: an extension copy (no permission). |
+| R9 | File limits | One PDF, up to 5 MB, real PDF check; Replace and Remove in Profile; the profile resume upload offers "Also use this PDF for replies", unticked by default. |
 | R10 | One draft per reply | Pressing again opens the existing draft; "Prepare again" only when it's gone. |
 | R11 | Link | Straight to the draft; to the thread if S2 shows the draft link is unreliable. |
 | R12 | Everything else stays plain | First emails, follow-ups and warm notes: plain text, no attachments or images. |
+| R13 | Quote | No quote of their reply below your text. |
+| R14 | Several Google accounts | Profile asks once which account Gmail links open; default the first (`/u/0/`). |
+| R15 | Replies in a new thread | Not in M8: reply detection doesn't see them (F5), so no button; reply in Gmail yourself. |
 
-## 14. Open questions (need your decision before building)
+## 14. Questions answered (8 Dec 2026)
 
-Earlier parts (§12) still owe the warm-note window hours and what happens
-when a weekend passes unsent; they'll be added here before the sender part
-is built.
+Nothing is open. Answers, as now written into §12 and §13:
 
-- **Q-R1 Quote their message?** Should the draft quote the reply below
-  your text ("On <date>, <name> wrote:")? Gmail shows the thread anyway.
-  Proposal: no quote.
-- **Q-R2 A colleague replied.** If someone other than the contact replied
-  in the thread (an assistant, a recruiter), should the draft go to them,
-  to the contact, or to both (To: them, Cc: contact)? Proposal: to whoever
-  replied, with the contact in Cc. The address comes from the thread, not
-  the request.
-- **Q-R3 Same file as your profile resume?** Profile already reads a
-  resume for your profile but never keeps the file (P4). When you upload
-  one there, should Striker offer "Also use this PDF for replies"?
-  Proposal: yes, as an unticked option.
-- **Q-R4 The storage draft in your Drafts folder.** It stays visible there
-  (subject "Striker — resume for replies (keep this draft)"). Is that
-  fine? The alternative is a message sent to yourself once and labelled
-  "Striker", which leaves Drafts clean but sits in your inbox and Sent.
-  Proposal: the draft.
-- **Q-R5 Several Google accounts in one browser.** Should Profile ask which
-  Gmail account (`/u/0/`, `/u/1/`, …) the links open? Proposal: ask once,
-  only when the link would otherwise open the wrong account; default
-  `/u/0/`.
-- **Q-R6 Replies Striker can't see.** A reply that started a new thread
-  isn't detected (F5). Should "Prepare reply with resume" also be possible
-  there (a new email, not a reply)? Proposal: not in M8; reply in Gmail
-  yourself.
+| # | Question | Answer |
+| --- | --- | --- |
+| Q-R1 | Quote their reply below your text? | No (R13). |
+| Q-R2 | A colleague replied instead of the contact? | Draft to whoever replied, contact in Cc (R5). |
+| Q-R3 | Offer "Also use this PDF for replies" on the profile resume upload? | Yes, unticked by default (R9). |
+| Q-R4 | Storage draft visible in Drafts? | Fine (R8). |
+| Q-R5 | Several Google accounts? | Ask once in Profile, default the first (R14). |
+| Q-R6 | Replies that started a new thread? | Not in M8 (R15). |
+| Q-R7 | No opt-out line in the resume reply (R6)? | Agreed. |
+| W-window | Warm-note hours? | Sat and Sun 10:00–16:00, recipient's time zone (§12). |
+| W-unsent | Weekend passes unsent? | Becomes a normal follow-up; still one second touch per contact (§12). |
