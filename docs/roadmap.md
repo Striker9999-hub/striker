@@ -422,15 +422,14 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
 
 ## Planned
 
-- **Sender 1.5.0 (built 7 Dec 2026, not deployed yet):** every email is
+- **Sender 1.5.0 (deployed 7 Dec 2026):** every email is
   multipart (the plain text plus a paragraph-only HTML copy, NFR06); the From
   display name is the signature's first line (new Queue column `fromName`);
   the opt-out line is now "If this isn't relevant, just let me know and I
   won't follow up." (the old line is still accepted, NFR16); getStatus
   reports a short hash of its account (`accountId`), and the live bounce
   test runs only from a sender in a separate Google test account
-  (`scripts/bounceGuard.mjs`). After deploying, replace
-  `reference/Code.js` with the deployed bundle and clear `INTENDED_FIXES`.
+  (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
 - **M8 – Reply detection and follow-ups (FR28, with FR29), decided, built
   after M9:** `docs/m8-followups-design.md` (F1–F16; F9 changed to 3–14

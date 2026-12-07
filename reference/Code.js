@@ -288,14 +288,20 @@ var Striker = (() => {
   }
 
   // shared/optout.ts
-  var OPT_OUT_LINE = "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further.";
+  var OPT_OUT_LINE = "If this isn't relevant, just let me know and I won't follow up.";
+  var LEGACY_OPT_OUT_LINES = [
+    "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further."
+  ];
   function normalize(text) {
     return text.replace(/\s+/g, " ").trim();
   }
+  var ACCEPTED = [OPT_OUT_LINE, ...LEGACY_OPT_OUT_LINES].map(normalize);
+  function isOptOutLine(line) {
+    return ACCEPTED.includes(normalize(line));
+  }
   function hasOptOutLine(body) {
     if (typeof body !== "string") return false;
-    const wanted = normalize(OPT_OUT_LINE);
-    return body.split(/\r?\n/).some((line) => normalize(line) === wanted);
+    return body.split(/\r?\n/).some(isOptOutLine);
   }
 
   // apps-script/src/logic/pauseAlert.ts
@@ -323,9 +329,29 @@ var Striker = (() => {
     };
   }
 
+  // apps-script/src/logic/html.ts
+  function escapeHtml(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function plainToHtml(body) {
+    return body.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n+/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim() !== "").map((p) => `<p>${p.split("\n").map(escapeHtml).join("<br>")}</p>`).join("\n");
+  }
+
+  // shared/fromName.ts
+  var MAX_FROM_NAME_LENGTH = 60;
+  function cleanFromName(raw) {
+    if (typeof raw !== "string") return "";
+    const name = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (name === "" || name.length > MAX_FROM_NAME_LENGTH) return "";
+    if (/[<>"@\\]|https?:|www\./i.test(name)) return "";
+    if (!/\p{L}/u.test(name)) return "";
+    return name;
+  }
+
   // apps-script/src/sender.ts
-  function sendPlainText(to, subject, body) {
-    GmailApp.sendEmail(to, subject, body);
+  function sendEmail(to, subject, body, fromName = "") {
+    const name = cleanFromName(fromName);
+    GmailApp.sendEmail(to, subject, body, name ? { htmlBody: plainToHtml(body), name } : { htmlBody: plainToHtml(body) });
   }
   function ownerEmail() {
     try {
@@ -388,8 +414,10 @@ var Striker = (() => {
     "scheduledAt",
     "sentAt",
     "updatedAt",
-    "contentHash"
+    "contentHash",
     // FR19: hash of the approved subject + body
+    "fromName"
+    // 1.5.0: From display name (the signature's first line); "" = the account's name
   ];
   var LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"];
   var EXCLUSION_COLUMNS = ["value", "addedAt", "source"];
@@ -725,7 +753,7 @@ var Striker = (() => {
     appendLog({ ...entry, status: "sending" });
     const email = buildPauseAlert(reason);
     try {
-      sendPlainText(to, email.subject, email.body);
+      sendEmail(to, email.subject, email.body);
       appendLog({ ...entry, status: "sent" });
       console.log(`pause alert sent: ${reason}`);
     } catch {
@@ -907,7 +935,8 @@ var Striker = (() => {
         scheduledAt: "",
         sentAt: "",
         updatedAt: nowIso,
-        contentHash: contentHash(subject, body, digest)
+        contentHash: contentHash(subject, body, digest),
+        fromName: cleanFromName(item.fromName)
       });
       result.added++;
     }
@@ -1108,7 +1137,7 @@ var Striker = (() => {
     log(row, "sending", "", now);
     SpreadsheetApp.flush();
     try {
-      sendPlainText(row.to, row.subject, row.body);
+      sendEmail(row.to, row.subject, row.body, row.fromName);
       row = update(rows, index, { status: "sent", statusReason: "", sentAt: now.toISOString() }, now);
       log(row, "sent", "", now);
       console.log(`sent ${row.id}`);
@@ -1278,7 +1307,7 @@ var Striker = (() => {
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.4.0";
+  var SENDER_VERSION = "1.5.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1558,7 +1587,7 @@ var Striker = (() => {
     appendLog({ ...entry, status: "sending" });
     const email = buildTestEmail();
     try {
-      sendPlainText(to, email.subject, email.body);
+      sendEmail(to, email.subject, email.body);
     } catch {
       appendLog({ ...entry, status: "uncertain" });
       console.log("test email failed");
@@ -1607,8 +1636,13 @@ var Striker = (() => {
       allowlistCount: settings.allowlist.size,
       needsAuthorization: needsAuthorization(),
       lastTestEmailAt: lastTestEmailAt(log2),
-      alertEmail: settings.alertEmail
+      alertEmail: settings.alertEmail,
+      ...accountIdField()
     };
+  }
+  function accountIdField() {
+    const email = ownerEmail();
+    return email ? { accountId: sha256Hex(email.trim().toLowerCase()).slice(0, 16) } : {};
   }
 
   // apps-script/src/main.ts

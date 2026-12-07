@@ -30,7 +30,7 @@ that each user deploys into their own Google account. Requirements live in
   `public/icon/<size>.png` (headless Chrome + Pillow); the PNGs are committed.
 - `scripts/build-gas.mjs` – bundles `apps-script/src/main.ts` into
   `apps-script/dist/Code.js` (esbuild IIFE `Striker` + global wrappers).
-- `reference/Code.js` – the bundle currently deployed (sender 1.4.0, deployed 7 Dec 2026).
+- `reference/Code.js` – the bundle currently deployed (sender 1.5.0, deployed 7 Dec 2026).
   `tests/gas/equivalence.test.ts` applies `INTENDED_FIXES`
   (`tests/gas/intended-fixes.ts`) to it and requires the rebuilt bundle to
   match that byte for byte and in behaviour. When you intentionally change

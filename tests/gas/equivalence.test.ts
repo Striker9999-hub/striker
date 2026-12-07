@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.4.0); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.5.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -1491,7 +1491,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
   });
 });
 
-describe("1.5.0: multipart emails, From name, softer opt-out line, account id", () => {
+describe("1.5.0: multipart emails, From name, softer opt-out line, account id (deployed 7 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1524,13 +1524,6 @@ describe("1.5.0: multipart emails, From name, softer opt-out line, account id", 
     // Not a name: no name option, the account's own name is used. HTML is escaped.
     expect(b).not.toHaveProperty("name");
     expect(b!.htmlBody).toBe(`<p>Hi &lt;b&gt; &amp; co,</p>\n<p>Line one<br>Line two</p>\n<p>${OPT_OUT_LINE.replace(/'/g, "&#39;")}</p>`);
-
-    // 1.4.0 sent plain text only, with no name.
-    const old = fresh(REFERENCE_RAW);
-    expect(call(old, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example", { fromName: "Larry Honrada", body: body("a").replace(OPT_OUT_LINE, LEGACY) })] }).data).toMatchObject({ added: 1 });
-    const [o] = sendAll(old, 1);
-    expect(o).not.toHaveProperty("htmlBody");
-    expect(o).not.toHaveProperty("name");
   });
 
   it("requires the new opt-out line or the old one; rows queued with the old one still send", () => {
@@ -1543,12 +1536,9 @@ describe("1.5.0: multipart emails, From name, softer opt-out line, account id", 
       rejected: [{ id: "none", reason: "missing_opt_out" }],
     });
     expect(sendAll(rt, 2).map((m) => m.to)).toEqual(["new@x.example", "old@x.example"]);
-    // 1.4.0 refused the new line.
-    const old = fresh(REFERENCE_RAW);
-    expect(call(old, "addToQueue", { batchId: "b", approvedAt, items: [item("new", "new@x.example")] }).data).toMatchObject({ rejected: [{ id: "new", reason: "missing_opt_out" }] });
   });
 
-  it("test email and pause alert are multipart too", () => {
+  it("the test email is multipart too", () => {
     const rt = fresh(rebuilt);
     rt.setSetting("DEV_ALLOWLIST", rt.me);
     expect(call(rt, "sendTestEmail").ok).toBe(true);
@@ -1561,7 +1551,6 @@ describe("1.5.0: multipart emails, From name, softer opt-out line, account id", 
     const data = call(rt, "getStatus").data;
     expect(data.accountId).toBe(createHash("sha256").update(rt.me.toLowerCase()).digest("hex").slice(0, 16));
     expect(JSON.stringify(data)).not.toContain(rt.me);
-    expect(call(fresh(REFERENCE_RAW), "getStatus").data).not.toHaveProperty("accountId");
     const noScope = fresh(rebuilt);
     noScope.missingScopes = ["https://www.googleapis.com/auth/userinfo.email"];
     expect(call(noScope, "getStatus").data).not.toHaveProperty("accountId");
