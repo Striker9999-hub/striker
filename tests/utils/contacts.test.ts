@@ -17,6 +17,7 @@ import {
   saveNewList,
   saveSheetCheck,
   setSelected,
+  startCampaignWithList,
   withDefaultZone,
 } from "@/utils/contacts";
 import { deleteAllLocalData } from "@/utils/settings";
@@ -128,6 +129,32 @@ describe("selection, deletion and delete-all", () => {
     expect((await loadContacts(list.id)).map((c) => c.selected)).toEqual([false, false]);
     await setSelected(list.id, ids, true);
     expect((await loadContacts(list.id)).map((c) => c.selected)).toEqual([true, false]);
+  });
+
+  it("starts a campaign with one list: that list in, the others out; own ticks kept, defaults when none", async () => {
+    const sheet = new Map<string, SheetInfo>([
+      ["x@acme.com", { excluded: true }],
+      ["p@acme.com", { prior: "sent" }],
+    ]);
+    const a = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2), vc("b@acme.com", 3), vc("x@acme.com", 4), vc("p@acme.com", 5)], rejected: 0, sheet }, NOW);
+    const other = await saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("o@beta.io", 2)], rejected: 0 }, NOW);
+    const sel = async (id: string) => (await loadContacts(id)).map((c) => c.selected);
+
+    // Nothing ticked in A: the import defaults come back (not excluded, not already contacted).
+    await setSelected(a.id, (await loadContacts(a.id)).map((c) => c.id), false);
+    expect(await startCampaignWithList(a.id)).toBe(2);
+    expect(await sel(a.id)).toEqual([true, true, false, false]);
+    expect(await sel(other.id)).toEqual([false]);
+
+    // The user's own ticks in A stay, including an already contacted person they chose; excluded never.
+    const [ca, cb, , cp] = await loadContacts(a.id);
+    await setSelected(a.id, [cb!.id], false);
+    await setSelected(a.id, [cp!.id], true);
+    await setSelected(other.id, (await loadContacts(other.id)).map((c) => c.id), true);
+    expect(await startCampaignWithList(a.id)).toBe(2);
+    expect(await sel(a.id)).toEqual([true, false, false, true]);
+    expect(ca).toBeTruthy();
+    expect(await sel(other.id)).toEqual([false]);
   });
 
   it("deletes one list and its contacts", async () => {

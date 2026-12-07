@@ -1,6 +1,8 @@
 import { Chip, EmptyState, Icon, type ChipTone, PageHeader } from "@/components/ui";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
+import { campaignStep } from "@/utils/campaignPlan";
+import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
 import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
@@ -33,6 +35,7 @@ import {
   saveNewList,
   saveSheetCheck,
   setSelected,
+  startCampaignWithList,
   withDefaultZone,
 } from "@/utils/contacts";
 import { NOT_CONNECTED_MESSAGE, type SheetCheckOutcome, UNSUPPORTED_MESSAGE, checkAgainstSheet } from "@/utils/sheetCheck";
@@ -491,6 +494,57 @@ function downloadCsv(rows: string[][], fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
+/**
+ * The next step after importing or opening a list: a new campaign with only
+ * this list ticked, opened on step 2 (Prepare). While another campaign is in
+ * preparation, it opens that one instead, since only one is prepared at a time.
+ */
+export function StartCampaignButton({ listId }: { listId: string }) {
+  const [batch, setBatch] = useState<DraftBatch | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void loadCurrentBatch().then(setBatch);
+  }, []);
+  if (batch === undefined) return null;
+  if (batch) {
+    return (
+      <>
+        <button type="button" className="primary" onClick={() => void openApp(ROUTES.current(campaignStep(batch)))}>
+          Open the campaign in preparation
+        </button>
+        <span className="muted">Finish or delete it to start one with this list.</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="primary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const picked = await startCampaignWithList(listId);
+            if (picked === 0) setNote("Nobody in this list can get an email yet: they're on your do-not-contact list or already contacted. Open the list to pick contacts.");
+            else await openApp(ROUTES.current("prepare"));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Icon name="send" /> Start a campaign with this list
+      </button>
+      {note && (
+        <p className="warning" role="status">
+          {note}
+        </p>
+      )}
+    </>
+  );
+}
+
 function Done({ list, rejected, onHome, onOpen }: { list: ContactList; rejected: string[][]; onHome: () => void; onOpen: () => void }) {
   const n = list.counts.imported;
   return (
@@ -508,12 +562,13 @@ function Done({ list, rejected, onHome, onOpen }: { list: ContactList; rejected:
           </button>
         </>
       )}
-      <div>
+      <div className="hstack" style={{ marginTop: 12 }}>
+        <StartCampaignButton listId={list.id} />
+        <button type="button" onClick={onOpen}>
+          Open the list
+        </button>
         <button type="button" onClick={onHome}>
           All lists
-        </button>
-        <button type="button" className="primary" onClick={onOpen}>
-          Open the list
         </button>
       </div>
     </section>
@@ -666,7 +721,12 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
   };
   return (
     <section aria-labelledby="list-h">
-      <h2 id="list-h">{list.name}</h2>
+      <div className="card-head">
+        <h2 id="list-h">{list.name}</h2>
+        <div className="card-action">
+          <StartCampaignButton listId={listId} />
+        </div>
+      </div>
       <p>
         {contacts.length} contacts · {selectedCount} selected for campaigns · imported {formatShortDate(list.importedAt)}
         {list.fileName && ` from ${list.fileName}`}

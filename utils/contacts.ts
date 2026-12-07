@@ -249,6 +249,32 @@ export async function setSelected(listId: string, contactIds: readonly string[],
 }
 
 /**
+ * "Start a campaign with this list": this list is in and every other list is
+ * out. Within the list the user's own ticks stay; if none are ticked, the
+ * import defaults come back (everyone except excluded and already contacted
+ * addresses). Excluded contacts are never selected. Returns how many are
+ * selected in the list.
+ */
+export async function startCampaignWithList(listId: string): Promise<number> {
+  const lists = await loadLists();
+  const changes: Record<string, Contact[]> = {};
+  let picked = 0;
+  for (const l of lists) {
+    const contacts = await loadContacts(l.id);
+    if (l.id === listId) {
+      const anyTicked = contacts.some((c) => c.selected && !c.sheet?.excluded);
+      const next = contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && (anyTicked ? c.selected : !c.sheet?.prior) }));
+      picked = next.filter((c) => c.selected).length;
+      changes[contactsKey(l.id)] = next;
+    } else if (contacts.some((c) => c.selected)) {
+      changes[contactsKey(l.id)] = contacts.map((c) => ({ ...c, selected: false }));
+    }
+  }
+  await write(changes);
+  return picked;
+}
+
+/**
  * Merges Sheet results for the addresses checked so far (pure). Addresses in
  * `checked` but absent from `matches` have nothing on record. A contact that
  * newly turns out excluded or already contacted is unselected; one the user

@@ -6,7 +6,8 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { connectSender } from "@/utils/connection";
 import { loadContacts, loadLists, saveNewList } from "@/utils/contacts";
-import { appUrl } from "@/utils/appNav";
+import { appUrl, ROUTES } from "@/utils/appNav";
+import { newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
 import { CODE, fakeTransport } from "../utils/fakeSender";
 
 beforeEach(() => {
@@ -75,6 +76,48 @@ describe("contacts page", () => {
     ]);
     // The ignored Phone column is never stored.
     expect(JSON.stringify(await browser.storage.local.get(null))).not.toContain("PHONE");
+  });
+
+  it("leads from the import result to a new campaign with only this list ticked, on Prepare", async () => {
+    const other = await saveNewList({ name: "Older", fileName: "o.csv", contacts: [{ email: "old@x.co", emailRaw: "old@x.co", warnings: [], info: [], row: 2 }], rejected: 0 });
+    const open = vi.spyOn(browser.tabs, "create");
+    const user = userEvent.setup();
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(await screen.findByRole("button", { name: 'Import 4 contacts into "Fintech CTOs"' }));
+    const card = (await screen.findByRole("heading", { name: "Imported" })).closest("section")!;
+    const start = within(card).getByRole("button", { name: "Start a campaign with this list" });
+    // One primary button: the next step. The others are secondary.
+    expect(card.querySelectorAll("button.primary, button.accent")).toHaveLength(1);
+    expect(start.className).toBe("primary");
+    expect(within(card).getByRole("button", { name: "Open the list" }).className).toBe("");
+    expect(within(card).getByRole("button", { name: "All lists" }).className).toBe("");
+
+    await user.click(start);
+    expect(open).toHaveBeenCalledWith({ url: appUrl(ROUTES.current("prepare")) });
+    const list = (await loadLists()).find((l) => l.name === "Fintech CTOs")!;
+    expect((await loadContacts(list.id)).every((c) => c.selected)).toBe(true);
+    expect((await loadContacts(other.id)).map((c) => c.selected)).toEqual([false]);
+  });
+
+  it("offers Start a campaign on a list's own page, or the campaign already in preparation", async () => {
+    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
+    await saveNewList({ name: "Berlin", fileName: "b.csv", contacts: [c("a@acme.com", 2)], rejected: 0 });
+    const user = userEvent.setup();
+    render(<ContactsApp />);
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    const page = (await screen.findByRole("heading", { name: "Berlin" })).closest("section")!;
+    expect(await within(page).findByRole("button", { name: "Start a campaign with this list" })).toBeTruthy();
+    expect(page.querySelectorAll("button.primary, button.accent")).toHaveLength(1);
+    cleanup();
+
+    const batch = newBatch([], null);
+    await saveBatch(batch);
+    await setCurrentBatch(batch.id);
+    render(<ContactsApp />);
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("button", { name: "Open the campaign in preparation" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start a campaign with this list" })).toBeNull();
   });
 
   it("offers the rejected rows as a CSV download", async () => {

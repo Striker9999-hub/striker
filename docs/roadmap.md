@@ -567,6 +567,11 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   page layout, about half the words, Test mode wording, no raw error codes,
   the update banner, status chips, the shared Sending card, and all 7 browser
   confirm boxes replaced by a dialog with a focus trap. No sender change.
+  Follow-up (8 Dec 2026): the CSV import result and each list's page lead
+  to the next step with one primary button, **Start a campaign with this
+  list**. It ticks only that list (your own ticks kept, import defaults if
+  none) and opens step 2, Prepare. While a campaign is in preparation, the
+  button opens that campaign instead.
   Wizard, sender changes and store material come after M8. Updates never install silently (versions, "what changed",
   hash check, Undo).
   `docs/m11-polish-design.md`. Goal: from install to the first test email
