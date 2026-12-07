@@ -13,7 +13,8 @@ Setup takes about 10–15 minutes. The extension walks you through the same
 steps (Striker → Home → Setup) and saves your progress after each one.
 
 > Screenshots are placeholders for now (`[Screenshot: …]`). They'll be
-> taken from a test account with no private data.
+> taken from a test account with no private data
+> ([the screenshot list](guide/screenshots.md)).
 
 ## The steps
 

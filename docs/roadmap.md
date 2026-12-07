@@ -586,6 +586,11 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   User guide planned 8 Dec 2026 (`docs/guide/README.md`): 12 pages, one
   Markdown source for GitHub Pages and the in-app help, where each page
   appears in the app, and a Pages workflow publishing only `docs/guide/`.
+  In-app help planned the same day (`docs/guide/in-app-help.md`): a "?"
+  Help drawer with the same pages, searchable, opening at the current
+  screen; annotated WebP screenshots for steps outside Striker, bundled,
+  with alt text and one list with "last checked" dates
+  (`docs/guide/screenshots.md`). Built with M11.
   Docs only so far.
   Wizard, sender changes and store material come after M8. Updates never install silently (versions, "what changed",
   hash check, Undo).
