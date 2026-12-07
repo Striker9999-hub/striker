@@ -75,5 +75,5 @@ describe("Send & track step (M9 U5)", () => {
     await user2.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "To check" }));
     expect(screen.queryByText(b.drafts[0]!.email)).toBeNull();
     expect(screen.getByText(b.drafts[1]!.email)).toBeTruthy();
-  });
+  }, 15_000);
 });

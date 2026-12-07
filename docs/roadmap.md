@@ -450,7 +450,8 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
         campaign page with summary cards and filters.
   - [x] Step 7: Home and side panel with the next-step rule (§6).
   - [x] Step 8: old pages forward to their routes (U10).
-  - [ ] Step 9: in-browser run.
+  - [x] Step 9: visual check of the built pages, light and dark (Home, a
+        campaign step, Settings, side panel); your in-browser run next.
 - **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
