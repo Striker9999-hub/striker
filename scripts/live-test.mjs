@@ -6,7 +6,7 @@
  *
  * Commands: status, cancel, exclusions, resume, interrupt-setup,
  * interrupt-check, bounce; M3: auth-check, m3-status, push-settings,
- * test-email; M4: check-contacts (sender 1.3.0).
+ * test-email; M4: check-contacts (sender 1.3.0); M7: m7-controls (sender 1.4.0).
  *
  * Reads .env.test (gitignored). Never prints the secret. Refuses to run unless
  * the sender reports DEV_MODE on, so only DEV_ALLOWLIST addresses can get
@@ -550,6 +550,57 @@ async function testCheckContacts() {
   });
 }
 
+/**
+ * M7 (sender 1.4.0): campaign actions on two rows at a reserved .invalid
+ * domain, all while paused, so nothing is sent. Checks version and
+ * ALERT_EMAIL, listQueue without bodies, getQueueItem, editQueued
+ * (refused without the opt-out line, then saved), remove / restore,
+ * checkSent, recordOutcome (implied levels, remove), then cancels.
+ */
+async function testM7Controls() {
+  const s0 = await preflight();
+  check("sender is 1.4.0 or newer", /^1\.([4-9])\.|^[2-9]\./.test(s0.version ?? ""), s0.version);
+  check("ALERT_EMAIL reported", typeof s0.alertEmail === "boolean", String(s0.alertEmail));
+  await whilePaused(s0, async () => {
+    const C = `live-${runId}-M7`;
+    const d = `m7-${runId}.invalid`;
+    const a = item("m1", `one@${d}`, C, "m7 one");
+    const b = item("m2", `two@${d}`, C, "m7 two");
+    const added = await addToQueue([a, b]);
+    check("queued 2 rows at a test domain", added.added === 2, JSON.stringify(added));
+
+    const list = await call("listQueue");
+    const mine = list.ok ? list.data.items.filter((i) => i.campaignId === C) : [];
+    check("listQueue shows both rows", mine.length === 2, JSON.stringify(mine.map((i) => [i.id, i.status])));
+    check("listQueue has no bodies", mine.every((i) => !("body" in i) && !("contentHash" in i)));
+    const one = await call("getQueueItem", { id: a.id });
+    check("getQueueItem returns the body", one.ok && one.data.body === a.body, JSON.stringify(one).slice(0, 120));
+
+    const bad = await call("editQueued", { id: a.id, subject: "x", body: "no opt-out line" });
+    check("an edit without the opt-out line is refused", bad.ok === false && bad.error === "missing_opt_out", JSON.stringify(bad));
+    const newBody = a.body.replace("No reply needed.", "No reply needed (edited).");
+    const ed = await call("editQueued", { id: a.id, subject: `${a.subject} (edited)`, body: newBody, to: `evil@${d}` });
+    check("edit saved, recipient unchanged", ed.ok && ed.data.to === `one@${d}` && ed.data.subject.endsWith("(edited)"), JSON.stringify(ed));
+
+    const rm = await call("removeQueued", { id: b.id });
+    check("remove skips the row", rm.ok && rm.data.status === "skipped" && rm.data.statusReason === "removed by user", JSON.stringify(rm));
+    const rs = await call("restoreQueued", { id: b.id });
+    check("restore queues it again", rs.ok && rs.data.status === "queued", JSON.stringify(rs));
+
+    const cs = await call("checkSent", { id: a.id });
+    check("checkSent answers (not found)", cs.ok && cs.data.found === false, JSON.stringify(cs));
+
+    const oc = await call("recordOutcome", { to: `one@${d}`, outcome: "interview", action: "add", campaignId: C });
+    check("interview implies positive and replied", oc.ok && JSON.stringify(oc.data.outcomes.outcomes) === '["replied","positive","interview"]', JSON.stringify(oc));
+    const un = await call("recordOutcome", { to: `one@${d}`, outcome: "replied", action: "remove" });
+    check("removing replied removes the levels above it", un.ok && un.data.outcomes.outcomes.length === 0, JSON.stringify(un));
+
+    const rc = await call("cancel", { campaignId: C });
+    check("cleanup: cancel both test rows", rc.ok && rc.data.cancelled === 2, JSON.stringify(rc));
+    console.log(`note: the Outcomes tab has 6 lines for one@${d} (reserved .invalid domain); delete them if you like.`);
+  });
+}
+
 const commands = {
   status: async () => {
     const s = await preflight();
@@ -568,6 +619,7 @@ const commands = {
   "push-settings": testPushSettings,
   "test-email": testTestEmail,
   "check-contacts": testCheckContacts,
+  "m7-controls": testM7Controls,
 };
 
 const cmd = process.argv[2];
