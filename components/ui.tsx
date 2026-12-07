@@ -50,7 +50,7 @@ export function Chip({ tone = "gray", dot, children }: { tone?: ChipTone; dot?: 
 }
 
 /** A progress bar with an accessible value. */
-export function ProgressBar({ value, max, label, tone }: { value: number; max: number; label: string; tone?: "yellow" }) {
+export function ProgressBar({ value, max, label, tone }: { value: number; max: number; label: string; tone?: "yellow" | "green" }) {
   const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
     <div className={`bar${tone ? ` ${tone}` : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>

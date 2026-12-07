@@ -256,3 +256,10 @@ ul.review-list small { display: block; color: var(--muted); font-weight: 400; }
 /* Empty states */
 .empty { text-align: center; padding: 28px 20px; }
 .empty p { margin: 6px 0 0; }
+
+/* Group headings on long pages (Settings). */
+h2.group-h { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 8px; }
+h2.group-h:first-of-type { margin-top: 16px; }
+.bar.green > span { background: var(--green); }
+.checklist { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.checklist li { display: flex; align-items: center; gap: 8px; }

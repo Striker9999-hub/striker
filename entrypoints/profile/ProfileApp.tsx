@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { openApp, ROUTES } from "@/utils/appNav";
+import { Chip, Icon, ProgressBar } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
@@ -80,8 +81,8 @@ export function ProfileApp() {
   if (state === null) return <main aria-busy="true">Loading…</main>;
   return (
     <main className="wide">
-      <h1>Your profile</h1>
-      <p className="muted">What Striker drafts from. Everything here stays in this browser; only the resume text goes to Gemini, with your agreement.</p>
+      <h1>Profile</h1>
+      <p className="sub">What Striker drafts from. It stays in this browser; only the resume text goes to Gemini, with your agreement.</p>
       <Checklist
         items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]}
         template={hasTemplate}
@@ -99,17 +100,19 @@ function Checklist({ items, template }: { items: [string, boolean, string][]; te
   return (
     <section aria-labelledby="ready-h">
       <h2 id="ready-h">Ready to draft</h2>
+      <ProgressBar value={done} max={items.length} label={`${done} of ${items.length} done`} tone={done === items.length ? "green" : undefined} />
       <ul className="checklist">
         {items.map(([label, ok, id]) => (
           <li key={id}>
-            <span aria-hidden="true">{ok ? "✓" : "○"}</span> <a href={`#${id}`}>{label}</a> <span className={ok ? "status-inline" : "muted"}>{ok ? "done" : "to do"}</span>
+            <Icon name={ok ? "check" : "clock"} color={ok ? "var(--green)" : "var(--muted)"} /> <a href={`#${ROUTES.profile}/${id}`}>{label}</a>{" "}
+            <Chip tone={ok ? "green" : "yellow"}>{ok ? "done" : "to do"}</Chip>
           </li>
         ))}
       </ul>
       <p className="muted">{done === items.length ? "All set for AI drafts." : "AI drafts need all three."}</p>
       <p className="muted">
-        <span aria-hidden="true">{template ? "✓" : "○"}</span> <a href="#template">Email template</a>{" "}
-        {template ? <span className="status-inline">saved</span> : <span>optional: used when a company's research is thin, failed or missing</span>}
+        <Icon name={template ? "check" : "edit"} color={template ? "var(--green)" : "var(--muted)"} /> <a href={`#${ROUTES.profile}/template`}>Email template</a>{" "}
+        {template ? <Chip tone="green">saved</Chip> : <span>optional: used when a company's research is thin, failed or missing</span>}
       </p>
     </section>
   );

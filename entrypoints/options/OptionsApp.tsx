@@ -13,7 +13,6 @@ import { senderCall } from "@/utils/campaign";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
 import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
-import { openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
@@ -50,7 +49,8 @@ export function OptionsApp() {
   }, []);
   return (
     <main>
-      <h1>Striker settings</h1>
+      <h1>Settings</h1>
+      <p className="sub">Stored only in this browser. Sending settings are also saved to your own Google Sheet.</p>
       {progress && !isSetupComplete(progress) && (
         <div className="notice" role="note">
           Setup isn't finished.{" "}
@@ -59,24 +59,16 @@ export function OptionsApp() {
           </button>
         </div>
       )}
-      <p className="muted">
-        Everything on this page is stored only in this browser. Sending settings are also sent to your own Google
-        Sheet.
-      </p>
+      <h2 className="group-h">Sender</h2>
       <ConnectionSection conn={conn} />
-      <section aria-labelledby="contacts-h">
-        <h2 id="contacts-h">Contacts</h2>
-        <p className="muted">Import contact lists from CSV files and choose who to include in campaigns.</p>
-        <button type="button" onClick={() => void openContactsPage()}>
-          Open contacts
-        </button>
-      </section>
+      <SendingSection conn={conn} />
+      <PauseAlertSection conn={conn} />
+      <h2 className="group-h">AI and drafting</h2>
       <GeminiKeySection />
       <GeminiBudgetSection />
       <FindWebsiteSection />
       <DraftingSection />
-      <SendingSection conn={conn} />
-      <PauseAlertSection conn={conn} />
+      <h2 className="group-h">Your data</h2>
       <DeleteSection />
     </main>
   );
