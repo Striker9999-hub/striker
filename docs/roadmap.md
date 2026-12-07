@@ -422,15 +422,18 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
 
 ## Planned
 
-- **M8 – Reply detection and follow-ups (FR28), design proposed:**
-  `docs/m8-followups-design.md`, decisions F1–F16 waiting. Automatic
+- **M8 – Reply detection and follow-ups (FR28, with FR29), decided, built
+  after M9:** `docs/m8-followups-design.md` (F1–F16; F9 changed to 3–14
+  days, default 3; one second touch per contact: follow-up or warm weekend
+  note, §12). Automatic
   "replied" from Striker's own threads (flag only), auto-replies flagged,
-  one follow-up per contact as a real reply in the same thread, 4+ days
+  one follow-up per contact as a real reply in the same thread, 3+ days
   later, optional Fridays only, same review, approval, cap, gap and
   window. No new OAuth scope.
 
-- **M9 – UX redesign, design proposed:** `docs/m9-ux-design.md`, mockups
-  in `docs/mockups/m9/`, decisions U1–U14 waiting. Screens only: one app
+- **M9 – UX redesign, in progress:** `docs/m9-ux-design.md`, mockups
+  in `docs/mockups/m9/`, decisions U1–U14 decided 7 Dec 2026 (U14: light
+  and dark theme). Screens only: one app
   tab with a left menu (Home, Campaigns, Contacts, Profile, Settings), a
   campaign as 4 steps (Contacts → Prepare → Review → Send & track), side
   panel as a small dashboard with one next-step button. No change to logic,

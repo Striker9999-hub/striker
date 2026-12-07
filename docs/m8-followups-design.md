@@ -1,7 +1,8 @@
 # M8 – Reply detection and follow-ups: design
 
-Status: **proposed 7 Dec 2026**. Decisions F1–F16 in §11 are waiting for
-the user. This brings FR28 forward from v2. The cap ramp-up becomes M9
+Status: **decided 7 Dec 2026**: F1–F16 as proposed, except F9 (3–14 days,
+default 3); plus the warm weekend note as the alternative second touch
+(§12, W-decisions). Built after M9. This brings FR28 forward from v2. The cap ramp-up becomes M9
 (F16).
 
 ## 1. What it does
@@ -111,8 +112,8 @@ All of these must hold:
 - No `replied` (auto or marked), `bounced`, `opted_out` or unreviewed
   `auto_reply` (F6).
 - Not on the do-not-contact list (address or @domain).
-- At least **4 days** since the first email was sent (setting, F9: 4 to
-  14, default 4; it can't go below 4).
+- At least **3 days** since the first email was sent (setting, F9: 3 to
+  14, default 3; it can't go below 3).
 - With **"Fridays only"** on, it is sent only on a Friday in the
   recipient's time zone, inside the usual window (F10).
 
@@ -235,11 +236,39 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 | F6 | Auto-replies | Flagged by headers and common subject phrases, not counted, and they hold the follow-up until you choose "It's a real reply" or "Ignore" (Ignore makes them eligible again). |
 | F7 | Original below the follow-up | Quoted in the body ("On <date>, <you> wrote:" + "> " lines), like a normal reply, so it shows in every mail program. |
 | F8 | One per contact | Never a second follow-up for the same address, including after Cancel, Remove or Skipped. A removed or cancelled follow-up can be restored, not re-drafted. |
-| F9 | Wait | Setting "Follow up after N days": 4–14, default 4, never below 4. Counted from the first email's sent time. |
+| F9 | Wait | **Decided (changed):** "Follow up after N days": 3–14, default 3, never below 3. Counted from the first email's sent time. |
 | F10 | Fridays only | Optional setting, off by default: follow-ups send only on Fridays (recipient's time zone), inside the window. |
 | F11 | AI line | Optional per batch, off by default: one sentence referencing the first email, with the contact's name and address removed before it goes to Gemini. |
 | F12 | Where follow-ups are drafted | "Follow-ups due" on the Campaign page creates a follow-up batch; review and approval on the Drafts page; batches never mix first emails and follow-ups. |
 | F13 | Pre-send check | The thread is checked again right before sending; a reply, auto-reply, bounce, opt-out or exclusion skips the follow-up with a reason. |
 | F14 | Removing an automatic "replied" | Allowed; recorded as yours, and the automatic check won't set it again for that email. |
 | F15 | Stats | Replies counted once per contact; reply rate after the first email and after the follow-up shown separately. |
-| F16 | Milestones | Reply detection and follow-ups become M8; cap ramp-up moves to M9 (it benefits from automatic reply data); warm weekend note (FR29) stays in the backlog. |
+| F16 | Milestones | **Decided:** reply detection and follow-ups (with the warm weekend note, §12) are M8, built after M9 (UX redesign); cap ramp-up is M10. |
+
+## 12. One second touch: follow-up or warm weekend note (user, 7 Dec 2026)
+
+- **At most one second touch per contact:** either the business follow-up
+  or the warm weekend note (FR29), never both. The "never twice" check
+  (F8) covers both kinds.
+- **Which one:**
+  - First email sent on a **Thursday or Friday** (recipient's time zone),
+    so the 3-day follow-up would fall on or after the weekend: Striker
+    offers the **warm weekend note**. It's sent Saturday or Sunday daytime
+    in the recipient's time zone, at least 1 day after the first email.
+  - Otherwise: the **normal follow-up**, from day 3 (F9).
+- **Same as follow-ups:**
+  - eligibility (§5);
+  - the pre-send re-check of the thread (F13);
+  - review and batch approval;
+  - the shared daily cap and the 5–6 min gap;
+  - sent as a reply in the same thread.
+- **Different:**
+  - its own window (Sat and Sun daytime, recipient's time zone; the FR23
+    exception for this campaign type only);
+  - a separate warm-note template;
+  - a softer opt-out line. That second opt-out wording is one the sender
+    accepts only on warm notes.
+- **"Fridays only" (F10)** applies to business follow-ups only.
+- The decisions for this part (window hours, the soft opt-out wording,
+  what happens when a weekend passes unsent) will be listed before the
+  sender part is built.

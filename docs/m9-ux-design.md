@@ -1,7 +1,8 @@
 # M9 – UX redesign: design
 
-Status: **proposed 7 Dec 2026**. Decisions U1–U14 in §8 are waiting for
-the user. This milestone changes screens only: no change to the logic, the
+Status: **decided 7 Dec 2026**: U1–U13 as proposed; U14 changed (light and
+dark theme, following the system setting, from the same tokens). M9 is
+built before M8. This milestone changes screens only: no change to the logic, the
 safety rules or the sender. Mockups: `docs/mockups/m9/` (HTML plus PNG
 screenshots; sample data, not wired to anything).
 
@@ -125,13 +126,13 @@ The first rule that applies, in order:
 | U5 | Review approvals | Approve, Edit or Skip per email is kept on the draft (a new `approved` flag in the browser). Queueing is still the one batch approval, at the start of Send & track, and queues only approved emails. Skipped and unapproved emails stay out. |
 | U6 | Approve all remaining | Approves only emails without a Must fix, after a confirmation that says how many. |
 | U7 | Side panel | Status, sent today, next send time, replies, one next-step button (rules in §6), Open Striker, Pause. |
-| U8 | Visual system | Tokens, cards and chips as in §7 and the mockups; light theme first, dark theme later (U14). |
+| U8 | Visual system | Tokens, cards and chips as in §7 and the mockups; light and dark theme from the same tokens, following the system (U14). |
 | U9 | Wording | Plain-language rewrite of messages, with warnings only when action is needed. Safety messages (cap, window, opt-out, DEV_MODE, Must fix) keep their meaning. |
 | U10 | Old pages | Forward to the new routes for one version, then removed. Bookmarks keep working meanwhile. |
 | U11 | Logic untouched | `utils/` and `shared/` logic, the sender and the safety rules are reused as they are; only screens, components and their tests change. Page tests are rewritten against the new screens, and the logic tests stay. |
 | U12 | Setup wizard | Kept as a guided flow inside the app (`#/setup`), restyled, with the same steps. |
 | U13 | Things from M8 | Replies (auto), "Auto-reply? Check" and follow-ups appear only when M8 exists; until then Replies shows what you marked. |
-| U14 | Dark theme | Not in M9 (the current pages follow the system theme; the new design starts light only), added later. |
+| U14 | Dark theme | **Decided (changed):** light and dark, following the system setting, from the same design tokens. |
 
 ## 9. Order with M8, and milestone numbers
 
