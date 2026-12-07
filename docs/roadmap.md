@@ -549,8 +549,13 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   `gemini-3.5-flash-lite`) is to be switched. Questions in §9.
 
 - **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
-  must-fix polish built now; wizard, sender changes and store material
-  after M8. Updates never install silently (versions, "what changed",
+  must-fix polish **done 8 Dec 2026** as the concise, systematic UI
+  (`docs/design-system.md`). That includes the tokens and the shared
+  components (Button, Card, Chip, table, Dialog, EmptyState, Field, ⓘ), one
+  page layout, about half the words, Test mode wording, no raw error codes,
+  the update banner, status chips, the shared Sending card, and all 7 browser
+  confirm boxes replaced by a dialog with a focus trap. No sender change.
+  Wizard, sender changes and store material come after M8. Updates never install silently (versions, "what changed",
   hash check, Undo).
   `docs/m11-polish-design.md`. Goal: from install to the first test email
   in under 10 minutes, with no terminal, clasp or code editing.

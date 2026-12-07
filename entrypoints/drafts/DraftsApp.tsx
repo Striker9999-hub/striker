@@ -3,6 +3,7 @@
  * contacts selected for campaigns, drafts the AI ones with Gemini (the page
  * must stay open while it runs), and shows each draft for review.
  */
+import { PageHeader } from "@/components/ui";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadAllContacts, openContactsPage } from "@/utils/contacts";
@@ -162,11 +163,7 @@ export function DraftsApp() {
 
   return (
     <main className="wide">
-      <h1>Drafts</h1>
-      <p className="muted">
-        One email per contact selected for campaigns: an AI draft where the company's research is ready, otherwise your template. Nothing is sent until you
-        review and approve the batch.
-      </p>
+      <PageHeader title="Drafts" hint="One email per contact. Nothing is sent until you approve." />
       <UsageLine usage={data.usage} budget={data.budget} />
       <SetupNotices data={data} />
       {!data.hasContacts && !data.batch ? (

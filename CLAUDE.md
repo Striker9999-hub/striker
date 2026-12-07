@@ -14,9 +14,14 @@ that each user deploys into their own Google account. Requirements live in
   forward to their app route (`utils/oldPages.ts`, U10); their `*App.tsx`
   components are still rendered inside the app.
   `components/` and `hooks/` hold React pieces shared by those screens
-  (`components/ui.tsx`: icons, chips, progress bar, stepper; `Signal.tsx`:
-  the icon mark and the static pulse-line accent; design tokens
-  for light and dark in `components/striker.css`);
+  (`components/ui.tsx`: icons, Button, PageHeader, Card, Chip, Field,
+  InfoTip, LearnMore, progress bar, stepper, EmptyState;
+  `components/Dialog.tsx`: the one app dialog and `useConfirm`, never the
+  browser's `confirm()`; `Signal.tsx`: the icon mark and the static
+  pulse-line accent; design tokens for light and dark in
+  `components/striker.css`). Every screen follows `docs/design-system.md`
+  (one layout, one primary button, short hints, plain words, status chips,
+  one date format from `utils/dates.ts`);
   `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
   `sender.ts`, which is the only code that calls the sender).
 - `shared/` – code used by **both** the extension and Apps Script
@@ -47,6 +52,11 @@ that each user deploys into their own Google account. Requirements live in
     npm run build:gas   # Apps Script bundle → apps-script/dist/
 
 Run all four before committing.
+
+A new sender version also updates `LATEST_SENDER_VERSION` and
+`SENDER_CHANGES` in `utils/connection.ts` (what it adds, in plain words, for
+the update banner); `tests/utils/senderUpdate.test.ts` fails until they
+match `apps-script/src/version.ts`.
 
 Deploying the sender: `npm run build:gas`, then `clasp push` from a local
 `.clasp.json` (gitignored; `"rootDir": "apps-script/dist"`). esbuild is pinned

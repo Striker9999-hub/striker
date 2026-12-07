@@ -110,6 +110,15 @@ export function statusLabel(item: Pick<QueueItemView, "status" | "sendNowAt">): 
   return QUEUE_STATUS_LABELS[item.status] ?? item.status;
 }
 
+/** The status chip's colour: green sent, cyan going out now, amber needs you, red failed, grey waiting or skipped. */
+export function statusTone(item: Pick<QueueItemView, "status" | "sendNowAt">): "green" | "blue" | "yellow" | "red" | "gray" {
+  if (item.status === "sent") return "green";
+  if (item.status === "sending" || ((item.status === "queued" || item.status === "scheduled") && item.sendNowAt)) return "blue";
+  if (item.status === "uncertain") return "yellow";
+  if (item.status === "failed") return "red";
+  return "gray";
+}
+
 export function reasonText(item: Pick<QueueItemView, "statusReason">): string {
   return item.statusReason ? (REASON_TEXT[item.statusReason] ?? item.statusReason) : "";
 }

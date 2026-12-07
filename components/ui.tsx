@@ -192,9 +192,7 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-      >
-        i
-      </button>
+      />
       {open && (
         <span role="tooltip" id={id}>
           {children}

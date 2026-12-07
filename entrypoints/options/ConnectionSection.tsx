@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
 import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
+import { useConfirm } from "@/components/Dialog";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
@@ -14,7 +15,7 @@ const formatTime = (iso: string) => formatDateTime(iso);
 export function ConnectionSection({ conn }: { conn: SenderConnection }) {
   const id = useId();
   const [replacing, setReplacing] = useState(false);
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
   const [notice, setNotice] = useState("");
 
   const { sender, status, error, busy } = conn;
@@ -29,10 +30,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
     return (
       <section aria-labelledby={`${id}-h`}>
         {heading}
-        <p className="muted">
-          Striker sends email through a Google Sheet and script in your own Google account. Paste the connection code
-          the Sheet showed you (Striker → Set up / repair).
-        </p>
+        <p className="muted">Paste the connection code your Sheet showed you (Striker → Set up / repair).</p>
         <ConnectForm
           busy={busy}
           connect={conn.connect}
@@ -120,32 +118,24 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
       <button type="button" onClick={() => setReplacing(true)}>
         Replace connection code
       </button>
-      {!confirmingDisconnect ? (
-        <button type="button" className="danger" onClick={() => setConfirmingDisconnect(true)}>
-          Disconnect…
-        </button>
-      ) : (
-        <div role="group" aria-label="Confirm disconnect">
-          <p>
-            This removes the URL and secret from this browser only. Your Sheet keeps running and sends what is already
-            queued; pause it from the Sheet if you want it to stop.
-          </p>
-          <button
-            type="button"
-            className="danger"
-            onClick={() => {
-              setConfirmingDisconnect(false);
-              setNotice("");
-              void conn.disconnect();
-            }}
-          >
-            Disconnect
-          </button>
-          <button type="button" onClick={() => setConfirmingDisconnect(false)}>
-            Cancel
-          </button>
-        </div>
-      )}
+      <button
+        type="button"
+        className="danger"
+        onClick={async () => {
+          const ok = await ask({
+            title: "Disconnect this browser?",
+            body: "Only this browser forgets the connection. Your Sheet keeps sending what is already queued; pause first if you want it to stop.",
+            confirmLabel: "Disconnect",
+            danger: true,
+          });
+          if (!ok) return;
+          setNotice("");
+          void conn.disconnect();
+        }}
+      >
+        Disconnect…
+      </button>
+      {confirmDialog}
     </section>
   );
 }

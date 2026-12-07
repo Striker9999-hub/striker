@@ -1,0 +1,93 @@
+# Striker design system
+
+One set of tokens and components for every screen: the app tab, the side
+panel and the older pages it still renders. Built as M11's visual pass and
+must-fix polish (8 Dec 2026, `docs/m11-polish-design.md` §4.1).
+
+- Tokens: `components/striker.css`.
+- Components: `components/ui.tsx` and `components/Dialog.tsx`.
+- Shared cards: `components/HomeCards.tsx` (Next step, Sending) and
+  `components/UpdateBanner.tsx`.
+
+When a screen needs something that isn't here, add it here first, then use
+it.
+
+## 1. Rules
+
+1. **One layout.** Title, a one-line hint, the primary action top right
+   (`PageHeader`), then content in cards.
+2. **At most one primary button per screen.** Cyan `primary` in general.
+   Pink `accent` is for the brand moments (the next step, Approve, Send),
+   and counts as the primary. Everything else is secondary.
+3. **Half the words.** One short hint per screen or card. Longer
+   explanations go behind `LearnMore` ("Learn more") or `InfoTip` (ⓘ).
+4. **Buttons say exactly what happens:** "Send 6 now", "Approve 2 emails",
+   "Skip 3 emails", "Delete campaign". Never "OK" or "Yes".
+5. **Plain words.**
+   - Never a cell or code name: "Test mode", not DEV_MODE; "your test
+     addresses", not the allowlist.
+   - Never a raw error code. A message says what happened and the one
+     thing to do; the code goes behind "Details for support".
+   - The one exception is the setup page. Until the setup wizard (M11 §2)
+     replaces it, it names the Sheet rows (WEBAPP_URL, DEV_MODE) the
+     person has to edit.
+6. **Updates are an action, not a version number.** Show one banner: "A
+   sender update is ready. It adds …" with **Update sender**. Where a
+   feature is missing, say "Needs the latest sender."
+7. **Status is always a Chip with words.** Colour is never the only
+   signal.
+8. **Numbers** in tables and counts are right-aligned with tabular figures
+   (`.num`).
+9. **One date format** (`utils/dates.ts`): "8 Dec, 14:05", 24-hour, with
+   the year only outside the current year; "8 Dec 2026" for dates that
+   stand alone.
+10. **Destructive actions** (delete, skip, disconnect, mark bounced) are
+    red and always go through a `Dialog`. Focus starts on the safe button.
+    Never use the browser's `confirm()`.
+
+## 2. Tokens
+
+Light and dark follow the system setting; every token has both values.
+
+| Group | Tokens | Use |
+|---|---|---|
+| Surface | `--bg`, `--card`, `--line`, `--ink`, `--muted` | page, cards, borders, text |
+| Action | `--primary` (cyan), `--primary-ink`, `--primary-soft`, `--on-primary` | buttons, links, progress, focus |
+| Brand | `--pink`, `--pink-ink`, `--pink-soft`, `--on-pink` | next step, active step, Approve, Send only |
+| Status | `--green`/`--green-soft`, `--yellow`/`--yellow-soft`/`--yellow-ink`, `--red`/`--red-soft`, `--gray-soft`/`--gray-ink` | sent/running, needs you/paused, failed/must fix, waiting |
+| Spacing | `--space-1` … `--space-6` = 4, 8, 12, 16, 24, 32 px | gaps and padding |
+| Type | `--text-xs` 12, `--text-sm` 13, `--text-md` 14 (body), `--text-lg` 16 (h2), `--text-xl` 24 (h1) | |
+| Radius | `--radius-sm` 6, `--radius-md` 10 (controls), `--radius` 14 (cards), `--radius-pill` | |
+| Shadow | `--shadow-1` (cards, light only), `--shadow-2` (dialogs, menus, tips) | |
+| Focus | `--focus` | the ring on every focusable element |
+
+Pink is never a status colour, and the status colours are never used as
+accents. Text on every tint passes WCAG AA in both themes.
+
+## 3. Components
+
+| Component | Where | Notes |
+|---|---|---|
+| `Button` | ui.tsx | `variant`: `primary`, `accent`, `secondary` (default), `danger`, `ghost`; `size`: `sm`, `lg`. Plain `<button className=…>` with the same classes is fine. `danger solid` is the red-filled confirm inside a Dialog. |
+| `PageHeader` | ui.tsx | `title`, `hint` (one line), `action` (top right). |
+| `Card` | ui.tsx | `title`, optional `action` at the right of the heading. `section.card` / `.card-head` for hand-built cards. |
+| `Chip` | ui.tsx | `tone`: green, blue (cyan, in progress), yellow (amber, needs you), red, gray. Always has text; `dot` for live states. |
+| Table | CSS `table.grid` | `th.num`/`td.num` right-aligned; `.cell-sub` for a second line (company under recipient, reason under status); `td.actions` right-aligned. Two row actions at most as buttons; more go in a `details.menu` "⋯" (CampaignApp `RowActions`). |
+| `Dialog` | Dialog.tsx | Rendered into `document.body`. Everything else becomes `inert` while it's open; focus goes to `initialFocus` (the safe button) and back on close; Escape closes unless busy. Actions are listed with the safest last. |
+| `useConfirm` | Dialog.tsx | `const [ask, dialog] = useConfirm()`, render `{dialog}`, then `if (!(await ask({ title, body, confirmLabel, danger }))) return;`. `dialogOpen()` pauses page-wide keyboard shortcuts. |
+| `EmptyState` | ui.tsx | Title, one line, one action. Used wherever a list can be empty. |
+| `Field` | ui.tsx | Label, control, one-line hint, error, with `aria-describedby` and `aria-invalid` wired. |
+| `InfoTip` | ui.tsx | ⓘ button with a short tooltip on hover, focus or click; `label` names what it explains ("About Sent"). |
+| `LearnMore` | ui.tsx | A closed `<details>` for the longer explanation. |
+| `ProgressBar`, `Stepper`, `Icon` | ui.tsx | Unchanged from M9. |
+| `SendingView` / `SendingHeading` | HomeCards.tsx | The one Sending card: Home, the side panel and a campaign's Send & track. |
+| `UpdateBanner` | UpdateBanner.tsx | "A sender update is ready". On Settings it shows the steps; elsewhere its button opens Settings. `LATEST_SENDER_VERSION` and `SENDER_CHANGES` in `utils/connection.ts`; a test keeps the version equal to the sender's. |
+| `SenderErrorMessage` | SenderErrorMessage.tsx | A message, an optional checklist, and "Details for support" with the code. |
+
+## 4. Checking a change
+
+- Every screen in light and dark. The screenshot harness used for M11
+  shoots Home, Campaign Review, Send & track, Settings and the side panel.
+- Text contrast on any new tint must pass WCAG AA.
+- No `confirm(`, `DEV_MODE`, `allowlist` or raw error code in UI text.
+  Tests assert the wording.

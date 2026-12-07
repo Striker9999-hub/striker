@@ -1,4 +1,4 @@
-import { Chip, EmptyState, Icon, type ChipTone } from "@/components/ui";
+import { Chip, EmptyState, Icon, type ChipTone, PageHeader } from "@/components/ui";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -77,8 +77,7 @@ export function ContactsApp() {
 
   return (
     <main className="wide">
-      <h1>Contacts</h1>
-      <p className="sub">Your lists stay in this browser. Nothing is uploaded to the developer.</p>
+      <PageHeader title="Contacts" hint="Your lists stay in this browser." />
       {error && (
         <p className="error" role="alert">
           {error}

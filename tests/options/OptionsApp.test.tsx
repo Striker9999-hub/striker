@@ -32,7 +32,7 @@ describe("OptionsApp", () => {
   it("shows the free-tier privacy notice", async () => {
     await renderApp();
     const notice = screen.getByText(/Free-tier privacy notice/).closest("[role=note]");
-    expect(notice?.textContent).toMatch(/free tier.*improve its products.*human reviewers/is);
+    expect(notice?.textContent).toMatch(/free-tier.*improve its products.*people may review it/is);
   });
 
   it("saves the Gemini key and warns softly on an unexpected format", async () => {
@@ -158,7 +158,7 @@ describe("OptionsApp", () => {
       await user.click(box);
       expect(box.checked).toBe(false);
     }
-    expect(screen.getByText("Weekend sending is only for warm weekend notes (FR29, coming in M8). Regular emails send Mon–Fri.")).toBeTruthy();
+    expect(screen.getByText("Weekends are kept for warm weekend notes (coming soon). Emails send Mon–Fri.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser/);
     expect((await loadSendSettings()).sendWindow.days).toEqual([1, 2, 3, 4, 5]);
@@ -185,10 +185,12 @@ describe("OptionsApp", () => {
     await saveGeminiKey("AIza-something");
     await renderApp();
     await user.click(screen.getByRole("button", { name: "Delete all data…" }));
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete all Striker data in this browser?" });
+    expect(within(dialog).getByRole("button", { name: "Delete everything" }).className).toContain("danger");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await loadGeminiKey()).toBe("AIza-something");
     await user.click(screen.getByRole("button", { name: "Delete all data…" }));
-    await user.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete everything" }));
     await screen.findByText(/All Striker data in this browser was deleted/);
     expect(await browser.storage.local.get(null)).toEqual({});
   });
@@ -298,7 +300,7 @@ describe("OptionsApp: connection (M3)", () => {
     expect(t.calls).toHaveLength(1); // only getStatus: nothing pushed yet
     // Saving the form is blocked until the user picks which settings to keep.
     expect(screen.getByRole("button", { name: "Save sending settings" })).toHaveProperty("disabled", true);
-    expect(screen.getByText(/Choose which settings to keep above first/)).toBeTruthy();
+    expect(screen.getByText(/First choose which settings to keep/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Use the Sheet's values" }));
     await screen.findByText("Using your Sheet's values.");
@@ -349,11 +351,12 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status() }]);
     render(<OptionsApp />);
     await user.click(await screen.findByRole("button", { name: "Disconnect…" }));
-    expect(screen.getByText(/Your Sheet keeps running/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = screen.getByRole("dialog", { name: "Disconnect this browser?" });
+    expect(within(dialog).getByText(/Your Sheet keeps sending what is already queued/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(await loadSender()).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Disconnect…" }));
-    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disconnect" }));
     await screen.findByLabelText("Connection code");
     expect(await loadSender()).toBeNull();
   });

@@ -5,7 +5,7 @@
 import { formatDateTime } from "@/utils/dates";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
-import { ProgressBar } from "@/components/ui";
+import { Chip, EmptyState, InfoTip, PageHeader, ProgressBar } from "@/components/ui";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { formatClock, statusLine } from "@/shared/statusText";
 import { OUTCOMES, type ContactOutcomes, type Outcome, type QueueItemView, type SenderStatus } from "@/shared/types";
@@ -32,6 +32,7 @@ import {
   resumeConfirmation,
   senderCall,
   statusLabel,
+  statusTone,
   supportsCampaigns,
   supportsDelete,
   updateBadge,
@@ -41,6 +42,7 @@ import { type Draft, loadBatch } from "@/utils/draftStore";
 import { loadAllContacts } from "@/utils/contacts";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
+import { ROUTES } from "@/utils/appNav";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { useConfirm } from "@/components/Dialog";
 import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
@@ -317,17 +319,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
 
   return (
     <Root className="wide">
-      {only === undefined && <h1>Campaigns</h1>}
+      {only === undefined && <PageHeader title="All campaigns" hint="Progress, replies and outcomes." />}
       {one && <CampaignCards campaign={one} outcomes={outcomes} />}
-      {one && (
-        <div className="hstack" role="group" aria-label="Show">
-          {(Object.keys(FILTER_LABELS) as ItemFilter[]).map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} className={filter === f ? "primary" : undefined} onClick={() => setFilter(f)}>
-              {FILTER_LABELS[f]}
-            </button>
-          ))}
-        </div>
-      )}
       <section className="card" aria-labelledby="campaign-sending-h">
         <SendingHeading status={status} connected id="campaign-sending-h" />
         {status ? (
@@ -356,8 +349,33 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
 
       {status && !supportsCampaigns(status) && <p className="muted">Seeing campaigns here: {NEEDS_LATEST_SENDER.toLowerCase()}</p>}
 
-      {data && campaigns.length === 0 && <p>No emails queued yet. Approve emails in a campaign's Review step, then queue them in Send &amp; track.</p>}
-      {campaigns.length > 0 && <ListOrderSelect value={order} onChange={setOrder} />}
+      {data && campaigns.length === 0 && (
+        <EmptyState
+          title="No campaigns yet."
+          text="Pick contacts, prepare and review the emails, then send."
+          action={
+            <a className="btn primary" href={`#${ROUTES.current("contacts")}`}>
+              Start a campaign
+            </a>
+          }
+        />
+      )}
+      {campaigns.length > 0 && (
+        <div className="hstack between list-tools">
+          {one ? (
+            <div className="chips" role="group" aria-label="Show">
+              {(Object.keys(FILTER_LABELS) as ItemFilter[]).map((f) => (
+                <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                  {FILTER_LABELS[f]}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span />
+          )}
+          <ListOrderSelect value={order} onChange={setOrder} />
+        </div>
+      )}
       {campaigns.map((c) => (
         <CampaignSection
           key={c.id}
@@ -433,6 +451,26 @@ const ACTION_LABELS: Record<ItemAction, string> = {
   outcomes: "Outcomes",
 };
 
+/** Up to two actions as buttons; more go in a "⋯" menu (M11 §4.1 item 8). */
+function RowActions({ item, busy, onItem }: { item: QueueItemView; busy: boolean; onItem: (item: QueueItemView, a: ItemAction) => void }) {
+  const actions = itemActions(item);
+  const button = (a: ItemAction) => (
+    <button key={a} type="button" className="sm" disabled={busy} aria-label={`${ACTION_LABELS[a]}: email to ${item.to}`} onClick={() => onItem(item, a)}>
+      {ACTION_LABELS[a]}
+    </button>
+  );
+  if (actions.length <= 2) return <>{actions.map(button)}</>;
+  return (
+    <>
+      {button(actions[0]!)}
+      <details className="menu">
+        <summary aria-label={`More actions: email to ${item.to}`}>⋯</summary>
+        <div className="menu-list">{actions.slice(1).map(button)}</div>
+      </details>
+    </>
+  );
+}
+
 function CampaignSection(props: {
   campaign: Campaign;
   known: Known;
@@ -461,7 +499,7 @@ function CampaignSection(props: {
   const sn = props.sendNow;
   const waiting = c.items.filter(isPendingItem).map((i) => i.id);
   const picked = sn ? waiting.filter((id) => sn.selected.has(id)) : [];
-  const cols = sn ? 7 : 6;
+  const cols = sn ? 5 : 4;
   // CSV order by default: each email where its contact is in the imported list; unknown ones keep the Sheet's order, last.
   const shownItems = c.items.filter((i) =>
     props.filter === "check" ? i.status === "uncertain" || i.status === "failed" : props.filter === "replied" ? !!props.outcomes.get(i.to.trim().toLowerCase())?.has("replied") : true,
@@ -473,8 +511,24 @@ function CampaignSection(props: {
   });
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId}>Campaign of {formatWhen(c.approvedAt) || c.id}</h2>
-      <p>
+      <div className="card-head">
+        <h2 id={headingId}>Campaign of {formatWhen(c.approvedAt) || c.id}</h2>
+        {(pending > 0 || props.onDelete) && (
+          <div className="card-action">
+            {pending > 0 && (
+              <button type="button" disabled={props.busy} onClick={props.onCancel}>
+                Cancel campaign
+              </button>
+            )}
+            {props.onDelete && (
+              <button type="button" className="danger" disabled={props.busy || c.items.some((i) => i.status === "sending")} onClick={props.onDelete}>
+                Delete campaign
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="muted">
         {progressText(c)}
         {c.next && ` · next at ${formatClock(c.next)}`}
       </p>
@@ -482,29 +536,14 @@ function CampaignSection(props: {
       {sn && pending > 0 && (
         <div className="hstack" role="group" aria-label="Send now">
           <button type="button" className="accent" disabled={props.busy || sn.paused || picked.length === 0} onClick={() => sn.ask(picked)}>
-            {picked.length ? `Send selected now (${picked.length})` : "Send selected now"}
+            {picked.length ? `Send ${picked.length} now` : "Send selected now"}
           </button>
           <button type="button" disabled={props.busy || sn.paused} onClick={() => sn.ask(waiting)}>
-            Send all now
+            Send all {waiting.length} now
           </button>
           {sn.paused && <span className="muted">Resume sending to use Send now.</span>}
         </div>
       )}
-      {(pending > 0 || props.onDelete) && (
-        <div className="hstack">
-          {pending > 0 && (
-            <button type="button" disabled={props.busy} onClick={props.onCancel}>
-              Cancel campaign
-            </button>
-          )}
-          {props.onDelete && (
-            <button type="button" className="danger" disabled={props.busy || c.items.some((i) => i.status === "sending")} onClick={props.onDelete}>
-              Delete campaign
-            </button>
-          )}
-        </div>
-      )}
-      <p className="muted">Sent means Google accepted the email, not that it reached the inbox.</p>
       <table className="grid">
         <thead>
           <tr>
@@ -522,11 +561,11 @@ function CampaignSection(props: {
               </th>
             )}
             <th scope="col">Recipient</th>
-            <th scope="col">Company</th>
             <th scope="col">Subject</th>
             <th scope="col">Status</th>
-            <th scope="col">Reason</th>
-            <th scope="col">Actions</th>
+            <th scope="col" className="num">
+              <span className="visually-hidden">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -551,28 +590,26 @@ function CampaignSection(props: {
                     )}
                   </td>
                 )}
-                <td>
-                  {name && <div>{name}</div>}
-                  <span className="muted">{item.to}</span>
+                <td className="wrap">
+                  {name || item.to}
+                  {name && <span className="cell-sub">{item.to}</span>}
+                  {k?.company.name && <span className="cell-sub">{k.company.name}</span>}
                 </td>
-                <td>{k?.company.name ?? ""}</td>
                 <td>{item.subject}</td>
                 <td>
-                  {statusLabel(item)}
-                  {time && <span className="muted"> {time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
-                  {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
-                    <span key={o} className="tag">
-                      {(o === "not_now" && props.notNowLabel(item.to)) || OUTCOME_LABELS[o]}
-                    </span>
-                  ))}
-                </td>
-                <td>{reasonText(item)}</td>
-                <td>
-                  {itemActions(item).map((a) => (
-                      <button key={a} type="button" disabled={props.busy} aria-label={`${ACTION_LABELS[a]}: email to ${item.to}`} onClick={() => props.onItem(item, a)}>
-                        {ACTION_LABELS[a]}
-                      </button>
+                  <span className="hstack" style={{ gap: 4 }}>
+                    <Chip tone={statusTone(item)}>{statusLabel(item)}</Chip>
+                    {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
+                      <Chip key={o} tone={o === "opted_out" || o === "bounced" ? "red" : o === "not_now" ? "gray" : "green"}>
+                        {(o === "not_now" && props.notNowLabel(item.to)) || OUTCOME_LABELS[o]}
+                      </Chip>
                     ))}
+                  </span>
+                  {time && <span className="cell-sub">{time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
+                  {reasonText(item) && <span className="cell-sub">{reasonText(item)}</span>}
+                </td>
+                <td className="actions">
+                  <RowActions item={item} busy={props.busy} onItem={props.onItem} />
                 </td>
               </tr>
               {open && (
@@ -828,7 +865,9 @@ function CampaignCards({ campaign: c, outcomes }: { campaign: Campaign; outcomes
   return (
     <div className="grid cols-3" aria-label="Campaign summary">
       <div className="card">
-        <div className="muted">Sent</div>
+        <div className="muted">
+          Sent <InfoTip label="Sent">Google accepted the email. It doesn't prove it reached the inbox.</InfoTip>
+        </div>
         <div className="big">
           {n("sent")} <small>of {c.items.length}</small>
         </div>
@@ -853,7 +892,9 @@ function CampaignCards({ campaign: c, outcomes }: { campaign: Campaign; outcomes
 
 function StatsLine({ s }: { s: Stats }) {
   if (s.sent === 0) return null;
-  return <p className="muted">{STAT_COLUMNS.map(([k, label]) => `${label} ${s[k]} (${percent(s[k], s.sent)})`).join(" · ")}</p>;
+  // Only what happened: zeros are left out, and replies (the summary cards show them).
+  const parts = STAT_COLUMNS.filter(([k]) => k !== "replied" && s[k] > 0).map(([k, label]) => `${label} ${s[k]} (${percent(s[k], s.sent)})`);
+  return parts.length ? <p className="muted">{parts.join(" · ")}</p> : null;
 }
 
 function StatsTable({ label, s }: { label: string; s: Stats }) {
@@ -861,9 +902,11 @@ function StatsTable({ label, s }: { label: string; s: Stats }) {
     <table className="grid" aria-label={`Results: ${label}`}>
       <thead>
         <tr>
-          <th scope="col">Sent</th>
+          <th scope="col" className="num">
+            Sent
+          </th>
           {STAT_COLUMNS.map(([k, l]) => (
-            <th key={k} scope="col">
+            <th key={k} scope="col" className="num">
               {l}
             </th>
           ))}
@@ -871,9 +914,9 @@ function StatsTable({ label, s }: { label: string; s: Stats }) {
       </thead>
       <tbody>
         <tr>
-          <td>{s.sent}</td>
+          <td className="num">{s.sent}</td>
           {STAT_COLUMNS.map(([k]) => (
-            <td key={k}>
+            <td key={k} className="num">
               {s[k]} <span className="muted">({percent(s[k], s.sent)})</span>
             </td>
           ))}

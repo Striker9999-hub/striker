@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { formatDateTime, formatFullDate } from "@/utils/dates";
 import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
-import { Chip, Icon, ProgressBar } from "@/components/ui";
+import { Chip, Icon, ProgressBar, PageHeader } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
@@ -83,8 +83,7 @@ export function ProfileApp() {
   if (state === null) return <main aria-busy="true">Loading…</main>;
   return (
     <main className="wide">
-      <h1>Profile</h1>
-      <p className="sub">What Striker drafts from. It stays in this browser; only the resume text goes to Gemini, with your agreement.</p>
+      <PageHeader title="Profile" hint="What your emails are drafted from. Stays in this browser." />
       <Checklist
         items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]}
         template={hasTemplate}

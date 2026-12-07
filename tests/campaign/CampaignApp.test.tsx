@@ -121,7 +121,7 @@ describe("Campaign page (M7)", () => {
       expect(screen.queryByRole("checkbox", { name: "Select the email to sent@x.co" })).toBeNull();
       await user.click(screen.getByRole("checkbox", { name: "Select the email to ana@x.co" }));
       await user.click(screen.getByRole("checkbox", { name: "Select the email to taro@x.co" }));
-      await user.click(screen.getByRole("button", { name: "Send selected now (2)" }));
+      await user.click(screen.getByRole("button", { name: "Send 2 now" }));
       const dialog = screen.getByRole("dialog", { name: "Send 2 emails now?" });
       expect(dialog.textContent).toMatch(/First one in about a minute, then one every 5 minutes \(done around \d\d:\d\d\)\./);
       expect(within(dialog).getByRole("list", { name: /outside 08:00–20:00/ }).textContent).toBe("taro@x.co: Mon 22:06 their time (Asia/Tokyo)");
@@ -137,14 +137,14 @@ describe("Campaign page (M7)", () => {
     it("Send all now takes every email not sent yet; Cancel and Escape send nothing", async () => {
       const t = open();
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: "Send all now" }));
+      await user.click(await screen.findByRole("button", { name: /^Send all \d+ now$/ }));
       expect(screen.getByRole("dialog", { name: "Send 3 emails now?" })).toBeTruthy();
       await user.click(screen.getByRole("button", { name: "Cancel" }));
-      await user.click(screen.getByRole("button", { name: "Send all now" }));
+      await user.click(screen.getByRole("button", { name: /^Send all \d+ now$/ }));
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(t.calls.some((c) => c.body?.action === "sendNow")).toBe(false);
-      await user.click(screen.getByRole("button", { name: "Send all now" }));
+      await user.click(screen.getByRole("button", { name: /^Send all \d+ now$/ }));
       t.replies.push({ ok: true, data: { marked: ["a", "t", "c"], overCap: [], notPending: [], items: [] } }, { ok: true, data: S18 }, list(WAITING));
       await user.click(screen.getByRole("button", { name: "Send 3 now" }));
       expect(await screen.findByText("3 emails go out now, one every 5 minutes.")).toBeTruthy();
@@ -154,14 +154,14 @@ describe("Campaign page (M7)", () => {
     it("says how many stay scheduled when today's limit is nearly reached", async () => {
       open(WAITING, status({ version: "1.8.0", sentToday: 38, dailyCap: 40 }));
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: "Send all now" }));
+      await user.click(await screen.findByRole("button", { name: /^Send all \d+ now$/ }));
       const dialog = screen.getByRole("dialog", { name: "Send 2 emails now?" });
       expect(dialog.textContent).toMatch(/Today's sending limit leaves room for 2: 1 other email stays on the normal schedule\./);
     });
 
     it("can't be used while paused", async () => {
       open(WAITING, status({ version: "1.8.0", paused: true, pauseReason: "user" }));
-      const all = await screen.findByRole("button", { name: "Send all now" });
+      const all = await screen.findByRole("button", { name: /^Send all \d+ now$/ });
       expect((all as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByText("Resume sending to use Send now.")).toBeTruthy();
     });
@@ -385,10 +385,44 @@ describe("Campaign page (M7)", () => {
       const annRow = (await screen.findByText("ann@acme.co")).closest("tr")!;
       expect(within(annRow).getByText("Replied")).toBeTruthy();
       expect(within(annRow).getByText("Positive")).toBeTruthy();
-      expect(screen.getByText("Replies 1 (50%) · Positive 1 (50%) · Interviews 0 (0%) · Not now 0 (0%) · Opt-outs 0 (0%) · Bounces 0 (0%)")).toBeTruthy();
+      expect(screen.getByText("Positive 1 (50%)")).toBeTruthy();
       const total = screen.getByRole("table", { name: "Results: All campaigns" });
       expect(within(total).getAllByRole("cell").map((c) => c.textContent)).toEqual(["2", "1 (50%)", "1 (50%)", "0 (0%)", "0 (0%)", "0 (0%)", "0 (0%)"]);
       expect(screen.getByText(/Striker doesn't read your inbox/)).toBeTruthy();
+    });
+
+    it("shows status as a coloured chip, the reason under it, numbers right-aligned (design system)", async () => {
+      const items = [
+        row({ id: "s", to: "sent@x.co", status: "sent", sentAt: "2026-12-07T02:00:00.000Z" }),
+        row({ id: "f", to: "fail@x.co", status: "failed", statusReason: "skipped: not in dev allowlist" }),
+      ];
+      fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(items)]);
+      render(<CampaignApp />);
+      const sentRow = (await screen.findByText("sent@x.co")).closest("tr")!;
+      expect(within(sentRow).getByText("Sent").className).toBe("chip green");
+      const failRow = screen.getByText("fail@x.co").closest("tr")!;
+      expect(within(failRow).getByText("Failed").className).toBe("chip red");
+      expect(within(failRow).getByText("Not one of your test addresses (test mode is on)").className).toBe("cell-sub");
+      const headers = within(screen.getByRole("table", { name: "Results: All campaigns" })).getAllByRole("columnheader");
+      expect(headers.every((h) => h.className === "num")).toBe(true);
+    });
+
+    it("an empty Campaigns page offers to start one", async () => {
+      fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list([])]);
+      render(<CampaignApp />);
+      expect(await screen.findByRole("heading", { name: "No campaigns yet." })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Start a campaign" }).getAttribute("href")).toBe("#/campaigns/current/contacts");
+    });
+
+    it("puts a third action in the ⋯ menu", async () => {
+      fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }, { ok: true, data: { added: [] } }, list([row({ id: "n", to: "now@x.co", status: "queued", sendNowAt: "2026-12-07T09:00:00.000Z" })])]);
+      render(<CampaignApp />);
+      const r = (await screen.findByText("now@x.co")).closest("tr")!;
+      expect(within(r).getByText("Sending now").className).toBe("chip blue");
+      const menu = within(r).getByLabelText("More actions: email to now@x.co").closest("details")!;
+      expect(within(menu).getByRole("button", { name: "Edit: email to now@x.co" })).toBeTruthy();
+      expect(within(menu).getByRole("button", { name: "Remove: email to now@x.co" })).toBeTruthy();
+      expect(within(r).getByRole("button", { name: "Undo Send now: email to now@x.co" }).closest("details")).toBeNull();
     });
 
     it("shows Not now with the date they can be contacted again (sender 1.7.0)", async () => {

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dialogOpen, useConfirm } from "@/components/Dialog";
-import { Chip, EmptyState, Icon, ProgressBar, type ChipTone } from "@/components/ui";
+import { Chip, EmptyState, Icon, InfoTip, ProgressBar, type ChipTone } from "@/components/ui";
 import { DraftReview } from "@/entrypoints/drafts/DraftReview";
 import { ROUTES } from "@/utils/appNav";
 import { loadAllContacts } from "@/utils/contacts";
@@ -189,6 +189,10 @@ export function ReviewStep() {
             {approved} of {reviewable} approved{mustFix ? ` · ${mustFix} must fix` : ""}
             {undrafted ? ` · ${undrafted} not drafted` : ""}
           </span>
+          <InfoTip label="Keyboard shortcuts">
+            <span className="kbd">A</span> approve · <span className="kbd">E</span> edit · <span className="kbd">S</span> skip · <span className="kbd">←</span>{" "}
+            <span className="kbd">→</span> previous and next
+          </InfoTip>
           <span style={{ flex: 1 }} />
           {remaining.length > 0 && (
             <button type="button" onClick={() => void approveAll()}>
@@ -207,10 +211,7 @@ export function ReviewStep() {
             {message}
           </p>
         )}
-        <p className="muted">
-          Shortcuts: <span className="kbd">A</span> approve · <span className="kbd">E</span> edit · <span className="kbd">S</span> skip · <span className="kbd">←</span>{" "}
-          <span className="kbd">→</span> previous and next.
-        </p>
+
       </section>
       <div className="grid cols-21" style={{ gridTemplateColumns: "minmax(200px, 1fr) 2.4fr" }}>
         <nav className="card" aria-label="Recipients">
@@ -275,7 +276,7 @@ export function ReviewStep() {
         </div>
       </div>
       <p className="muted">
-        <a href={`#${ROUTES.drafts}`}>All drafts on one page</a> (bulk template switch, personal lines, delete campaign).
+        <a href={`#${ROUTES.drafts}`}>All drafts on one page</a>
       </p>
     </>
   );

@@ -11,6 +11,8 @@ import {
 } from "@/shared/limits";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
+import { useConfirm } from "@/components/Dialog";
+import { InfoTip, LearnMore, PageHeader } from "@/components/ui";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { senderCall } from "@/utils/campaign";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
@@ -42,7 +44,10 @@ const WEEKEND: readonly [number, string][] = [
   [6, "Sat"],
   [0, "Sun"],
 ];
-export const WEEKEND_NOTE = "Weekend sending is only for warm weekend notes (FR29, coming in M8). Regular emails send Mon–Fri.";
+export const WEEKEND_NOTE = "Weekends are kept for warm weekend notes (coming soon). Emails send Mon–Fri.";
+
+/** Where a Gemini API key is created (M11 §4.1 item 5). */
+export const GEMINI_KEY_URL = "https://aistudio.google.com/apikey";
 
 export function OptionsApp() {
   const conn = useSenderConnection();
@@ -52,8 +57,7 @@ export function OptionsApp() {
   }, []);
   return (
     <main>
-      <h1>Settings</h1>
-      <p className="sub">Stored only in this browser. Sending settings are also saved to your own Google Sheet.</p>
+      <PageHeader title="Settings" hint="Kept in this browser. Sending settings also go to your Sheet." />
       {progress && !isSetupComplete(progress) && (
         <div className="notice" role="note">
           Setup isn't finished.{" "}
@@ -90,10 +94,10 @@ export function NotNowSection() {
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Not now</h2>
-      <p className="muted">
-        When you mark a reply Not now, Striker sends that person no follow-up and treats them as already contacted. After this many days you can
-        email them again (once, if nothing went to them since). Opted out is different: it's permanent.
-      </p>
+      <p className="muted">Days before you can email someone you marked Not now.</p>
+      <LearnMore>
+        <p>They get no follow-up and count as contacted. After this many days you can email them once more, if nothing went to them since. Opted out is permanent.</p>
+      </LearnMore>
       <label htmlFor={`${id}-d`}>
         Days before contacting again ({NOT_NOW_DAYS.min}–{NOT_NOW_DAYS.max})
       </label>
@@ -139,10 +143,7 @@ export function DraftingSection() {
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Drafting</h2>
-      <p className="muted">
-        Companies whose research failed, was thin or found nothing, and companies without a website, always get your template. Companies you haven't
-        researched yet are left out of a batch until you research them or choose your template.
-      </p>
+      <p className="muted">Unresearched companies wait until you research them or pick your template.</p>
       <label>
         <input
           type="checkbox"
@@ -156,7 +157,9 @@ export function DraftingSection() {
         />{" "}
         Always use my template for companies that aren't researched
       </label>
-      <p className="muted">You still review and approve every email before it's sent.</p>
+      <LearnMore>
+        <p>Companies whose research failed, was thin or found nothing, and companies without a website, always get your template. You still approve every email.</p>
+      </LearnMore>
       {note && (
         <p role="status" className="status">
           {note}
@@ -178,11 +181,7 @@ export function FindWebsiteSection() {
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Finding company websites</h2>
-      <p className="muted">
-        For contacts with a personal address and no website, research looks for the company's website from its name. Only an exact match is
-        ever used: the full company name on the homepage, an address built from that name, and no other possible website. Anything else gets
-        your template.
-      </p>
+      <p className="muted">For contacts without a work address, research looks up the company's website by name.</p>
       <label>
         <input
           type="checkbox"
@@ -196,7 +195,12 @@ export function FindWebsiteSection() {
         />{" "}
         Use exact matches without asking
       </label>
-      <p className="muted">This skips the "Found websites" list. Every email is still reviewed and approved by you before it's sent.</p>
+      <LearnMore>
+        <p>
+          Only an exact match is used: the full company name on the homepage, an address built from that name, and no other possible website. Anything
+          else gets your template. Turning this on skips the "Found websites" list; you still approve every email.
+        </p>
+      </LearnMore>
       {note && (
         <p role="status" className="status">
           {note}
@@ -226,11 +230,13 @@ export function GeminiBudgetSection() {
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Daily Gemini budget</h2>
-      <p className="muted">
-        Gemini's free tier allows only a limited number of requests a day (Google doesn't say how many are left). Striker counts its own requests
-        for research, drafting and reading your resume in one daily total, and stops research and drafting at this budget. The count resets at
-        midnight Pacific time.
-      </p>
+      <p className="muted">Research and drafting stop at this many Gemini requests a day.</p>
+      <LearnMore>
+        <p>
+          Gemini's free tier allows a limited number of requests a day, and Google doesn't say how many are left. Research, drafting and reading your
+          resume share one count, which resets at midnight Pacific time.
+        </p>
+      </LearnMore>
       <label htmlFor={`${id}-b`}>Requests per day</label>
       <input
         id={`${id}-b`}
@@ -318,14 +324,14 @@ export function GeminiKeySection() {
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Gemini API key</h2>
       <p className="muted">
-        Striker drafts emails with your own Gemini key. Version 1 supports the free tier only. Create a key in Google AI
-        Studio. It is stored only in this browser and is never sent to the Striker developer.
+        Your own free key drafts the emails. It stays in this browser.{" "}
+        <a href={GEMINI_KEY_URL} target="_blank" rel="noreferrer">
+          Get a key in Google AI Studio
+        </a>
       </p>
       <div className="notice" role="note">
-        <strong>Free-tier privacy notice.</strong> On Gemini's free tier, Google may use what Striker sends (your
-        resume details, contact names and roles, company research and drafts) to improve its products, and human
-        reviewers may read it. Don't add anything you wouldn't want reviewed. Free-tier rate limits also apply, and
-        drafting pauses when you hit them.
+        <strong>Free-tier privacy notice.</strong> Google may use what Striker sends (resume details, contacts, research and drafts) to improve its
+        products, and people may review it. Don't add anything you wouldn't want reviewed. Drafting pauses at the free tier's rate limits.
       </div>
       <form onSubmit={onSubmit}>
         <label htmlFor={`${id}-key`}>API key</label>
@@ -513,9 +519,8 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Sending limits</h2>
       <p className="muted">
-        These protect your Gmail account and can only be made stricter: at most {MAX_DAILY_SENDS} emails a day, a
-        random gap of at least {MIN_GAP_MINUTES} minutes, weekdays between {DEFAULT_WINDOW_START} and{" "}
-        {DEFAULT_WINDOW_END} in the recipient's time zone. If your Gmail account is new or rarely used, start lower.
+        Can only be stricter than {MAX_DAILY_SENDS} a day, a {MIN_GAP_MINUTES}-minute gap, weekdays {DEFAULT_WINDOW_START}–{DEFAULT_WINDOW_END}{" "}
+        recipient time. New Gmail account? Start lower.
       </p>
       {differs && sheet && (
         <div className="notice" role="group" aria-label="Settings differ">
@@ -535,13 +540,12 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
         </div>
       )}
       <form onSubmit={onSubmit} noValidate>
-        <p className="muted">
-          Each day your sender picks a total between min and max, fixed for that day (your Sheet's time zone). The same number for both
-          sends that many every day.
-        </p>
         <div className="row">
           <fieldset className="daily-range">
-            <legend>Emails per day</legend>
+            <legend>
+              Emails per day{" "}
+              <InfoTip label="Emails per day">Each day your sender picks one total between min and max. Set both the same for a fixed number.</InfoTip>
+            </legend>
             <label htmlFor={`${id}-dmin`}>min</label>
             <input
               id={`${id}-dmin`}
@@ -649,14 +653,14 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
           </div>
         </div>
         <p id={`${id}-tzhelp`} className="muted">
-          Used when a contact's time zone is unknown. Leave blank to use your Google Sheet's time zone.
+          For contacts without a time zone. Blank: your Sheet's.
         </p>
         <button type="submit" className="primary" disabled={differs} aria-describedby={differs ? `${id}-choose` : undefined}>
           Save sending settings
         </button>
         {differs && (
           <p id={`${id}-choose`} className="muted">
-            Choose which settings to keep above first, so your Sheet is never overwritten by mistake.
+            First choose which settings to keep, above.
           </p>
         )}
         {pushError && <SenderErrorMessage error={pushError} />}
@@ -689,8 +693,8 @@ function PauseAlertSection({ conn }: { conn: SenderConnection }) {
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Pause alerts</h2>
       <p className="muted">
-        When your sender pauses itself (Gmail's limit, lost permission, or bounces), it can email you, and only you, once per pause. The email counts
-        toward your daily limit. The extension also shows a "!" on its icon.
+        One email to you when sending pauses by itself. It counts toward today's limit.{" "}
+        <InfoTip label="Pause alerts">Sending pauses itself at Gmail's limit, after bounces, or when a permission is lost. The toolbar icon also shows "!".</InfoTip>
       </p>
       {supported ? (
         <label>
@@ -729,38 +733,32 @@ function PauseAlertSection({ conn }: { conn: SenderConnection }) {
 
 function DeleteSection() {
   const id = useId();
-  const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState("");
+  const [ask, confirmDialog] = useConfirm();
 
   async function onDelete() {
+    const ok = await ask({
+      title: "Delete all Striker data in this browser?",
+      body: "Your Gemini key, settings, contact lists and drafts are removed. This can't be undone.",
+      confirmLabel: "Delete everything",
+      danger: true,
+    });
+    if (!ok) return;
     await deleteAllLocalData();
-    setConfirming(false);
     setStatus("All Striker data in this browser was deleted. Reload the page to start fresh.");
   }
 
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Delete all data</h2>
-      <p className="muted">
-        Removes your Gemini key, settings, contact lists and anything else Striker stored in this browser. Your queue and send history
-        live in your own Google Sheet: to remove them, delete that Sheet in Google Drive. Keep the Exclusions tab if you
-        want opt-outs to stay honoured.
-      </p>
-      {!confirming ? (
-        <button type="button" className="danger" onClick={() => setConfirming(true)}>
-          Delete all data…
-        </button>
-      ) : (
-        <div role="group" aria-label="Confirm deletion">
-          <p>This can't be undone.</p>
-          <button type="button" className="danger" onClick={() => void onDelete()}>
-            Yes, delete everything
-          </button>
-          <button type="button" onClick={() => setConfirming(false)}>
-            Cancel
-          </button>
-        </div>
-      )}
+      <p className="muted">Removes everything Striker stored in this browser.</p>
+      <LearnMore>
+        <p>Your queue and send history live in your own Google Sheet: delete that Sheet in Google Drive to remove them. Keep its Exclusions tab if you want opt-outs to stay honoured.</p>
+      </LearnMore>
+      <button type="button" className="danger" onClick={() => void onDelete()}>
+        Delete all data…
+      </button>
+      {confirmDialog}
       {status && (
         <p className="status" role="status">
           {status}

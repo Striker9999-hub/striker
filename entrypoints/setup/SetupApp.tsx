@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
-import { LearnMore } from "@/components/ui";
+import { LearnMore, PageHeader } from "@/components/ui";
 import { GeminiKeySection } from "@/entrypoints/options/OptionsApp";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { WEBAPP_URL_HELP, webAppUrlProblem } from "@/shared/connection";
@@ -86,10 +86,7 @@ export function SetupApp() {
 
   return (
     <main className="wizard">
-      <h1>Set up Striker</h1>
-      <p className="muted">
-        About 10–15 minutes. Your progress is saved after every step, so you can close this tab and come back.
-      </p>
+      <PageHeader title="Set up Striker" hint="About 10–15 minutes. Progress is saved after every step." />
       <nav aria-label="Setup steps">
         <ol className="steps">
           {STEP_IDS.map((id, i) => (

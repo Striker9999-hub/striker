@@ -3,13 +3,11 @@
  * their progress, New campaign. While setup isn't finished, a setup card
  * replaces the numbers.
  */
-import { PulseLine } from "@/components/Signal";
 import { useEffect, useState } from "react";
 import { NextStepCard, SendingCard, useQueueOverview } from "@/components/HomeCards";
-import { Chip, Icon, ProgressBar, type ChipTone } from "@/components/ui";
+import { Chip, EmptyState, Icon, PageHeader, ProgressBar, type ChipTone } from "@/components/ui";
 import { useNextStep } from "@/hooks/useNextStep";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
-import { formatClock } from "@/shared/statusText";
 import { ROUTES } from "@/utils/appNav";
 import { groupCampaigns, outcomeMap, percent, stats, type Campaign } from "@/utils/campaign";
 import { campaignStep } from "@/utils/campaignPlan";
@@ -46,18 +44,20 @@ export function HomeScreen() {
 
   return (
     <main>
-      <div className="page-head">
-        <div>
-          <h1>Home</h1>
-          <p className="sub">Where your outreach stands.</p>
-        </div>
-        <PulseLine />
-      </div>
+      <PageHeader
+        title="Home"
+        hint="Where your outreach stands."
+        action={
+          <a className="btn" href={`#${ROUTES.current("contacts")}`}>
+            <Icon name="plus" /> New campaign
+          </a>
+        }
+      />
       <NextStepCard step={step} />
       {!setupDone && progress ? (
         <section className="card" aria-labelledby="setup-h">
           <h2 id="setup-h">Setup</h2>
-          <p className="muted">Connect Striker to a Google Sheet in your own account before your first campaign. It takes about 10–15 minutes.</p>
+          <p className="muted">Connect Striker to a Google Sheet in your own account. About 10–15 minutes.</p>
           <ProgressBar value={progress.completed.length} max={STEP_IDS.length} label="Setup steps done" />
           <p className="muted">
             {progress.completed.length} of {STEP_IDS.length} steps done.
@@ -65,7 +65,7 @@ export function HomeScreen() {
         </section>
       ) : (
         <div className="grid cols-21">
-          <SendingCard conn={conn} extra={status?.nextSendAt && !status.paused && <p className="muted">Next send at {formatClock(status.nextSendAt)}</p>} />
+          <SendingCard conn={conn} />
           <div className="grid" style={{ gap: 12 }} aria-label="Numbers">
             <div className="card">
               <div className="muted">Emails sent</div>
@@ -81,14 +81,11 @@ export function HomeScreen() {
           </div>
         </div>
       )}
+      {!batch && campaigns.length === 0 ? (
+        <EmptyState title="No campaigns yet." text="Pick contacts, prepare and review the emails, then send." />
+      ) : (
       <section aria-labelledby="camps-h">
-        <div className="hstack">
-          <h2 id="camps-h">Campaigns</h2>
-          <span style={{ flex: 1 }} />
-          <a className="btn" href={`#${ROUTES.current("contacts")}`}>
-            <Icon name="plus" /> New campaign
-          </a>
-        </div>
+        <h2 id="camps-h">Campaigns</h2>
         <ul className="rows" aria-label="Campaigns">
           {batch && (
             <li>
@@ -112,7 +109,7 @@ export function HomeScreen() {
                 <span style={{ width: 160 }}>
                   <ProgressBar value={sent} max={c.items.length} label={`Sent ${sent} of ${c.items.length}`} />
                 </span>
-                <span className="muted">
+                <span className="muted num" style={{ minWidth: 80 }}>
                   {sent} of {c.items.length} sent
                 </span>
                 <Chip tone={tone}>{text}</Chip>
@@ -120,8 +117,8 @@ export function HomeScreen() {
             );
           })}
         </ul>
-        {!batch && campaigns.length === 0 && <p className="muted">No campaigns yet. Start one: pick contacts, prepare, review, send.</p>}
       </section>
+      )}
     </main>
   );
 }

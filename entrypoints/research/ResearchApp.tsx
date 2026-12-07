@@ -3,6 +3,7 @@
  * for campaigns, grouped by domain. One Chrome prompt per run for the
  * ticked companies (R2); the page must stay open while research runs.
  */
+import { PageHeader } from "@/components/ui";
 import { formatFullDate } from "@/utils/dates";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findable, findTarget, wantsResearch } from "@/utils/campaignPlan";
@@ -271,11 +272,7 @@ export function ResearchApp() {
 
   return (
     <main className="wide">
-      <h1>Company research</h1>
-      <p className="muted">
-        Striker reads public pages of the companies of contacts selected for campaigns, then asks Gemini to summarise them with quotes. Research is
-        saved in this browser and reused for every contact at the same company.
-      </p>
+      <PageHeader title="Company research" hint="Public company pages, summarised with quotes, reused for everyone there." />
       <UsageLine usage={data.usage} budget={data.budget} />
       {data.contacts.length === 0 ? (
         <section aria-labelledby="none-h">

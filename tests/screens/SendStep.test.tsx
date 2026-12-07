@@ -68,7 +68,7 @@ describe("Send & track step (M9 U5)", () => {
     render(<SendStep id={b.campaignId} />);
     expect((await screen.findAllByRole("status")).some((s) => s.textContent?.startsWith("Queued 2 emails in your Sheet."))).toBe(true);
     const cards = await screen.findByLabelText("Campaign summary");
-    expect(cards.textContent).toContain("Sent1 of 2");
+    expect(cards.textContent).toContain("Sent 1 of 2");
     expect(cards.textContent).toContain("To check1");
     expect(screen.queryByText("z@x.co")).toBeNull();
     const user2 = userEvent.setup();

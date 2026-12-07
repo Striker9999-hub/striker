@@ -180,6 +180,18 @@ step (§7).
 
 ### 4.1 Must-fix
 
+**Status (8 Dec 2026):** items 1–3 and 5–10 are done, as the concise,
+systematic UI (`docs/design-system.md`):
+
+- Item 1: Test mode wording everywhere. The setup page still names the
+  Sheet rows the person must edit, until the wizard replaces it.
+- Item 3: the banner opens Settings with the steps; the one-click update
+  comes with the sender work.
+- Item 8: Company folds under Recipient and Reason under Status; a third
+  action goes in a "⋯" menu.
+
+Item 4 waits for the wizard (§1–§2).
+
 **Wording and errors**
 1. **Developer words on screen.** `DEV_MODE`, `DEV_ALLOWLIST` and
    `WEBAPP_URL` appear in Settings (ConnectionSection), the setup page, the
