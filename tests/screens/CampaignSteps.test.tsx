@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { campaignStep } from "@/utils/campaignPlan";
+import { draftTransport } from "@/utils/drafting";
+import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
+import { templateUnresearchedItem } from "@/utils/draftStore";
+import { saveGeminiKey } from "@/utils/settings";
+import { ContactsStep } from "@/screens/campaign/ContactsStep";
+import { PrepareStep } from "@/screens/campaign/PrepareStep";
+import { stepStates } from "@/screens/CampaignFlow";
+import { geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
+import { acmeDraft, seedDrafting } from "../helpers/draftFixtures";
+
+const origDraft = { ...draftTransport };
+beforeEach(() => {
+  fakeBrowser.reset();
+  draftTransport.sleep = async () => undefined;
+  draftTransport.lastAt = 0;
+});
+afterEach(() => {
+  cleanup();
+  Object.assign(draftTransport, origDraft);
+  restoreGemini();
+});
+
+const batch = (states: [DraftBatch["drafts"][number]["mode"], DraftBatch["drafts"][number]["state"]][], queuedAt?: string): DraftBatch => ({
+  id: "b",
+  campaignId: "b",
+  createdAt: "",
+  updatedAt: "",
+  drafts: states.map(([mode, state], i) => ({ id: `${i}`, listId: "L", contactId: `${i}`, email: `${i}@x.example`, fields: {}, company: { key: "x", name: "X", domain: null }, mode, state, subject: "", text: "", edited: false })),
+  ...(queuedAt ? { queuedAt } : {}),
+});
+
+describe("campaign step (U3)", () => {
+  it("comes from the batch", () => {
+    expect(campaignStep(null)).toBe("contacts");
+    expect(campaignStep(batch([["ai", "pending"], ["template", "drafted"]]))).toBe("prepare");
+    expect(campaignStep(batch([["template", "needs_template"]]))).toBe("prepare");
+    expect(campaignStep(batch([["ai", "drafted"], ["template", "skipped"]]))).toBe("review");
+    expect(campaignStep(batch([["ai", "queued"]], "2026-12-07"))).toBe("send");
+  });
+  it("ticks the steps before the one reached", () => {
+    expect(stepStates("contacts", "review")).toEqual(["current", "done", "todo", "todo"]);
+    expect(stepStates("review", "review")).toEqual(["done", "done", "current", "todo"]);
+  });
+});
+
+describe("Contacts step", () => {
+  it("counts who gets an email and follows the list tick", async () => {
+    await seedDrafting();
+    const user = userEvent.setup();
+    render(<ContactsStep />);
+    const sum = await screen.findByRole("region", { name: "Who gets an email" });
+    expect(sum.textContent).toContain("3emails");
+    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("#/campaigns/current/prepare");
+    await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("0emails"));
+    expect(screen.getByText("Tick a list to continue.")).toBeTruthy();
+  });
+});
+
+describe("Prepare step", () => {
+  it("one button creates the batch and drafts it", async () => {
+    await seedDrafting();
+    await templateUnresearchedItem.setValue(true);
+    const g = useFakeGemini([() => geminiReply({ drafts: [...g.prompts.at(-1)!.matchAll(/^(\S+) at C\d+; job title/gm)].map((m) => acmeDraft(m[1]!)) })]);
+    const user = userEvent.setup();
+    render(<PrepareStep />);
+    expect(await screen.findByText("Research is up to date: drafts each email.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Prepare 3 emails" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Every email is ready to review.");
+    expect(screen.getByRole("link", { name: "Continue to Review" })).toBeTruthy();
+    const b = (await loadCurrentBatch())!;
+    expect(b.drafts.map((d) => d.state)).toEqual(["drafted", "drafted", "drafted"]);
+    expect(campaignStep(b)).toBe("review");
+  });
+
+  it("without a key, offers the template for unresearched companies, then drafts what it can", async () => {
+    await seedDrafting({ key: false });
+    const user = userEvent.setup();
+    render(<PrepareStep />);
+    expect(await screen.findByRole("button", { name: "Prepare 3 emails" })).toHaveProperty("disabled", true);
+    expect(screen.getByText(/1 company can't be researched without your Gemini API key/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Use template for it" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Prepare 3 emails" })).toHaveProperty("disabled", false));
+    await user.click(screen.getByRole("button", { name: "Prepare 3 emails" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("1 email still to draft.");
+    expect(screen.getByRole("button", { name: "Draft 1 email" })).toHaveProperty("disabled", true);
+    expect(campaignStep(await loadCurrentBatch())).toBe("prepare");
+  });
+
+  it("researches the companies that need it behind one prompt, then drafts", async () => {
+    await seedDrafting();
+    await saveGeminiKey("AIzaTestKey123");
+    const { permissionsApi } = await import("@/utils/siteAccess");
+    const { siteTransport } = await import("@/utils/siteReader");
+    const { summaryTransport } = await import("@/utils/researchSummary");
+    const { fakeSiteFetch } = await import("../helpers/fakeSite");
+    const orig = { p: { ...permissionsApi }, s: { ...siteTransport }, m: { ...summaryTransport } };
+    const requested: string[][] = [];
+    const granted = new Set<string>();
+    permissionsApi.request = async (o) => (requested.push(o), o.forEach((x) => granted.add(x)), true);
+    permissionsApi.optionalOrigins = () => ["https://*/*"];
+    permissionsApi.contains = async (o) => o.every((x) => granted.has(x));
+    permissionsApi.remove = async () => true;
+    siteTransport.sleep = async () => undefined;
+    siteTransport.fetch = fakeSiteFetch({
+      "https://new.example/": { body: "<html><head><title>Newco</title></head><body><main><p>Newco builds payment rails for small shops across Europe and Africa.</p><p>Our ledger service is written in Go and runs on Kubernetes.</p><p>We were founded in 2019 and employ 80 people.</p><p>Shops connect through our API.</p></main></body></html>" },
+    }).fetch;
+    summaryTransport.sleep = async () => undefined;
+    summaryTransport.lastAt = 0;
+    try {
+      const g = useFakeGemini([
+        () => geminiReply({ facts: [] }),
+        () => geminiReply({ drafts: [...g.prompts.at(-1)!.matchAll(/^(\S+) at C\d+; job title/gm)].map((m) => acmeDraft(m[1]!)) }),
+      ]);
+      const user = userEvent.setup();
+      render(<PrepareStep />);
+      await user.click(await screen.findByRole("button", { name: "Prepare 3 emails" }));
+      await screen.findByRole("status", {}, { timeout: 3000 });
+      expect(requested).toHaveLength(1);
+      const b = (await loadCurrentBatch())!;
+      expect(b.drafts).toHaveLength(3);
+      expect(b.drafts.every((d) => d.state === "drafted")).toBe(true);
+    } finally {
+      Object.assign(permissionsApi, orig.p);
+      Object.assign(siteTransport, orig.s);
+      Object.assign(summaryTransport, orig.m);
+    }
+  });
+});

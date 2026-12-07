@@ -1,0 +1,77 @@
+/** Everything the campaign steps read, in one load (M9 §4). Read-only: no logic of its own. */
+import { loadAllContacts, type Contact, type ContactList } from "@/utils/contacts";
+import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
+import { loadCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactIds, type DraftBatch } from "@/utils/draftStore";
+import { loadBudget, loadUsage, type Usage } from "@/utils/geminiUsage";
+import { loadReadiness, loadTemplate, type Readiness } from "@/utils/profileStore";
+import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "@/utils/researchDomains";
+import { companiesWithKeptPages } from "@/utils/researchPages";
+import { loadOverrides, loadResearch, type CompanyResearch } from "@/utils/researchStore";
+import { loadGeminiKey, loadSendSettings } from "@/utils/settings";
+import type { EmailTemplate } from "@/utils/template";
+import { loadFinds, loadUseExactMatches, type WebsiteFind } from "@/utils/websiteFinder";
+
+export interface CampaignData {
+  all: { list: ContactList; contact: Contact }[];
+  lists: ContactList[];
+  overrides: WebsiteOverrides;
+  /** Companies of the contacts selected for campaigns, in CSV order. */
+  companies: ResearchCompany[];
+  records: Record<string, CompanyResearch | null>;
+  routed: RoutedCompany[];
+  kept: Set<string>;
+  finds: Record<string, WebsiteFind>;
+  useExact: boolean;
+  locations: Map<string, string | undefined>;
+  key: string;
+  usage: Usage;
+  budget: number;
+  readiness: Readiness;
+  template: EmailTemplate | null;
+  limit: number;
+  batch: DraftBatch | null;
+}
+
+export type Included = RoutedContact & { route: Exclude<RoutedContact["route"], { kind: "left_out" }> };
+
+export function toGroupable({ list, contact }: { list: ContactList; contact: Contact }): GroupableContact {
+  const g: GroupableContact = { listId: list.id, id: contact.id, email: contact.email };
+  for (const k of ["company", "website", "firstName", "lastName", "fullName", "title"] as const) if (contact[k]) g[k] = contact[k];
+  return g;
+}
+
+export async function loadCampaignData(now = new Date()): Promise<CampaignData> {
+  const [all, overrides, key, usage, budget, finds, useExact, readiness, template, settings, queued, useTemplate, templateUnresearched, batch] = await Promise.all([
+    loadAllContacts(),
+    loadOverrides(),
+    loadGeminiKey(),
+    loadUsage(),
+    loadBudget(),
+    loadFinds(),
+    loadUseExactMatches(),
+    loadReadiness(),
+    loadTemplate(),
+    loadSendSettings(),
+    queuedContactIds(),
+    loadUseTemplate(),
+    loadTemplateUnresearched(),
+    loadCurrentBatch(),
+  ]);
+  const selected = all.filter((x) => x.contact.selected);
+  const companies = groupCompanies(selected.map(toGroupable), overrides);
+  const records: Record<string, CompanyResearch | null> = {};
+  await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
+  const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now, templateUnresearched });
+  const kept = await companiesWithKeptPages(companies);
+  const locations = new Map(selected.map((x) => [`${x.list.id}:${x.contact.id}`, x.contact.location]));
+  const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];
+  return { all, lists, overrides, companies, records, routed, kept, finds, useExact, locations, key, usage, budget, readiness, template, limit: batchLimit(settings.dailySends), batch };
+}
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export const routedContacts = (d: CampaignData) => d.routed.flatMap((rc) => rc.contacts);
+/** Contacts that can get an email now (AI or template). */
+export const included = (d: CampaignData) => routedContacts(d).filter((c): c is Included => c.route.kind !== "left_out");
+/** Left out for good in this campaign (do-not-contact, contacted, queued); "not researched" isn't: Prepare researches it. */
+export const leftOut = (d: CampaignData) => routedContacts(d).filter((c) => c.route.kind === "left_out" && c.route.reason !== "not_researched");

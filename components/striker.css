@@ -98,12 +98,13 @@ button, .btn {
   font: inherit; font-weight: 600; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
   padding: 8px 14px; cursor: pointer; margin-top: 12px; margin-right: 8px; display: inline-flex; align-items: center; gap: 8px;
 }
+a.btn { text-decoration: none; }
 button:hover:not(:disabled) { border-color: var(--blue); }
-button.primary { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
-button.accent { background: var(--yellow); border-color: var(--yellow); color: #0f172a; }
+button.primary, .btn.primary { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+button.accent, .btn.accent { background: var(--yellow); border-color: var(--yellow); color: #0f172a; }
 button.danger { border-color: var(--red); color: var(--red); }
-button.lg { padding: 12px 20px; font-size: 15px; }
-button.block { width: 100%; justify-content: center; margin-right: 0; }
+button.lg, .btn.lg { padding: 12px 20px; font-size: 15px; }
+button.block, .btn.block { width: 100%; justify-content: center; margin-right: 0; }
 button.link { border: 0; background: none; color: var(--blue-ink); padding: 4px 2px; font-weight: 600; text-decoration: none; }
 button.link:hover { text-decoration: underline; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }

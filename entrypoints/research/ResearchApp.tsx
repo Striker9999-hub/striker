@@ -4,6 +4,7 @@
  * ticked companies (R2); the page must stay open while research runs.
  */
 import { openApp, ROUTES } from "@/utils/appNav";
+import { canTick, currentRecord, findable, findTarget, wantsResearch } from "@/utils/campaignPlan";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { loadAllContacts, openContactsPage, type Contact, type ContactList } from "@/utils/contacts";
 import { estimate, estimateText, loadBudget, loadUsage, nextReset, type Estimate, type Usage } from "@/utils/geminiUsage";
@@ -37,12 +38,10 @@ import {
   awaitingConfirmation,
   confirmFound,
   findWebsites,
-  isFreshFind,
   loadFinds,
   loadUseExactMatches,
   targetDomains,
   type FindRunResult,
-  type FindTarget,
   type WebsiteFind,
 } from "@/utils/websiteFinder";
 
@@ -72,28 +71,6 @@ function toGroupable({ list, contact }: { list: ContactList; contact: Contact })
   return g;
 }
 
-/** The saved research, when it's for the company's current domain. */
-function currentRecord(c: ResearchCompany, rec: CompanyResearch | null | undefined): CompanyResearch | null {
-  return rec && rec.domain === c.domain ? rec : null;
-}
-
-/** No website from the list, but one can be looked for (M5.1). */
-const findable = (c: ResearchCompany) => notSearched(c) === null;
-
-/**
- * Ticked by default: has a website and is not researched, failed, stale, or
- * a held company the user confirmed; or no website, and none looked for in
- * the last 30 days.
- */
-function wantsResearch(c: ResearchCompany, rec: CompanyResearch | null, find: WebsiteFind | undefined, now: Date): boolean {
-  if (!c.domain) return findable(c) && !(find && isFreshFind(find, now));
-  if (!rec || !rec.researchedAt || rec.status === "failed") return true;
-  if (rec.status === "held") return !!rec.userConfirmed;
-  return isStale(rec, now);
-}
-
-const canTick = (c: ResearchCompany, rec: CompanyResearch | null) => (c.domain ? !(rec?.status === "held" && !rec.userConfirmed) : findable(c));
-
 /** "Status" order: what needs you first (held, failed), then to do, then thin or template, then ready. */
 function researchRank(c: ResearchCompany, rec: CompanyResearch | null, find: WebsiteFind | undefined): number {
   if (!c.domain) return findable(c) && (!find || awaitingConfirmation(find)) ? 1 : 2;
@@ -101,11 +78,6 @@ function researchRank(c: ResearchCompany, rec: CompanyResearch | null, find: Web
   if (!rec || !rec.researchedAt || rec.status === "held" || isStale(rec)) return 1;
   return rec.status === "ready" ? 3 : 2;
 }
-
-const findTarget = (c: ResearchCompany, locations: Map<string, string | undefined>): FindTarget => ({
-  company: { key: c.key, name: c.name },
-  locations: c.contacts.map((x) => locations.get(`${x.listId}:${x.contactId}`)),
-});
 
 function runButtonLabel(research: number, find: number): string {
   if (research && find) return `Research ${plural(research, "company", "companies")} and look for ${plural(find, "website")}`;
