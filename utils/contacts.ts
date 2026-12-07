@@ -64,7 +64,6 @@ export class StorageFullError extends Error {
   }
 }
 
-export const CONTACTS_PAGE = "/contacts.html";
 
 /** Opens Contacts in the Striker app (M9). */
 export async function openContactsPage(): Promise<void> {

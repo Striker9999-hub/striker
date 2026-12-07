@@ -437,7 +437,20 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   tab with a left menu (Home, Campaigns, Contacts, Profile, Settings), a
   campaign as 4 steps (Contacts → Prepare → Review → Send & track), side
   panel as a small dashboard with one next-step button. No change to logic,
-  safety rules or the sender. Proposed order: M9 before M8.
+  safety rules or the sender. Built before M8.
+  - [x] Step 1: app shell (`app.html`), menu, hash routes, light and dark
+        tokens, shared components.
+  - [x] Step 2: Settings (grouped) and Profile in the app.
+  - [x] Step 3: Contacts (lists as rows, empty state, Start a campaign).
+  - [x] Step 4: campaign steps 1–2: Contacts summary; Prepare as one button
+        (find websites + research behind one prompt, then batch + drafts).
+  - [x] Step 5: Review one at a time (A/E/S/← →), approval on the draft
+        (keyed to the approved text), Approve all remaining (U5, U6).
+  - [x] Step 6: Send & track: one confirmation queues only approved emails;
+        campaign page with summary cards and filters.
+  - [x] Step 7: Home and side panel with the next-step rule (§6).
+  - [x] Step 8: old pages forward to their routes (U10).
+  - [ ] Step 9: in-browser run.
 - **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.

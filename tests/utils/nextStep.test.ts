@@ -34,3 +34,17 @@ describe("nextStep (M9 §6)", () => {
     expect(nextStep({ ...base, status: { paused: true, pauseReason: "user", counts } }).label).toBe("Start a campaign");
   });
 });
+
+describe("old pages forward (U10)", () => {
+  it("maps each page to its route", async () => {
+    const { forwardRoute } = await import("@/utils/oldPages");
+    expect(forwardRoute("options", "")).toBe("/settings");
+    expect(forwardRoute("profile", "#template")).toBe("/profile/template");
+    expect(forwardRoute("profile", "")).toBe("/profile");
+    expect(forwardRoute("contacts", "")).toBe("/contacts");
+    expect(forwardRoute("research", "")).toBe("/campaigns/current/prepare");
+    expect(forwardRoute("drafts", "")).toBe("/campaigns/current/review");
+    expect(forwardRoute("campaign", "")).toBe("/campaigns/all");
+    expect(forwardRoute("setup", "")).toBe("/setup");
+  });
+});

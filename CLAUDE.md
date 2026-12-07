@@ -6,9 +6,16 @@ that each user deploys into their own Google account. Requirements live in
 
 ## Layout
 
-- `entrypoints/` – extension UI (side panel, options, setup, contacts,
-  profile, research and drafts pages, background).
-  `components/` and `hooks/` hold React pieces shared by those pages;
+- `entrypoints/` – extension UI. `app/` is the one Striker tab (M9): hash
+  routes (`utils/appNav.ts`) and the left menu in `screens/AppShell.tsx`;
+  `screens/` holds Home, the campaign steps (`screens/campaign/`) and the
+  flow. The side panel and background stay their own entrypoints. The older
+  pages (options, setup, contacts, profile, research, drafts, campaign) only
+  forward to their app route (`utils/oldPages.ts`, U10); their `*App.tsx`
+  components are still rendered inside the app.
+  `components/` and `hooks/` hold React pieces shared by those screens
+  (`components/ui.tsx`: icons, chips, progress bar, stepper; design tokens
+  for light and dark in `components/striker.css`);
   `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
   `sender.ts`, which is the only code that calls the sender).
 - `shared/` – code used by **both** the extension and Apps Script

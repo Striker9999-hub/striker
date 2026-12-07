@@ -14,7 +14,6 @@ import { type ActionData, type SenderAction, type SenderResult, callSender } fro
 
 /** The Campaign page's actions need this sender; Pause/Resume work with any. */
 export const CAMPAIGN_SENDER_VERSION = "1.4.0";
-export const CAMPAIGN_PAGE = "/campaign.html";
 /** C13: status refresh while a Striker page is visible. */
 export const REFRESH_MS = 60_000;
 

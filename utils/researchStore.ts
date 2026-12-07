@@ -18,7 +18,6 @@ import type { DropReason, Fact, FactKind, FactLabel } from "./researchSummary";
 import { FACT_LIMITS } from "./researchSummary";
 import type { PageKind } from "./siteReader";
 
-export const RESEARCH_PAGE = "/research.html";
 
 /** Opens the campaign's Prepare step in the Striker app (M9: research is part of Prepare). */
 export async function openResearchPage(): Promise<void> {

@@ -1,10 +1,4 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { OptionsApp } from "./OptionsApp";
-import "@/components/striker.css";
+/** Forwards to the Striker app (M9 U10). */
+import { forwardOldPage } from "@/utils/oldPages";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <OptionsApp />
-  </StrictMode>,
-);
+forwardOldPage("options");

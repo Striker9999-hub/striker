@@ -70,7 +70,6 @@ export function templateCopyUrl(id = TEMPLATE_SHEET_ID): string | null {
   return /^[A-Za-z0-9_-]{25,}$/.test(id) ? `https://docs.google.com/spreadsheets/d/${id}/copy` : null;
 }
 
-export const SETUP_PAGE = "/setup.html";
 
 /** Opens a page in a new tab (tabs.create needs no permission). */
 export async function openTab(url: string): Promise<void> {

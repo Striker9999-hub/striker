@@ -18,7 +18,6 @@ import type { Route, RoutedContact, TemplateReason } from "./draftRouting";
 import type { FactKind, FactLabel } from "./researchSummary";
 import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate } from "./template";
 
-export const DRAFTS_PAGE = "/drafts.html";
 
 /** Opens the campaign's Review step in the Striker app (M9: drafts are reviewed there). */
 export async function openDraftsPage(): Promise<void> {

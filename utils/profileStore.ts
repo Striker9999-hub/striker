@@ -14,7 +14,6 @@ import type { ResumeSource } from "./resumeText";
 import { restoreSample, type SampleEmail } from "./sampleEmail";
 import { restoreTemplate, type EmailTemplate } from "./template";
 
-export const PROFILE_PAGE = "/profile.html";
 export type ProfileSection = "resume" | "sample" | "template" | "preferences";
 
 /** Opens Profile in the Striker app, at a section (M9). */
