@@ -282,17 +282,15 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 
 ### M5.1 – Find website · planned
 
-FR31: for companies whose contacts have only personal addresses and no
-Website column, suggest candidate domains from the company name (.com, .ai,
-.io, .co plus the contact's country TLD; at most 8), read each homepage with
-per-site permission, and run the existing identity check (name on the
-homepage, no off-domain redirect, not parked). Matches are shown on the
-Research page with "Use this website" / "None of these"; nothing is used
-without the user's confirmation. No search engines, LinkedIn or Gemini.
-Extension-only (no sender change). Reuses `readSite` (homepage only),
-`checkIdentity`, `requestSiteAccess` and website overrides. New pieces:
-candidate builder, country-to-TLD table, Research page panel. Small design
-note first (candidate rules, permission prompt size, common-name label).
+FR31. Design: `docs/m5.1-find-website-design.md` (W1–W6 decided by the user
+7 Dec 2026; W7–W9 open). For companies whose contacts have only personal
+addresses and no Website column: candidate domains from the company name
+(.com, .ai, .io, .co plus the contact's country domain; at most 8), homepage
+read with per-site access, existing identity check. Only clear exact matches
+are shown, on one "Found websites" list per run with "Confirm all"; no
+match, several, uncertain or common name → template automatically, no
+question. Optional setting "Use exact matches without asking" (off). No
+search engines, LinkedIn or Gemini; extension-only.
 
 ## M6 – Drafting and review · done (7 Dec 2026)
 
