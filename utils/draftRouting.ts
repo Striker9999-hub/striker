@@ -4,9 +4,11 @@
  * - Ready research (fresh or stale, D3): an AI draft.
  * - Thin, None, Failed research, or no website: the template (FR30),
  *   labelled "Template (research failed/thin)".
+ * - Held (identity unresolved): the template too (M5.1 W7). A held
+ *   record keeps only the user's own notes, so nothing from the doubtful
+ *   site reaches the email (NFR02). Resolving the hold gives AI drafts.
  * - Not researched yet: left out, unless the user chose "Use template" for
  *   that company (D4).
- * - Held (identity unresolved): left out, blocked (NFR02).
  * - Excluded, already contacted (per the Sheet) or already queued by
  *   Striker: left out.
  */
@@ -15,8 +17,8 @@ import { groupCompanies, type GroupableContact, type ResearchCompany, type Websi
 import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
 
-export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "not_researched" | "chosen";
-export type LeftOutReason = "not_researched" | "held" | "excluded" | "contacted" | "queued";
+export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen";
+export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued";
 
 export type Route =
   | { kind: "ai"; staleSince?: string }
@@ -28,13 +30,13 @@ export const TEMPLATE_REASON_LABELS: Record<TemplateReason, string> = {
   none: "Template (nothing found in research)",
   failed: "Template (research failed)",
   no_website: "Template (no company website)",
+  held: "Template (website not confirmed)",
   not_researched: "Template (not researched)",
   chosen: "Template (your choice)",
 };
 
 export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {
   not_researched: "Not researched yet",
-  held: "Held: check the company on the Research page",
   excluded: "On your do-not-contact list",
   contacted: "Already contacted (per your Sheet)",
   queued: "Already queued by Striker",
@@ -78,7 +80,7 @@ function toGroupable({ list, contact }: { list: ContactList; contact: Contact })
 export function companyRoute(company: ResearchCompany, rec: CompanyResearch | null, useTemplate: ReadonlySet<string>, now: Date): Route {
   if (!company.domain) return { kind: "template", reason: "no_website" };
   const current = rec && rec.domain === company.domain ? rec : null;
-  if (current?.status === "held") return { kind: "left_out", reason: "held" };
+  if (current?.status === "held") return { kind: "template", reason: "held" };
   if (!current || !current.researchedAt) return useTemplate.has(company.key) ? { kind: "template", reason: "not_researched" } : { kind: "left_out", reason: "not_researched" };
   switch (current.status) {
     case "ready":

@@ -531,8 +531,8 @@ function HeldSection(props: { companies: ResearchCompany[]; records: Record<stri
     <section aria-labelledby="held-h">
       <h2 id="held-h">Check these companies</h2>
       <p className="muted">
-        Striker couldn't confirm these websites belong to the companies in your list, so they weren't sent to Gemini. Contacts at a held company
-        can't be drafted or sent until you decide. Open the site to check.
+        Striker couldn't confirm these websites belong to the companies in your list, so they weren't sent to Gemini. Until you decide, their contacts
+        get your template, with nothing from the site. Open the site to check; once confirmed and researched, they get AI drafts.
       </p>
       <ul className="lists">
         {companies.map((c) => {

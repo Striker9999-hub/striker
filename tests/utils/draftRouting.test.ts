@@ -61,7 +61,7 @@ describe("routeContacts (§2, D3, D4)", () => {
       "cy@thin.example": { kind: "template", reason: "thin" },
       "di@none.example": { kind: "template", reason: "none" },
       "ed@failed.example": { kind: "template", reason: "failed" },
-      "fa@held.example": { kind: "left_out", reason: "held" },
+      "fa@held.example": { kind: "template", reason: "held" },
       "gu@new.example": { kind: "left_out", reason: "not_researched" },
       "ha@gmail.com": { kind: "template", reason: "no_website" },
       "ix@ready.example": { kind: "left_out", reason: "excluded" },

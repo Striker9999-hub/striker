@@ -122,8 +122,8 @@ Checked locally before anything is sent to Gemini (R6):
   "This is the right site", type the correct website, or "No website".
   **"Confirm all checked"** confirms every held company the user has
   ticked in one go; confirmed companies are researched on the next run.
-  Until then, those contacts can't be drafted or sent (NFR02, enforced in
-  M6).
+  Until then, those contacts get the template (FR30) with nothing from the
+  site (M5.1 W7, 7 Dec 2026; before that they were left out).
 - **The person (FR10):** the contact's name is searched for locally in the
   fetched text. If found, the sentence around it is kept as evidence (for
   example a blog post they wrote, or a team page). If it shows a different

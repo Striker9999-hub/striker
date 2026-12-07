@@ -35,7 +35,7 @@ contacted according to the Sheet. Per contact, by its company's research:
 | Ready, fresh (≤ 30 days) | AI | AI draft |
 | Ready, stale (> 30 days) | see **D3** | AI draft · research from 3 Oct |
 | Thin, None, Failed, no website | Template (FR30) | Template (research failed/thin) |
-| Held (identity unresolved) | none: blocked (NFR02) | Held: check the company in Research |
+| Held (identity unresolved) | template, nothing from the site (M5.1 W7; was blocked) | Template (website not confirmed) |
 | Not researched | left out; per company "Research first" or "Use template" (D4) | Not researched |
 
 For "Template (research failed/thin)" contacts the user chooses per

@@ -212,7 +212,7 @@ function SetupNotices({ data }: { data: Data }) {
       )}
       {!data.template && (
         <p className="warning">
-          No email template yet: contacts whose research is thin, failed or missing can't be drafted until you save one.{" "}
+          No email template yet: contacts whose research is thin, failed, missing or held can't be drafted until you save one.{" "}
           <button type="button" className="link" onClick={() => void openProfilePage("template")}>
             Write a template
           </button>
