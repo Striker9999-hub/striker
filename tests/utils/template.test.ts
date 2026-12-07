@@ -45,6 +45,7 @@ describe("checkTemplate (FR30)", () => {
   it("warns, without blocking, about a missing greeting or closing and an inline personal line", () => {
     const r = ok({ subject: "Hi", body: "I follow {company}. {personal_line} Talk soon?\n\nAnyway" });
     expect(r.warnings.join(" ")).toMatch(/greeting.*closing.*own line/);
+    expect(r.warnings).toContain("No closing line: your email ends with “Anyway”, so it goes out without a sign-off before your signature. Add a closing such as “Best regards,” or “Thanks,” as the last line.");
   });
 
   it("checks fallback texts", () => {

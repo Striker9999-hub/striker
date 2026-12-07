@@ -125,7 +125,7 @@ describe("Review (§9, D12)", () => {
     const { user } = await drafted();
     expect(ann().textContent).toContain("From: Jane Doe · To: Ann Lee <ann@acme.example>");
     await user.click(within(ann()).getByText("Full email as it will be sent"));
-    expect(ann().querySelectorAll("pre")[1]!.textContent).toMatch(/Best regards,\nJane Doe\nhttps:\/\/jane\.dev\n\nIf you'd prefer not to hear from me again/);
+    expect(ann().querySelectorAll("pre")[1]!.textContent).toMatch(/Best regards,\n\nJane Doe\nhttps:\/\/jane\.dev\n\nIf you'd prefer not to hear from me again/);
     await user.click(within(ann()).getByText("Why this email (evidence)"));
     expect(ann().textContent).toContain("Streams telemetry through Kafka.");
     expect(ann().textContent).toContain("“We stream telemetry through Kafka.”");

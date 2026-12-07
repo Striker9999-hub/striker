@@ -102,7 +102,7 @@ describe("approveAndQueue (D2, D13)", () => {
       campaignId: b.campaignId,
       to: "ann@acme.example",
       subject: "Hello Acme",
-      body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`,
+      body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`,
       recipientTimeZone: "Europe/Berlin",
     });
     expect(sent.payload.items[1]!.recipientTimeZone).toBeUndefined();

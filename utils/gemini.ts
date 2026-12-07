@@ -175,6 +175,11 @@ export interface GenerateRequest {
   maxOutputTokens?: number;
   /** Which model family to use (default flash). */
   tier?: ModelTier;
+  /**
+   * Called before each generateContent POST, the retry included: Gemini
+   * counts every POST toward its daily quota.
+   */
+  onAttempt?: () => void | Promise<void>;
 }
 
 /**
@@ -200,6 +205,7 @@ export async function generateJson(req: GenerateRequest): Promise<GenerateResult
   });
   const timeoutMs = req.timeoutMs ?? 120_000;
   for (let attempt = 0; ; attempt++) {
+    await req.onAttempt?.();
     const res = await fetchWithTimeout(
       `${GEMINI_ORIGIN}/v1beta/${model}:generateContent`,
       {

@@ -21,7 +21,7 @@ describe("greeting (D7)", () => {
 describe("finalBody", () => {
   it("adds the signature after the closing and the opt-out line once", () => {
     const body = finalBody(aiText("Hi Ann,", "Middle.", "Best regards,"), SIG);
-    expect(body).toBe(`Hi Ann,\n\nMiddle.\n\nBest regards,\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`);
+    expect(body).toBe(`Hi Ann,\n\nMiddle.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`);
     expect(finalBody(body, "")).toBe(body);
     expect(hasOptOutLine(finalBody("x", ""))).toBe(true);
   });

@@ -1,4 +1,4 @@
-import { BUDGET_LIMITS, loadBudget, loadUsage, saveBudget, type Usage } from "@/utils/geminiUsage";
+import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   DEFAULT_WINDOW_END,
@@ -82,12 +82,17 @@ export function GeminiBudgetSection() {
   const [value, setValue] = useState("");
   const [usage, setUsage] = useState<Usage | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [setting, setSetting] = useState<number | null>(null);
+  const [learned, setLearned] = useState<LearnedLimit | null>(null);
   useEffect(() => {
-    void Promise.all([loadBudget(), loadUsage()]).then(([b, u]) => {
+    void Promise.all([loadBudgetSetting(), loadUsage(), loadLearnedLimit()]).then(([b, u, l]) => {
       setValue(String(b));
+      setSetting(b);
       setUsage(u);
+      setLearned(l);
     });
   }, []);
+  const stopsAt = setting === null ? null : effectiveBudget(setting, learned);
   return (
     <section aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>Daily Gemini budget</h2>
@@ -113,6 +118,7 @@ export function GeminiBudgetSection() {
         onClick={async () => {
           const b = await saveBudget(value);
           setValue(String(b));
+          setSetting(b);
           setSaved(`Saved: ${b} requests a day.`);
         }}
       >
@@ -121,6 +127,22 @@ export function GeminiBudgetSection() {
       {usage && (
         <p className="muted">
           Used today: {usage.requests} (research {usage.byKind.research}, drafting {usage.byKind.drafting}, resume {usage.byKind.profile}).
+        </p>
+      )}
+      {learned && setting !== null && stopsAt !== null && stopsAt < setting && (
+        <p className="warning">
+          On {learned.day} Gemini refused after {learned.accepted} requests, fewer than your budget, so Striker stops at {stopsAt} a day to keep a
+          margin.{" "}
+          <button
+            type="button"
+            className="link"
+            onClick={async () => {
+              await forgetLearnedLimit();
+              setLearned(null);
+            }}
+          >
+            Forget this limit
+          </button>
         </p>
       )}
       {saved && (

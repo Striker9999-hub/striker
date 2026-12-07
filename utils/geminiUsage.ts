@@ -18,6 +18,9 @@ export const REQUEST_SPACING_MS = 12_000;
 
 const USAGE_KEY = "geminiUsage";
 const BUDGET_KEY = "geminiBudget";
+const LEARNED_KEY = "geminiLearnedLimit";
+/** Requests kept back below a daily limit learned from Gemini's refusal. */
+export const LEARNED_LIMIT_MARGIN = 1;
 
 export interface Usage {
   /** Pacific-time day, YYYY-MM-DD. */
@@ -75,15 +78,54 @@ export async function markExhausted(now = new Date()): Promise<void> {
   await saveUsage({ ...(await loadUsage(now)), exhausted: true });
 }
 
+/** Gemini refused for the day after `accepted` requests on `day` (Pacific). */
+export interface LearnedLimit {
+  accepted: number;
+  day: string;
+}
+
+export async function loadLearnedLimit(): Promise<LearnedLimit | null> {
+  const raw = (await browser.storage.local.get(LEARNED_KEY))[LEARNED_KEY] as Record<string, unknown> | undefined;
+  if (!raw || typeof raw !== "object" || !Number.isInteger(raw.accepted) || (raw.accepted as number) < 1 || typeof raw.day !== "string") return null;
+  return { accepted: raw.accepted as number, day: raw.day };
+}
+
+export async function forgetLearnedLimit(): Promise<void> {
+  await browser.storage.local.remove(LEARNED_KEY);
+}
+
+/**
+ * Records a daily-limit refusal: every request counted today before the
+ * refused one was accepted. The latest refusal replaces an earlier one.
+ */
+async function learnLimit(now: Date): Promise<void> {
+  const u = await loadUsage(now);
+  const accepted = u.requests - 1;
+  if (accepted >= 1) await browser.storage.local.set({ [LEARNED_KEY]: { accepted, day: u.day } });
+}
+
+/** The budget Striker stops at: the setting, lowered below a learned limit by LEARNED_LIMIT_MARGIN. */
+export function effectiveBudget(setting: number, learned: LearnedLimit | null): number {
+  if (!learned) return setting;
+  return Math.min(setting, Math.max(BUDGET_LIMITS.min, learned.accepted - LEARNED_LIMIT_MARGIN));
+}
+
 export function cleanBudget(v: unknown): number {
   const n = typeof v === "string" ? Number(v.trim()) : v;
   if (typeof n !== "number" || !Number.isInteger(n)) return BUDGET_LIMITS.default;
   return Math.min(BUDGET_LIMITS.max, Math.max(BUDGET_LIMITS.min, n));
 }
 
-export async function loadBudget(): Promise<number> {
+/** The budget as set in Settings. */
+export async function loadBudgetSetting(): Promise<number> {
   const raw = (await browser.storage.local.get(BUDGET_KEY))[BUDGET_KEY];
   return raw === undefined ? BUDGET_LIMITS.default : cleanBudget(raw);
+}
+
+/** The budget research and drafting stop at (see effectiveBudget). */
+export async function loadBudget(): Promise<number> {
+  const [setting, learned] = await Promise.all([loadBudgetSetting(), loadLearnedLimit()]);
+  return effectiveBudget(setting, learned);
 }
 
 export async function saveBudget(v: unknown): Promise<number> {
@@ -137,10 +179,12 @@ export async function countedGenerate(kind: UsageKind, req: GenerateRequest, opt
   if (opts.enforceBudget ?? true) {
     const [u, budget] = await Promise.all([loadUsage(now()), loadBudget()]);
     if (u.exhausted) return { ok: false, kind: "daily_limit", message: "Gemini's daily free-tier limit is used up. It resets at midnight Pacific time." };
-    if (u.requests >= budget) return { ok: false, kind: "budget", message: `Today's Gemini budget (${budget} requests) is used up. Change it in Settings, or continue after midnight Pacific time.` };
+    if (u.requests >= budget) return { ok: false, kind: "budget", message: `Today's Gemini budget (${budget} requests) is used up. See Settings, or continue after midnight Pacific time.` };
   }
-  await recordRequest(kind, now());
-  const r = await generateJson(req);
-  if (!r.ok && r.kind === "daily_limit") await markExhausted(now());
+  const r = await generateJson({ ...req, onAttempt: () => recordRequest(kind, now()).then(() => undefined) });
+  if (!r.ok && r.kind === "daily_limit") {
+    await learnLimit(now());
+    await markExhausted(now());
+  }
   return r;
 }

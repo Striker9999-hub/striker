@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import {
   cleanBudget,
+  effectiveBudget,
+  forgetLearnedLimit,
+  loadBudget,
+  loadLearnedLimit,
   countedGenerate,
   estimate,
   estimateText,
@@ -84,6 +88,34 @@ describe("countedGenerate", () => {
     expect((await loadUsage()).exhausted).toBe(true);
     expect(await countedGenerate("research", REQ)).toMatchObject({ ok: false, kind: "daily_limit" });
     expect(g.left()).toBe(1);
+  });
+
+  it("learns the limit from the refusal and stops below it on later days", async () => {
+    const day1 = () => new Date("2026-12-07T02:00:00Z");
+    for (let i = 0; i < 18; i++) await recordRequest("drafting", day1());
+    useFakeGemini([dailyLimitReply()]);
+    expect(await countedGenerate("drafting", REQ, { now: day1 })).toMatchObject({ ok: false, kind: "daily_limit" });
+    expect(await loadLearnedLimit()).toEqual({ accepted: 18, day: "2026-12-06" });
+    expect(await loadBudget()).toBe(17);
+    const day2 = () => new Date("2026-12-08T02:00:00Z");
+    for (let i = 0; i < 17; i++) await recordRequest("drafting", day2());
+    const g = useFakeGemini([geminiReply({})]);
+    expect(await countedGenerate("drafting", REQ, { now: day2 })).toMatchObject({ ok: false, kind: "budget" });
+    expect(g.left()).toBe(1);
+    await forgetLearnedLimit();
+    expect(await loadBudget()).toBe(20);
+  });
+
+  it("keeps the lower of the setting and the learned limit", () => {
+    expect(effectiveBudget(20, null)).toBe(20);
+    expect(effectiveBudget(10, { accepted: 18, day: "d" })).toBe(10);
+    expect(effectiveBudget(20, { accepted: 1, day: "d" })).toBe(1);
+  });
+
+  it("counts a retried request twice, as Gemini does", async () => {
+    useFakeGemini([new Response("down", { status: 503 }), geminiReply({ a: 1 })]);
+    expect(await countedGenerate("research", REQ)).toMatchObject({ ok: true });
+    expect((await loadUsage()).requests).toBe(2);
   });
 
   it("a per-minute 429 stays rate_limited", async () => {

@@ -108,7 +108,8 @@ Local checks on every AI draft (shown as flags in review, §9):
 {body}                     ← Gemini (AI) or the template (FR30)
 
 {closing}                  ← from the sample, e.g. "Best regards,"
-{signature}                ← from preferences (at most 1 link)
+
+{signature}                ← from preferences (at most 1 link); always after a blank line
 
 {opt-out line}             ← always added, can't be removed (NFR16/17)
 ```

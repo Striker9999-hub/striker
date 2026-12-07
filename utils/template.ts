@@ -109,6 +109,13 @@ export function fillTemplate(t: Pick<EmailTemplate, "subject" | "body" | "fallba
 
 export type TemplateCheck = { ok: true; template: Omit<EmailTemplate, "savedAt">; warnings: string[] } | { ok: false; errors: string[]; warnings: string[] };
 
+/** The last line isn't a closing: says what the email will end with and how to fix it. */
+export function noClosingWarning(lastLine: string): string {
+  const t = lastLine.trim();
+  const shown = t.length > 60 ? `${t.slice(0, 57)}…` : t;
+  return `No closing line: your email ends with “${shown}”, so it goes out without a sign-off before your signature. Add a closing such as “Best regards,” or “Thanks,” as the last line.`;
+}
+
 const LIST = "{first_name}, {last_name}, {company}, {job_title} or {personal_line}";
 
 /** Checks a template before saving. Errors block saving; warnings are shown. */
@@ -139,7 +146,7 @@ export function checkTemplate(input: { subject: string; body: string; fallbacks?
     }
     const lines = body.split("\n").filter((l) => l.trim());
     if (lines.length && !looksLikeGreeting(lines[0]!)) warnings.push("The first line doesn't look like a greeting (for example “Hi {first_name},”).");
-    if (lines.length > 1 && !looksLikeClosing(lines.at(-1)!)) warnings.push("End with your closing (for example “Best regards,”): Striker adds your signature after it.");
+    if (lines.length > 1 && !looksLikeClosing(lines.at(-1)!)) warnings.push(noClosingWarning(lines.at(-1)!));
     if (inBody.fields.includes("personal_line") && !/^[ \t]*\{personal_line\}[ \t]*$/m.test(body)) warnings.push("Put {personal_line} on its own line, so the email still reads well when a contact has none.");
   }
 

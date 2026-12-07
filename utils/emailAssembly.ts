@@ -42,11 +42,11 @@ export function cleanText(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** The body as queued: text, signature right after the closing, then the opt-out line. */
+/** The body as queued: text, a blank line, the signature, then the opt-out line. */
 export function finalBody(text: string, signature: string): string {
   const sig = cleanText(signature);
   const main = cleanText(text);
-  const withSig = sig ? `${main}\n${sig}` : main;
+  const withSig = sig ? `${main}\n\n${sig}` : main;
   return hasOptOutLine(withSig) ? withSig : `${withSig}\n\n${OPT_OUT_LINE}`;
 }
 
