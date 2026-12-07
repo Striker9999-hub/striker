@@ -18,7 +18,12 @@ afterEach(cleanup);
 
 const click = async (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
   user.click(await screen.findByRole("button", { name }));
-const heading = () => screen.getAllByRole("heading", { level: 2 }).find((h) => h.textContent?.startsWith("Step "))!.textContent;
+/** The step heading's text without its section chevron (▸/▾, aria-hidden). */
+const heading = () =>
+  screen
+    .getAllByRole("heading", { level: 2 })
+    .map((h) => (h.textContent ?? "").replace(/^[▸▾]/, ""))
+    .find((t) => t.startsWith("Step "))!;
 
 describe("SetupApp", () => {
   it("walks from welcome to a received test email and records everything", async () => {

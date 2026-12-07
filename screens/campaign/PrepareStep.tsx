@@ -4,6 +4,7 @@
  * template, by the existing routing). Same budget, stop and resume as the
  * Research and Drafts pages; their details stay one click away.
  */
+import { Section, SectionGroup } from "@/components/Section";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chip, Icon, ProgressBar, type ChipTone } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
@@ -170,7 +171,7 @@ export function PrepareStep() {
   const shown = data.companies.slice(0, SHORT_LIST);
 
   return (
-    <>
+    <SectionGroup name="prepare">
       {!data.readiness.ready && (
         <p className="notice" role="note">
           AI drafts need your profile, sample email and preferences; until then only template emails get drafted.{" "}
@@ -187,10 +188,15 @@ export function PrepareStep() {
           </button>
         </p>
       )}
-      <section className="card" aria-labelledby="prep-h">
-        <h2 id="prep-h">
-          <Icon name="bolt" /> Prepare
-        </h2>
+      <Section
+        className="card"
+        storeKey="prepare"
+        title={
+          <>
+            <Icon name="bolt" /> Prepare
+          </>
+        }
+      >
         {data.batch ? (
           <p className="muted">
             {undrafted === 0 ? `All ${plural(data.batch.drafts.length, "email")} are drafted.` : `${plural(undrafted, "email")} of ${data.batch.drafts.length} still to draft.`}
@@ -266,10 +272,9 @@ export function PrepareStep() {
         <p className="muted">
           Gemini requests today: {data.usage.requests} of your {data.budget}.
         </p>
-      </section>
+      </Section>
       {found.length > 0 && (
-        <section className="card" aria-labelledby="found-h">
-          <h2 id="found-h">{plural(found.length, "website")} found</h2>
+        <Section className="card" storeKey="found" title={`${plural(found.length, "website")} found`}>
           <ul className="plain">
             {found.map((c) => (
               <li key={c.key}>
@@ -289,10 +294,9 @@ export function PrepareStep() {
           >
             Confirm all
           </button>
-        </section>
+        </Section>
       )}
-      <section aria-labelledby="co-h">
-        <h2 id="co-h">Companies</h2>
+      <Section title="Companies">
         <ul className="rows" aria-label="Companies">
           {shown.map((c) => {
             const [tone, text] = companyChip(c, data, events.get(c.key));
@@ -309,7 +313,7 @@ export function PrepareStep() {
         <p>
           <a href={`#${ROUTES.research}`}>Research details</a> · <a href={`#${ROUTES.drafts}`}>Draft details</a>
         </p>
-      </section>
-    </>
+      </Section>
+    </SectionGroup>
   );
 }

@@ -82,6 +82,8 @@ accents. Text on every tint passes WCAG AA in both themes.
 | `ProgressBar`, `Stepper`, `Icon` | ui.tsx | Unchanged from M9. |
 | `SendingView` / `SendingHeading` | HomeCards.tsx | The one Sending card: Home, the side panel and a campaign's Send & track. |
 | `UpdateBanner` | UpdateBanner.tsx | "A sender update is ready". On Settings it shows the steps; elsewhere its button opens Settings. `LATEST_SENDER_VERSION` and `SENDER_CHANGES` in `utils/connection.ts`; a test keeps the version equal to the sender's. |
+| `Section` | Section.tsx | A page section whose title line toggles it: a button with a chevron (▸ closed, ▾ open), so Enter and Space work, with `aria-expanded` and `aria-controls`. Every section can be collapsed or expanded by hand, finished or not; `done` sections start closed. The choice is remembered per page (localStorage, UI state only). A link to its `id` (`#id` or `#/page/id`) opens it. `action` adds controls beside the title; a non-text `title` needs a `storeKey`. Used on Profile, Settings, Setup and Prepare. |
+| `SectionGroup`, `ExpandCollapseAll` | Section.tsx | Wrap a page in `SectionGroup name="…"` (keys the remembered choices) and put `ExpandCollapseAll` under the header: it shows "Expand all · Collapse all" once the page has 4 or more sections. |
 | `SenderErrorMessage` | SenderErrorMessage.tsx | A message, an optional checklist, and "Details for support" with the code. |
 
 ## 4. Checking a change

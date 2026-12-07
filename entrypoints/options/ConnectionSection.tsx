@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useState } from "react";
+import { Section } from "@/components/Section";
 import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
 import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
@@ -13,7 +14,6 @@ const formatTime = (iso: string) => formatDateTime(iso);
 
 /** M3 design §5: masked URL id, last check, version, test, replace, disconnect. */
 export function ConnectionSection({ conn }: { conn: SenderConnection }) {
-  const id = useId();
   const [replacing, setReplacing] = useState(false);
   const [ask, confirmDialog] = useConfirm();
   const [notice, setNotice] = useState("");
@@ -22,14 +22,9 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
 
   if (sender === undefined) return <section aria-busy="true">Loading…</section>;
 
-  const heading = (
-    <h2 id={`${id}-h`}>Your sender</h2>
-  );
-
   if (sender === null || replacing) {
     return (
-      <section aria-labelledby={`${id}-h`}>
-        {heading}
+      <Section title="Your sender">
         <p className="muted">Paste the connection code your Sheet showed you (Striker → Set up / repair).</p>
         <ConnectForm
           busy={busy}
@@ -44,7 +39,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
           }}
           onCancel={sender ? () => setReplacing(false) : undefined}
         />
-      </section>
+      </Section>
     );
   }
 
@@ -54,8 +49,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
   const stopped = status ? watchdogWarning(status, new Date()) : null;
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      {heading}
+    <Section title="Your sender">
       {notice && (
         <p className="status" role="status">
           {notice}
@@ -142,6 +136,6 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
         Disconnect…
       </button>
       {confirmDialog}
-    </section>
+    </Section>
   );
 }

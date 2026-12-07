@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { ExpandCollapseAll, Section, SectionGroup } from "@/components/Section";
 import { formatDateTime, formatFullDate } from "@/utils/dates";
 import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
@@ -66,11 +67,14 @@ export function ProfileApp() {
   const [hasPrefs, setHasPrefs] = useState(false);
   const [hasTemplate, setHasTemplate] = useState(false);
 
+  // Everything loads before the page shows, so finished sections can start collapsed.
   useEffect(() => {
-    void loadProfileState().then(setState);
-    void loadSample().then((s) => setHasSample(!!s));
-    void loadPreferences().then((p) => setHasPrefs(!!p));
-    void loadTemplate().then((t) => setHasTemplate(!!t));
+    void Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate()]).then(([profile, sample, prefs, template]) => {
+      setHasSample(!!sample);
+      setHasPrefs(!!prefs);
+      setHasTemplate(!!template);
+      setState(profile);
+    });
   }, []);
 
   useEffect(() => {
@@ -82,25 +86,27 @@ export function ProfileApp() {
 
   if (state === null) return <main aria-busy="true">Loading…</main>;
   return (
+    <SectionGroup name="profile">
     <main className="wide">
       <PageHeader title="Profile" hint="What your emails are drafted from. Stays in this browser." />
+      <ExpandCollapseAll />
       <Checklist
         items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]}
         template={hasTemplate}
       />
       <ResumeSection state={state} onState={setState} />
-      <SampleSection onSaved={() => setHasSample(true)} />
-      <TemplateSection knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
-      <PreferencesSection defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+      <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
+      <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
+      <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
     </main>
+    </SectionGroup>
   );
 }
 
 function Checklist({ items, template }: { items: [string, boolean, string][]; template: boolean }) {
   const done = items.filter(([, ok]) => ok).length;
   return (
-    <section aria-labelledby="ready-h">
-      <h2 id="ready-h">Ready to draft</h2>
+    <Section title="Ready to draft">
       <ProgressBar value={done} max={items.length} label={`${done} of ${items.length} done`} tone={done === items.length ? "green" : undefined} />
       <ul className="checklist">
         {items.map(([label, ok, id]) => (
@@ -115,7 +121,7 @@ function Checklist({ items, template }: { items: [string, boolean, string][]; te
         <Icon name={template ? "check" : "edit"} color={template ? "var(--green)" : "var(--muted)"} /> <a href={`#${ROUTES.profile}/template`}>Email template</a>{" "}
         {template ? <Chip tone="green">saved</Chip> : <span>optional: used when a company's research is thin, failed or missing</span>}
       </p>
-    </section>
+    </Section>
   );
 }
 
@@ -186,8 +192,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
   const offerNew = !state.draft && (!state.confirmed || showNew);
 
   return (
-    <section id="resume" aria-labelledby="resume-h">
-      <h2 id="resume-h">Resume</h2>
+    <Section id="resume" title="Resume" done={!!state.confirmed}>
       {state.confirmed && !state.draft && (
         <p className="status">
           Profile confirmed {formatFullDate(state.confirmed.confirmedAt)}. Edits below are saved straight away.
@@ -297,7 +302,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
           <ConfirmedEditor key={state.confirmed.confirmedAt} state={state} onState={onState} />
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -584,7 +589,7 @@ function JobHighlights({ job, onChange }: { job: Job; onChange: (h: Highlight[])
 
 export const GREETING_HINT = "{first_name} is filled in per contact. The sample's name is replaced automatically.";
 
-function SampleSection({ onSaved }: { onSaved: () => void }) {
+function SampleSection({ done, onSaved }: { done: boolean; onSaved: () => void }) {
   const id = useId();
   const [text, setText] = useState("");
   const [fields, setFields] = useState({ greeting: "", closing: "", callToAction: "" });
@@ -622,8 +627,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
   };
 
   return (
-    <section id="sample" aria-labelledby="sample-h">
-      <h2 id="sample-h">Sample email</h2>
+    <Section id="sample" title="Sample email" done={done}>
       <p className="muted">One email you've written or like. Drafts follow its structure and tone, never its facts, names or companies.</p>
       <label htmlFor={`${id}-text`}>Your sample email</label>
       <textarea id={`${id}-text`} rows={10} maxLength={SAMPLE_LIMITS.maxChars + 500} value={text} onChange={(e) => onText(e.target.value)} />
@@ -696,7 +700,7 @@ function SampleSection({ onSaved }: { onSaved: () => void }) {
           {message.text}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -713,7 +717,7 @@ const emptyFallbacks = (): FallbackForm => ({
 const toFallbacks = (f: FallbackForm): Partial<Record<ListField, Fallback>> =>
   Object.fromEntries(LIST_FIELDS.map((k) => [k, f[k].mode === "text" ? { mode: "text", text: f[k].text } : { mode: "skip" }])) as Partial<Record<ListField, Fallback>>;
 
-function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSaved: () => void }) {
+function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTerms: string[]; onSaved: () => void }) {
   const id = useId();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -743,8 +747,7 @@ function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSave
   };
 
   return (
-    <section id="template" aria-labelledby="template-h">
-      <h2 id="template-h">Email template</h2>
+    <Section id="template" title="Email template" done={done}>
       <p className="muted">
         Your own email, used instead of an AI draft when a company's research is thin, failed or missing, when Gemini's daily limit is used up, or when you
         choose it. Write it from the greeting to your closing: Striker adds your signature and the opt-out line. Placeholders:{" "}
@@ -843,14 +846,14 @@ function TemplateSection({ knownTerms, onSaved }: { knownTerms: string[]; onSave
           ))}
         </div>
       )}
-    </section>
+    </Section>
   );
 }
 
 // ---------------------------------------------------------------------------
 // Preferences
 
-function PreferencesSection({ defaultName, onSaved }: { defaultName: string; onSaved: () => void }) {
+function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; defaultName: string; onSaved: () => void }) {
   const id = useId();
   const [form, setForm] = useState<PreferencesForm | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof PreferencesForm, string>>>({});
@@ -887,8 +890,7 @@ function PreferencesSection({ defaultName, onSaved }: { defaultName: string; onS
   );
 
   return (
-    <section id="preferences" aria-labelledby="prefs-h">
-      <h2 id="prefs-h">Preferences</h2>
+    <Section id="preferences" title="Preferences" done={done}>
       <label htmlFor={`${id}-name`}>Your name</label>
       <input id={`${id}-name`} type="text" value={form.yourName} aria-describedby={describedBy("yourName")} onChange={(e) => set({ yourName: e.target.value })} />
       {err("yourName")}
@@ -1010,6 +1012,6 @@ function PreferencesSection({ defaultName, onSaved }: { defaultName: string; onS
           {n}
         </p>
       ))}
-    </section>
+    </Section>
   );
 }

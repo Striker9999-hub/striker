@@ -382,3 +382,19 @@ details.menu .menu-list button { margin: 0; justify-content: flex-start; white-s
 /* A grid of cards after other content keeps the same gap as cards do. */
 .card + .grid, section + .grid, .grid + .grid { margin-top: var(--space-4); }
 .grid > .grid { margin-top: 0; }
+
+/* Collapsible sections (components/Section.tsx). */
+.section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.section-head h2 { margin: 0; flex: 1; min-width: 0; }
+.section-head .card-action { display: flex; gap: var(--space-2); align-items: center; }
+.section-head .card-action > button, .section-head .card-action > .btn { margin: 0; }
+button.section-toggle {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%;
+  font: inherit; color: inherit; cursor: pointer; border-radius: 6px;
+}
+button.section-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.section-toggle .chevron { display: inline-block; width: 1em; color: var(--muted); font-size: .9em; flex: none; }
+.section-body { margin-top: var(--space-2); }
+.section-body[hidden] { display: none; }
+.expand-all { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin-top: var(--space-2); font-size: 13px; color: var(--muted); }
+.expand-all button.link { margin: 0; }

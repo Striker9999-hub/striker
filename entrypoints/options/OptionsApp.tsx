@@ -1,4 +1,5 @@
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
+import { ExpandCollapseAll, Section, SectionGroup } from "@/components/Section";
 import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
@@ -56,8 +57,10 @@ export function OptionsApp() {
     void loadSetupProgress().then(setProgress);
   }, []);
   return (
+    <SectionGroup name="settings">
     <main>
       <PageHeader title="Settings" hint="Kept in this browser. Sending settings also go to your Sheet." />
+      <ExpandCollapseAll />
       {progress && !isSetupComplete(progress) && (
         <div className="notice" role="note">
           Setup isn't finished.{" "}
@@ -79,6 +82,7 @@ export function OptionsApp() {
       <h2 className="group-h">Your data</h2>
       <DeleteSection />
     </main>
+    </SectionGroup>
   );
 }
 
@@ -92,8 +96,7 @@ export function NotNowSection() {
   }, []);
   if (value === null) return null;
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Not now</h2>
+    <Section title="Not now">
       <p className="muted">Days before you can email someone you marked Not now.</p>
       <LearnMore>
         <p>They get no follow-up and count as contacted. After this many days you can email them once more, if nothing went to them since. Opted out is permanent.</p>
@@ -127,13 +130,12 @@ export function NotNowSection() {
           {saved}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
 /** Unresearched companies get the template without asking (off by default). */
 export function DraftingSection() {
-  const id = useId();
   const [on, setOn] = useState<boolean | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -141,8 +143,7 @@ export function DraftingSection() {
   }, []);
   if (on === null) return null;
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Drafting</h2>
+    <Section title="Drafting">
       <p className="muted">Unresearched companies wait until you research them or pick your template.</p>
       <label>
         <input
@@ -165,13 +166,12 @@ export function DraftingSection() {
           {note}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
 /** M5.1 W3: use exact website matches without the found-websites list. Off by default. */
 export function FindWebsiteSection() {
-  const id = useId();
   const [on, setOn] = useState<boolean | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -179,8 +179,7 @@ export function FindWebsiteSection() {
   }, []);
   if (on === null) return null;
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Finding company websites</h2>
+    <Section title="Finding company websites">
       <p className="muted">For contacts without a work address, research looks up the company's website by name.</p>
       <label>
         <input
@@ -206,7 +205,7 @@ export function FindWebsiteSection() {
           {note}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -228,8 +227,7 @@ export function GeminiBudgetSection() {
   }, []);
   const stopsAt = setting === null ? null : effectiveBudget(setting, learned);
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Daily Gemini budget</h2>
+    <Section title="Daily Gemini budget">
       <p className="muted">Research and drafting stop at this many Gemini requests a day.</p>
       <LearnMore>
         <p>
@@ -286,7 +284,7 @@ export function GeminiBudgetSection() {
           {saved}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -321,8 +319,7 @@ export function GeminiKeySection() {
   }
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Gemini API key</h2>
+    <Section title="Gemini API key">
       <p className="muted">
         Your own free key drafts the emails. It stays in this browser.{" "}
         <a href={GEMINI_KEY_URL} target="_blank" rel="noreferrer">
@@ -373,7 +370,7 @@ export function GeminiKeySection() {
           </p>
         )}
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -516,8 +513,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     set({ days: form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day].sort((a, b) => a - b) });
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Sending limits</h2>
+    <Section title="Sending limits">
       <p className="muted">
         Can only be stricter than {MAX_DAILY_SENDS} a day, a {MIN_GAP_MINUTES}-minute gap, weekdays {DEFAULT_WINDOW_START}–{DEFAULT_WINDOW_END}{" "}
         recipient time. New Gmail account? Start lower.
@@ -677,21 +673,19 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
           </div>
         )}
       </form>
-    </section>
+    </Section>
   );
 }
 
 /** M7 C12: the sender's optional email to you when it pauses itself (ALERT_EMAIL in the Sheet). */
 function PauseAlertSection({ conn }: { conn: SenderConnection }) {
-  const id = useId();
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const status = conn.status;
   if (!conn.sender || !status) return null;
   const supported = typeof status.alertEmail === "boolean";
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Pause alerts</h2>
+    <Section title="Pause alerts">
       <p className="muted">
         One email to you when sending pauses by itself. It counts toward today's limit.{" "}
         <InfoTip label="Pause alerts">Sending pauses itself at Gmail's limit, after bounces, or when a permission is lost. The toolbar icon also shows "!".</InfoTip>
@@ -727,12 +721,11 @@ function PauseAlertSection({ conn }: { conn: SenderConnection }) {
           {note.text}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
 function DeleteSection() {
-  const id = useId();
   const [status, setStatus] = useState("");
   const [ask, confirmDialog] = useConfirm();
 
@@ -749,8 +742,7 @@ function DeleteSection() {
   }
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Delete all data</h2>
+    <Section title="Delete all data">
       <p className="muted">Removes everything Striker stored in this browser.</p>
       <LearnMore>
         <p>Your queue and send history live in your own Google Sheet: delete that Sheet in Google Drive to remove them. Keep its Exclusions tab if you want opt-outs to stay honoured.</p>
@@ -764,6 +756,6 @@ function DeleteSection() {
           {status}
         </p>
       )}
-    </section>
+    </Section>
   );
 }

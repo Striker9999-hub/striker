@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { Section, SectionGroup } from "@/components/Section";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
@@ -90,6 +91,7 @@ export function SetupApp() {
   };
 
   return (
+    <SectionGroup name="setup">
     <main className="wizard">
       <PageHeader
         title="Set up Striker"
@@ -118,19 +120,17 @@ export function SetupApp() {
           ))}
         </ol>
       </nav>
-      <section aria-labelledby="step-h">
-        <h2 id="step-h">
-          Step {index + 1} of {STEP_IDS.length}: {TITLES[progress.step]}
-        </h2>
+      <Section storeKey="step" title={`Step ${index + 1} of ${STEP_IDS.length}: ${TITLES[progress.step]}`}>
         {body[progress.step]}
         {index > 0 && !isSetupComplete(progress) && (
           <button type="button" onClick={back}>
             Back
           </button>
         )}
-      </section>
+      </Section>
       <SetupFaq />
     </main>
+    </SectionGroup>
   );
 }
 
@@ -351,8 +351,7 @@ export const SETUP_FAQ: readonly { q: string; a: string }[] = [
 
 function SetupFaq() {
   return (
-    <section aria-labelledby="faq-h">
-      <h2 id="faq-h">Questions</h2>
+    <Section title="Questions">
       {SETUP_FAQ.map((f) => (
         <details key={f.q} className="learn-more">
           <summary>{f.q}</summary>
@@ -366,7 +365,7 @@ function SetupFaq() {
         </a>
         .
       </p>
-    </section>
+    </Section>
   );
 }
 
