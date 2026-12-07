@@ -1,7 +1,7 @@
 import { todaysCap } from "./dailyCap";
 import { isValidEmail } from "../../shared/email";
 import type { PauseReason } from "../../shared/types";
-import { capReached, countSendsToday } from "./logic/cap";
+import { capReached, countSendsLast24h } from "./logic/cap";
 import { PAUSE_ALERT_CODE, buildPauseAlert, pauseAlertId } from "./logic/pauseAlert";
 import type { Settings } from "./logic/settings";
 import { ownerEmail, sendEmail } from "./sender";
@@ -23,7 +23,7 @@ export function alertPause(reason: PauseReason, settings: Settings, now: Date): 
     console.log("pause alert: no owner address");
     return;
   }
-  if (capReached(countSendsToday(readLog(), now, userTimeZone()), todaysCap(settings, now, userTimeZone()))) {
+  if (capReached(countSendsLast24h(readLog(), now), todaysCap(settings, now, userTimeZone()))) {
     console.log("pause alert: cap reached, not sent");
     return;
   }

@@ -26,6 +26,40 @@ export function countSendsToday(log: readonly LogEntry[], now: Date, timeZone: s
   return ids.size;
 }
 
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When each counted email first reached Gmail within the last 24 hours, oldest first. */
+function countedTimesLast24h(log: readonly LogEntry[], now: Date): number[] {
+  const end = now.getTime();
+  const first = new Map<string, number>();
+  for (const entry of log) {
+    if (!COUNTED.has(entry.status)) continue;
+    const at = Date.parse(entry.timestamp);
+    if (Number.isNaN(at) || at <= end - DAY_MS || at > end) continue;
+    const seen = first.get(entry.queueId);
+    if (seen === undefined || at < seen) first.set(entry.queueId, at);
+  }
+  return [...first.values()].sort((a, b) => a - b);
+}
+
+/**
+ * 1.10.0: emails counted toward the cap over the last 24 hours (rolling),
+ * so no 24 hours ever hold more than the cap, whatever the time zones or
+ * Send now. Google's script quota (100 recipients a day on personal
+ * accounts) is not tied to the calendar day either.
+ */
+export function countSendsLast24h(log: readonly LogEntry[], now: Date): number {
+  return countedTimesLast24h(log, now).length;
+}
+
+/** 1.10.0: when the cap has a free place again, or null when it isn't reached. */
+export function capFreesAtMs(log: readonly LogEntry[], now: Date, dailyCap: number): number | null {
+  const times = countedTimesLast24h(log, now);
+  const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
+  if (times.length < cap) return null;
+  return times[times.length - cap]! + DAY_MS;
+}
+
 export function capReached(sendsToday: number, dailyCap: number): boolean {
   const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
   return sendsToday >= cap;

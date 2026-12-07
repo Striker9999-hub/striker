@@ -31,6 +31,12 @@ that each user deploys into their own Google account. Requirements live in
 - `apps-script/src/` – Apps Script sources. `logic/` is pure and unit-tested;
   `sheet.ts`, `state.ts`, `sender.ts`, `digest.ts` wrap Google services;
   `scheduler.ts` (1-minute tick) and `webapp.ts` (`doPost`) orchestrate.
+  Since sender 1.10.0 a tick does a full run only when the wake time
+  (`NEXT_RUN_AT`, `logic/wake.ts`, at most 15 minutes away) has passed;
+  any change that should take effect at once must call `wakeNow()`
+  (every locked web app action already does). Old sent/cancelled rows
+  move to the `QueueArchive` tab; history reads use `readAllQueue()`,
+  sending reads only the Queue.
 - `assets/icon/` – icon sources (`striker.svg`; `striker-16.svg`, simplified
   for 16 px). `python3 scripts/build-icons.py` renders them to
   `public/icon/<size>.png` (headless Chrome + Pillow); the PNGs are committed.
@@ -58,6 +64,10 @@ A new sender version also updates `LATEST_SENDER_VERSION` and
 the update banner); `tests/utils/senderUpdate.test.ts` fails until they
 match `apps-script/src/version.ts`.
 
+Every sender version is published as a GitHub release `sender-v<version>`
+(Code.js + appsscript.json) by `.github/workflows/sender-release.yml`; the
+job fails if the sender changed but its version wasn't bumped.
+
 Deploying the sender: `npm run build:gas`, then `clasp push` from a local
 `.clasp.json` (gitignored; `"rootDir": "apps-script/dist"`). esbuild is pinned
 exactly so the bundle stays byte-identical to `reference/Code.js` + `INTENDED_FIXES`; if an
@@ -72,7 +82,7 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
 ## Non-negotiable rules
 
 - Safety limits (70/day hard max since sender 1.9.0, set as a daily min / max
-  range with one random total a day; ≥5-minute random gap; Mon–Fri 09:00–17:00)
+  range with one random total a day, counted over any 24 hours since 1.10.0; ≥5-minute random gap; Mon–Fri 09:00–17:00)
   come only from `shared/limits.ts` and every input goes through
   `clampSendSettings`. No setting may raise the cap, shorten the gap, widen the
   window, skip review, or remove the opt-out line (NFR05, NFR17). The user

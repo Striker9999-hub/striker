@@ -23,17 +23,24 @@ export interface ErrorOutcome {
   status: QueueStatus;
   reason: string;
   pause: PauseReason | null;
+  /** 1.10.0: Google's own quota: hold all sending and try again later, no pause. */
+  holdForGoogleLimit?: true;
 }
 
+/** 1.10.0: after Gmail refuses for Google's quota, the next try comes this much later. */
+export const GOOGLE_LIMIT_RETRY_MS = 60 * 60_000;
+
 /**
- * NFR09/NFR11: quota and auth errors pause and keep the row queued; temporary
+ * NFR09/NFR11: auth errors pause and keep the row queued; quota errors
+ * (Google's daily limit, 1.10.0) keep it queued and hold sending for
+ * GOOGLE_LIMIT_RETRY_MS without pausing, so it continues by itself; temporary
  * errors retry a bounded number of times; unknown errors are held as
  * uncertain because the email may have gone out.
  */
 export function outcomeForError(cls: ErrorClass, attempts: number): ErrorOutcome {
   switch (cls) {
     case "quota":
-      return { status: "queued", reason: "", pause: "quota" };
+      return { status: "queued", reason: "", pause: null, holdForGoogleLimit: true };
     case "auth":
       return { status: "queued", reason: "", pause: "auth" };
     case "invalid_recipient":

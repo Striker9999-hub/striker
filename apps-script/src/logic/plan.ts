@@ -3,7 +3,7 @@ import { type IdleReason, STATUS_REASONS } from "../../../shared/types";
 import { isAllowedRecipient } from "./allowlist";
 import { isSheetsError } from "./cells";
 import { type Digest, contentMatches } from "./integrity";
-import { capReached, countSendsToday } from "./cap";
+import { capReached, countSendsLast24h } from "./cap";
 import { isExcluded } from "./exclusions";
 import { sendableIndices } from "./queue";
 import { isInsideWindow, resolveTimeZone } from "./window";
@@ -24,9 +24,11 @@ export interface PlanInput {
   digest: Digest;
   /** 1.9.0: today's total from the daily range; missing = the top of the range. */
   dailyCap?: number;
+  /** 1.10.0: Gmail refused a send for Google's daily quota; nothing goes before this time. */
+  googleLimitUntilMs?: number | null;
 }
 
-export type TickIdle = "paused" | "cap" | "nothing_sendable" | "gap";
+export type TickIdle = "paused" | "google_limit" | "cap" | "nothing_sendable" | "gap";
 
 export interface TickPlan {
   /** Pending rows that must be skipped, with the reason. */
@@ -61,8 +63,10 @@ export function skipReason(
 export function planTick(input: PlanInput): TickPlan {
   const plan: TickPlan = { skips: [], send: null, scheduled: null, scheduledAtMs: null, sendNow: false, idle: null };
   if (input.paused) return { ...plan, idle: "paused" };
+  if (input.googleLimitUntilMs != null && input.now.getTime() < input.googleLimitUntilMs) return { ...plan, idle: "google_limit" };
 
-  const sendsToday = countSendsToday(input.log, input.now, input.userTimeZone);
+  // 1.10.0: the cap counts the last 24 hours, not the calendar day.
+  const sendsToday = countSendsLast24h(input.log, input.now);
   if (capReached(sendsToday, input.dailyCap ?? input.settings.send.dailySends)) return { ...plan, idle: "cap" };
 
   const { sendWindow } = input.settings.send;
@@ -108,6 +112,7 @@ export function idleReason(input: PlanInput): IdleReason | null {
   const plan = planTick(input);
   if (plan.idle === null) return null;
   if (plan.idle === "paused") return "paused";
+  if (plan.idle === "google_limit") return "google limit";
   if (plan.idle === "cap") return "cap reached";
   if (plan.idle === "gap") return "waiting for gap";
   const skipped = new Set(plan.skips.map((s) => s.index));

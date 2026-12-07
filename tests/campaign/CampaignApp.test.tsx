@@ -258,7 +258,7 @@ describe("Campaign page (M7)", () => {
       fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
       render(<CampaignApp />);
       const update = await screen.findByRole("note", { name: "Sender update" });
-      expect(update.textContent).toContain("A sender update is ready. It adds deleting campaigns, your own opt-out line and Not now, Send now and a daily range up to 70 emails.");
+      expect(update.textContent).toContain("A sender update is ready. It adds deleting campaigns, your own opt-out line and Not now, Send now, a daily range up to 70 emails and waiting out Google's daily limit instead of pausing.");
       expect(within(update).getByRole("button", { name: "Update sender" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
     });

@@ -48,9 +48,11 @@ with Striker's, then click **Save**.
 - **Showing appsscript.json:** Project Settings (gear) → tick "Show
   appsscript.json manifest file in editor". It lists the permissions the
   sender asks for.
-- **Where the two files come from:** the template Sheet includes them.
-  From the source code, `npm run build:gas` writes them to
-  `apps-script/dist/`.
+- **Where the two files come from:** each sender version is published
+  as a [GitHub release](https://github.com/Striker9999-hub/striker/releases)
+  (tag `sender-v…`) with `Code.js` and `appsscript.json` attached. The
+  template Sheet includes them too. From the source code,
+  `npm run build:gas` writes them to `apps-script/dist/`.
 </details>
 
 `[Screenshot: Extensions menu → Apps Script, circled]`
@@ -67,6 +69,8 @@ Striker then creates its tabs:
 - **Exclusions**
 - **Outcomes**
 - **Contacted**
+- **QueueArchive** (sender 1.10.0: old sent and cancelled emails move here
+  so the sender stays fast; Striker still reads them)
 
 It then says it needs the web app URL. That's expected: it comes in
 steps 5 and 6.
@@ -143,7 +147,7 @@ email until you turn it off.
 
 **Does installing the extension create anything in my Google account?**
 No. You create or copy the Sheet and its script yourself. The tabs
-(Settings, Queue, SendLog, Exclusions, Outcomes, Contacted) are created
+(Settings, Queue, SendLog, Exclusions, Outcomes, Contacted, QueueArchive) are created
 when you run **Striker → Set up / repair** in the Sheet.
 
 **Does the Sheet's name matter?**

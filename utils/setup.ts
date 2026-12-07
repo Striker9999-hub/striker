@@ -10,6 +10,23 @@ export const STEP_IDS = ["welcome", "copy", "script", "tabs", "deploy", "url", "
 
 /** The written setup guide, the same steps with screenshots (docs/setup-guide.md). */
 export const SETUP_GUIDE_URL = "https://github.com/Striker9999-hub/striker/blob/main/docs/setup-guide.md";
+
+/**
+ * Opened by Chrome right after the extension is removed: removing it does
+ * not stop the sender in the user's Google account, so this page says how
+ * to pause or turn it off. The URL carries no data. Moves to GitHub Pages
+ * with the guide (docs/guide/README.md).
+ */
+export const UNINSTALL_URL = "https://github.com/Striker9999-hub/striker/blob/main/docs/guide/stopping.md";
+
+/** Sets the uninstall page (no permission needed). Never throws: a browser without the API just skips it. */
+export async function setUninstallPage(): Promise<void> {
+  try {
+    await browser.runtime.setUninstallURL?.(UNINSTALL_URL);
+  } catch {
+    // not supported here
+  }
+}
 export type StepId = (typeof STEP_IDS)[number];
 
 export interface SetupProgress {

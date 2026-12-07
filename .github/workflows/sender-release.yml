@@ -1,0 +1,79 @@
+# Publishes the Apps Script sender (Code.js + appsscript.json) as a GitHub
+# release for every sender version, tagged sender-v<version>
+# (apps-script/src/version.ts). Users download it for setup and updates;
+# the extension links to it (senderReleaseUrl in utils/connection.ts).
+# A published release is never replaced: if the built sender differs from
+# the release of the same version, the job fails until the version is bumped.
+name: Sender release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps-script/**"
+      - "shared/**"
+      - "scripts/build-gas.mjs"
+      - "package-lock.json"
+      - ".github/workflows/sender-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sender-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tests and typecheck
+        run: |
+          npm test
+          npm run typecheck
+
+      - name: Build the sender
+        run: npm run build:gas
+
+      - name: Publish the release if this version has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*SENDER_VERSION = "\([0-9.]*\)".*/\1/p' apps-script/src/version.ts)
+          test -n "$version"
+          tag="sender-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            mkdir -p /tmp/published
+            gh release download "$tag" --pattern Code.js --dir /tmp/published
+            if cmp -s /tmp/published/Code.js apps-script/dist/Code.js; then
+              echo "$tag is already published and matches the build."
+              exit 0
+            fi
+            echo "::error::The sender changed but $tag is already published. Bump SENDER_VERSION (apps-script/src/version.ts)."
+            exit 1
+          fi
+          adds=$(sed -n "s/.*version: \"$version\", adds: \"\([^\"]*\)\".*/\1/p" utils/connection.ts)
+          {
+            echo "Striker sender $version${adds:+: $adds}."
+            echo
+            echo "To install or update: open your Sheet → Extensions → Apps Script, replace Code.gs with Code.js and appsscript.json with the attached file, save, then Deploy → Manage deployments → Edit → Version: New version → Deploy."
+            echo "See docs/setup-guide.md."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            (cd apps-script/dist && sha256sum Code.js appsscript.json)
+            echo '```'
+          } > /tmp/notes.md
+          gh release create "$tag" apps-script/dist/Code.js apps-script/dist/appsscript.json \
+            --title "Sender $version" --notes-file /tmp/notes.md --target "$GITHUB_SHA"

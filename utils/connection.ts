@@ -18,7 +18,16 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 export const MIN_SENDER_VERSION = "1.1.0";
 
 /** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
-export const LATEST_SENDER_VERSION = "1.9.0";
+export const LATEST_SENDER_VERSION = "1.10.0";
+
+/**
+ * The GitHub release with this sender's two files (Code.js, appsscript.json).
+ * A workflow (.github/workflows/sender-release.yml) publishes one for every
+ * sender version, tagged sender-v<version>.
+ */
+export function senderReleaseUrl(version = LATEST_SENDER_VERSION): string {
+  return `https://github.com/Striker9999-hub/striker/releases/tag/sender-v${version}`;
+}
 
 /** What each sender version adds, in plain words, for the update banner. */
 export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
@@ -27,6 +36,7 @@ export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
   { version: "1.7.0", adds: "your own opt-out line and Not now" },
   { version: "1.8.0", adds: "Send now" },
   { version: "1.9.0", adds: "a daily range up to 70 emails" },
+  { version: "1.10.0", adds: "waiting out Google's daily limit instead of pausing" },
 ];
 
 /** True when a newer sender than the connected one comes with this extension. */

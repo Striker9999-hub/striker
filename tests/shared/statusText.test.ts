@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type StatusForText, formatDays, isSameDayIn, statusLine, uncertainWarning } from "@/shared/statusText";
+import { type StatusForText, formatDays, isSameDayIn, sentCountLabel, statusLine, uncertainWarning, watchdogWarning } from "@/shared/statusText";
 
 const base: StatusForText = {
   paused: false,
@@ -70,5 +70,42 @@ describe("isSameDayIn", () => {
     expect(isSameDayIn(undefined, now, "Europe/London")).toBe(false);
     expect(isSameDayIn("nope", now, "Europe/London")).toBe(false);
     expect(isSameDayIn(now.toISOString(), now, "Not/AZone")).toBe(false);
+  });
+});
+
+describe("1.10.0 status wording", () => {
+  it("says the cap counts the last 24 hours and when it frees up", () => {
+    expect(statusLine({ ...base, idleReason: "cap reached", sentToday: 40, capFreesAt: "2026-11-17T19:32:00.000Z" }, { timeZone: "America/New_York" })).toBe(
+      "Daily limit reached (40/40 in the last 24 hours). Continues at 14:32.",
+    );
+    expect(sentCountLabel({ capFreesAt: null })).toBe("Sent in the last 24 hours");
+    expect(sentCountLabel({})).toBe("Sent today"); // older senders
+  });
+
+  it("says Google's limit continues by itself", () => {
+    expect(statusLine({ ...base, idleReason: "google limit", googleLimitUntil: "2026-11-16T19:32:00.000Z" }, { timeZone: "America/New_York" })).toBe(
+      "Google's daily limit reached, continues automatically (next try at 14:32).",
+    );
+    expect(statusLine({ ...base, idleReason: "google limit" })).toBe("Google's daily limit reached, continues automatically.");
+  });
+});
+
+describe("watchdogWarning", () => {
+  const now = new Date("2026-11-16T15:00:00.000Z");
+  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
+
+  it("warns after 30 minutes without a run while an email is due or waiting for its gap", () => {
+    expect(watchdogWarning({ paused: false, idleReason: null, lastRunAt: ago(31) }, now)).toContain("hasn't run for 31 minutes");
+    expect(watchdogWarning({ paused: false, idleReason: "waiting for gap", lastRunAt: ago(180) }, now)).toContain("3 hours");
+    expect(watchdogWarning({ paused: false, idleReason: null, lastRunAt: ago(31) }, now)).toContain("Set up / repair");
+  });
+
+  it("stays quiet when recent, paused, idle for another reason, or for older senders", () => {
+    expect(watchdogWarning({ paused: false, idleReason: null, lastRunAt: ago(29) }, now)).toBeNull();
+    expect(watchdogWarning({ paused: true, idleReason: "paused", lastRunAt: ago(300) }, now)).toBeNull();
+    for (const idleReason of ["outside window", "nothing queued", "cap reached", "google limit"] as const) {
+      expect(watchdogWarning({ paused: false, idleReason, lastRunAt: ago(300) }, now)).toBeNull();
+    }
+    expect(watchdogWarning({ paused: false, idleReason: null }, now)).toBeNull();
   });
 });

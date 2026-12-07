@@ -3,7 +3,7 @@
  * one action, instead of version numbers in several places. On Settings it
  * shows the steps; elsewhere its button opens Settings.
  */
-import { LATEST_SENDER_VERSION, senderUpdateAdds, senderUpdateReady } from "@/utils/connection";
+import { LATEST_SENDER_VERSION, senderReleaseUrl, senderUpdateAdds, senderUpdateReady } from "@/utils/connection";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { LearnMore } from "./ui";
 
@@ -26,6 +26,11 @@ export function UpdateBanner({ version, steps }: { version: unknown; steps?: boo
           <LearnMore summary="How to update">
             <p>
               You have {typeof version === "string" ? version : "an old version"}; the new one is {LATEST_SENDER_VERSION}. {UPDATE_STEPS}
+            </p>
+            <p>
+              <a href={senderReleaseUrl()} target="_blank" rel="noreferrer">
+                Download sender {LATEST_SENDER_VERSION} (Code.js and appsscript.json)
+              </a>
             </p>
           </LearnMore>
         )}

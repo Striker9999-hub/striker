@@ -87,7 +87,8 @@ describe("errors", () => {
     expect(outcomeForError("temporary", 2)).toEqual({ status: "queued", reason: "", pause: null });
     expect(outcomeForError("temporary", 3).status).toBe("failed");
     expect(outcomeForError("unknown", 1).status).toBe("uncertain");
-    expect(outcomeForError("quota", 1)).toMatchObject({ status: "queued", pause: "quota" });
+    // 1.10.0: Google's quota holds sending and retries later; it never pauses.
+    expect(outcomeForError("quota", 1)).toEqual({ status: "queued", reason: "", pause: null, holdForGoogleLimit: true });
   });
 });
 

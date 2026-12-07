@@ -99,7 +99,14 @@ export interface AddToQueueResult {
  * Why the sender will not send on its next tick; null means a send is due.
  * Checked in this order, so "paused" wins over "cap reached" and so on.
  */
-export type IdleReason = "paused" | "cap reached" | "nothing queued" | "outside window" | "waiting for gap";
+export type IdleReason =
+  | "paused"
+  /** 1.10.0: Gmail refused a send for Google's own daily quota; retried automatically. */
+  | "google limit"
+  | "cap reached"
+  | "nothing queued"
+  | "outside window"
+  | "waiting for gap";
 
 /**
  * The window the sender actually applies, after clamping. `timeZone` is used
@@ -114,7 +121,12 @@ export interface EffectiveWindow {
 }
 
 export interface SenderStatus {
+  /** Queue rows by status; since 1.10.0 archived rows (QueueArchive) are included. */
   counts: Record<QueueStatus, number>;
+  /**
+   * Emails counted toward the daily cap. Since 1.10.0 over the last 24 hours
+   * (rolling), before that the calendar day in the Sheet's time zone.
+   */
   sentToday: number;
   dailyCap: number;
   paused: boolean;
@@ -139,6 +151,12 @@ export interface SenderStatus {
   alertEmail?: boolean;
   /** Short hash of the sender's Google account, never the address (since 1.5.0). */
   accountId?: string;
+  /** 1.10.0: when the cap frees a place again (the oldest counted send turns 24 hours old); null when not at the cap. */
+  capFreesAt?: string | null;
+  /** 1.10.0: Gmail refused a send for Google's daily quota; the next try is at this time. Null otherwise. */
+  googleLimitUntil?: string | null;
+  /** 1.10.0: the last full run of the 1-minute trigger (at least every 15 minutes while it works). */
+  lastRunAt?: string | null;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */

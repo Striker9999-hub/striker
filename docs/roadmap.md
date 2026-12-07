@@ -429,6 +429,43 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
       Edit, Remove/Restore, Pause/Resume from the side panel, both emails
       received, opt-out added the address to Exclusions.
 
+## Sender 1.10.0 – quotas and stopping · built 8 Dec 2026, not yet deployed
+
+Decided 8 Dec 2026 after the quota check (Google allows personal
+accounts 100 email recipients a day from scripts and 90 minutes a day of
+trigger run time).
+
+- [x] **Rolling cap:** the daily cap counts emails that reached Gmail in
+      the last 24 hours, not the calendar day (`countSendsLast24h`);
+      getStatus adds `capFreesAt`.
+- [x] **Google's limit:** a quota refusal keeps the row queued and holds
+      all sending for an hour (`GOOGLE_LIMIT_UNTIL`), with no pause and no
+      alert. It then retries after checking Gmail Sent. The status says
+      "Google's daily limit reached, continues automatically"; the test
+      email answers `google_limit`. `getRemainingDailyQuota()` isn't used,
+      because it needs the `script.send_mail` permission.
+- [x] **Lighter idle check:** each full run stores the next time anything
+      can happen (`logic/wake.ts`: gap, window, cap, Google's hold, stuck
+      rows; at most 15 minutes away). Until then a trigger run reads one
+      property. Every locked web app action, Set up and the menu Pause /
+      Resume clear it. A test shows the send times are identical to
+      running in full every minute.
+- [x] **QueueArchive:** once a day, sent and cancelled rows older than 14
+      days move from Queue to a new tab. Duplicate checks, contact
+      checks, listQueue, outcomes, bounces, counts and campaign deletion
+      read both tabs; Restore brings an archived cancelled row back.
+- [x] **Watchdog:** `lastRunAt` in getStatus. After 30 minutes without a
+      run while an email is due, Home, Settings and Show status warn,
+      with what to do.
+- [x] **Sheet menu:** Striker → Pause sending / Resume sending.
+- [x] **Uninstall page:** `docs/guide/stopping.md` opens after the
+      extension is removed.
+- [x] **GitHub release per sender version** (`sender-v<version>`, Code.js +
+      appsscript.json) by `.github/workflows/sender-release.yml`; the
+      setup step and the update steps link to it.
+- [ ] Deploy (clasp push, new web app version, reload the Sheet for the
+      menu) and live check.
+
 ## Planned
 
 - **Sender 1.5.0 (deployed 7 Dec 2026):** every email is

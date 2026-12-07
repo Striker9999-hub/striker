@@ -289,6 +289,8 @@ const scripted: Scenario = (rt, step) => {
   rt.sendBehaviours.push(...behaviours);
   ticks(rt, step, 40, "errors");
   step("show status quota", () => rt.call("strikerShowStatus"));
+  // 1.10.0: Google's quota holds sending for an hour without pausing; resume is a no-op then.
+  rt.now += HOUR;
   step("resume after quota", () => api(rt, "resume"));
   rt.sendBehaviours.push({ kind: "throw", message: "Authorization is required to perform that action." });
   ticks(rt, step, 12, "auth");
@@ -567,7 +569,12 @@ describe("rebuilt Apps Script bundle", () => {
   it("applies each intended fix exactly once", () => {
     if (INTENDED_FIXES.length === 0) expect(REFERENCE).toBe(REFERENCE_RAW);
     else expect(REFERENCE).not.toBe(REFERENCE_RAW);
-    for (const fix of INTENDED_FIXES) expect(REFERENCE).toContain(fix.to);
+    // Each fix's result is there right after it's applied (a later fix may rework an earlier one).
+    let out = REFERENCE_RAW;
+    for (const fix of INTENDED_FIXES) {
+      out = out.replace(fix.from, () => fix.to);
+      expect(out).toContain(fix.to);
+    }
   });
 
   it("matches reference/Code.js on the scripted scenario", { timeout: 180_000 }, () => {
@@ -598,7 +605,7 @@ describe("rebuilt Apps Script bundle", () => {
     const alerts = JSON.stringify(ref.final.alerts);
     for (const s of [
       "Paused by you.",
-      "sending limit",
+      "Google's daily limit reached, continues automatically",
       "authorization was revoked",
       "bounced",
       "Striker connection code",
@@ -606,7 +613,7 @@ describe("rebuilt Apps Script bundle", () => {
       "the /dev test URL",
       "isn't a web app URL",
       "isn't stored anywhere you can see",
-      "Sent today:",
+      "Sent in the last 24 hours:",
     ]) {
       expect(alerts).toContain(s);
     }
@@ -898,7 +905,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.9.0",
+        version: "1.10.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1131,7 +1138,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       const text = statusText(rt);
       expect(text).toContain("1 email may or may not have gone out.");
       expect(text).toContain("Paste your web app URL first.");
-      expect(text).toContain("Sent today: 1 of 40");
+      expect(text).toContain("Sent in the last 24 hours: 1 of 40");
     });
   });
 });
@@ -1148,7 +1155,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.9.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.10.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1296,7 +1303,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.9.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.10.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1474,22 +1481,23 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
       tickUntil(user, () => false, 10);
       expect(alerts(user)).toHaveLength(0);
 
-      // The 4th email hits Gmail's quota and is the 4th send today: the cap of 4 is reached.
+      // The 4th email hits an authorization error and is the 4th send today: the cap of 4 is reached.
+      // (Since 1.10.0 Google's quota no longer pauses, so an auth pause stands in.)
       const capped = ready(rebuilt, four());
       capped.setSetting("DAILY_SENDS", "4");
-      capped.sendBehaviours.push({ kind: "ok" }, { kind: "ok" }, { kind: "ok" }, { kind: "throw", message: "Service invoked too many times for one day: email." });
+      capped.sendBehaviours.push({ kind: "ok" }, { kind: "ok" }, { kind: "ok" }, { kind: "throw", message: "Authorization is required to perform that action." });
       tickUntil(capped, () => capped.props.get("PAUSED") === "true", 40);
-      expect(capped.props.get("PAUSE_REASON")).toBe("quota");
+      expect(capped.props.get("PAUSE_REASON")).toBe("auth");
       expect(alerts(capped)).toHaveLength(0);
       expect(capped.logs).toContain("pause alert: cap reached, not sent");
     });
 
-    it("follows a quota pause; a failed alert is logged uncertain and not retried", () => {
+    it("follows an auth pause; a failed alert is logged uncertain and not retried", () => {
       const rt = ready(rebuilt, four());
-      rt.sendBehaviours.push({ kind: "throw", message: "Service invoked too many times for one day: email." }, { kind: "throw", message: "Service invoked too many times" });
+      rt.sendBehaviours.push({ kind: "throw", message: "Authorization is required to perform that action." }, { kind: "throw", message: "Something odd happened" });
       tickUntil(rt, () => rt.props.get("PAUSED") === "true", 10);
-      expect(rt.props.get("PAUSE_REASON")).toBe("quota");
-      expect(logCodes(rt)).toEqual(expect.arrayContaining(["queued:quota", "sending:pause_alert", "uncertain:pause_alert"]));
+      expect(rt.props.get("PAUSE_REASON")).toBe("auth");
+      expect(logCodes(rt)).toEqual(expect.arrayContaining(["queued:auth", "sending:pause_alert", "uncertain:pause_alert"]));
       tickUntil(rt, () => false, 10);
       expect(logCodes(rt).filter((c) => c.endsWith("pause_alert"))).toHaveLength(2);
     });
@@ -2046,5 +2054,248 @@ describe("1.9.0: daily range, hard maximum 70", () => {
     expect(call(rt, "pushSettings", { dailySends: 70, dailySendsMin: 40 }).data.settings).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
     expect([setting(rt, "DAILY_SENDS_MIN"), setting(rt, "DAILY_SENDS")]).toEqual(["40", "70"]);
     expect(call(rt, "pushSettings", { dailySends: 25 }).data.settings).toMatchObject({ dailySends: 25, dailySendsMin: 25 });
+  });
+});
+
+describe("1.10.0: rolling cap, Google's limit, lighter idle check, archive, Sheet menu pause", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  const QUOTA = "Service invoked too many times for one day: email.";
+  /** Monday 16 Nov 2026, 09:00 in New York. */
+  const START = Date.UTC(2026, 10, 16, 14, 0);
+  const DAY = 24 * HOUR;
+
+  function fresh(code: string, cells: Record<string, string> = {}, seed = 101): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: START, seed });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    for (const [k, v] of Object.entries(cells)) rt.setSetting(k, v);
+    return rt;
+  }
+  const queue = (rt: GasRuntime, n: number, prefix = "r", over: Record<string, unknown> = {}) =>
+    call(rt, "addToQueue", {
+      batchId: `b${prefix}`,
+      approvedAt,
+      items: Array.from({ length: n }, (_, i) => item(`${prefix}${i}`, `${prefix}${i}@x.example`, over)),
+    });
+  function minutes(rt: GasRuntime, n: number, each?: () => void) {
+    for (let i = 0; i < n; i++) {
+      rt.now += MIN;
+      each?.();
+      rt.call("strikerTick");
+    }
+  }
+
+  describe("lighter idle check", () => {
+    it("sends at exactly the same times as running in full every minute", { timeout: 180_000 }, () => {
+      for (const seed of [1, 2]) {
+        const light = fresh(rebuilt, { DAILY_SENDS: "12", DAILY_SENDS_MIN: "12", GAP_MIN_MINUTES: "5", GAP_MAX_MINUTES: "20" }, seed);
+        const full = fresh(rebuilt, { DAILY_SENDS: "12", DAILY_SENDS_MIN: "12", GAP_MIN_MINUTES: "5", GAP_MAX_MINUTES: "20" }, seed);
+        light.now = full.now = START - 2 * HOUR; // before the window opens
+        queue(light, 30);
+        queue(full, 30);
+        const days = 36 * 60;
+        minutes(light, days);
+        minutes(full, days, () => full.props.delete("NEXT_RUN_AT"));
+        const times = (rt: GasRuntime) => toOthers(rt).map((m) => `${m.to} ${new Date(m.date).toISOString()}`);
+        expect(times(light).length).toBeGreaterThan(20);
+        expect(times(light)).toEqual(times(full));
+      }
+    });
+
+    it("idle runs only read the wake time; full runs happen at least every 15 minutes and record the last run", () => {
+      const rt = fresh(rebuilt);
+      rt.now = START + 9 * HOUR; // 18:00 New York, window closed
+      queue(rt, 2);
+      const full: number[] = [];
+      for (let i = 0; i < 120; i++) {
+        rt.now += MIN;
+        const before = rt.props.get("LAST_RUN_AT");
+        rt.call("strikerTick");
+        if (rt.props.get("LAST_RUN_AT") !== before) full.push(rt.now);
+      }
+      expect(full.length).toBeGreaterThanOrEqual(8);
+      expect(full.length).toBeLessThanOrEqual(10);
+      for (let i = 1; i < full.length; i++) expect(full[i]! - full[i - 1]!).toBeLessThanOrEqual(15 * MIN);
+      expect(call(rt, "getStatus").data.lastRunAt).toBe(new Date(full.at(-1)!).toISOString());
+    });
+
+    it("an action from the extension makes the next tick a full one", () => {
+      const rt = fresh(rebuilt);
+      rt.now = START + 9 * HOUR;
+      minutes(rt, 1);
+      expect(Number(rt.props.get("NEXT_RUN_AT"))).toBeGreaterThan(rt.now);
+      call(rt, "getStatus"); // read-only: keeps the wake time
+      expect(rt.props.has("NEXT_RUN_AT")).toBe(true);
+      call(rt, "addExclusion", { value: "@nope.example" });
+      expect(rt.props.has("NEXT_RUN_AT")).toBe(false);
+    });
+
+    it("Send now still goes out within a minute", () => {
+      const rt = fresh(rebuilt);
+      rt.now = START + 9 * HOUR; // outside the window
+      queue(rt, 1);
+      minutes(rt, 3);
+      expect(call(rt, "sendNow", { ids: ["r0"] }).ok).toBe(true);
+      minutes(rt, 1);
+      expect(toOthers(rt)).toHaveLength(1);
+    });
+
+    it("an edit made directly in the Sheet is picked up within 15 minutes", () => {
+      const rt = fresh(rebuilt);
+      queue(rt, 1);
+      rt.props.set("NEXT_SEND_AT", String(rt.now + 3 * HOUR)); // in the window, waiting for a long gap
+      minutes(rt, 2);
+      expect(rt.queueRows()[0]!.status).toBe("scheduled");
+      rt.setQueueCell(0, "subject", "#REF!");
+      let at = 0;
+      for (let i = 0; i < 16 && !at; i++) {
+        minutes(rt, 1);
+        if (rt.queueRows()[0]!.status === "skipped") at = i + 1;
+      }
+      expect(at).toBeGreaterThan(0);
+    });
+  });
+
+  describe("rolling 24-hour cap", () => {
+    it("counts the last 24 hours, so a late Send now batch delays the next morning", () => {
+      const rt = fresh(rebuilt, { DAILY_SENDS: "5", DAILY_SENDS_MIN: "5", GAP_MIN_MINUTES: "5", GAP_MAX_MINUTES: "5" });
+      queue(rt, 10);
+      rt.now = START + 7 * HOUR; // 16:00 New York, Monday
+      expect(call(rt, "sendNow", { ids: ["r0", "r1", "r2", "r3", "r4"] }).data.marked).toHaveLength(5);
+      minutes(rt, 50);
+      expect(toOthers(rt)).toHaveLength(5);
+      rt.now = START + DAY; // Tuesday 09:00: a new calendar day, but 5 went out in the last 24 hours (Monday 16:0x–16:2x)
+      minutes(rt, 60);
+      expect(toOthers(rt)).toHaveLength(5);
+      const status = call(rt, "getStatus").data;
+      expect(status).toMatchObject({ sentToday: 5, idleReason: "cap reached" });
+      const frees = Date.parse(status.capFreesAt);
+      expect(frees).toBe(toOthers(rt)[0]!.date + DAY);
+      rt.now = frees - 2 * MIN;
+      minutes(rt, 4);
+      expect(toOthers(rt)).toHaveLength(6);
+    });
+
+    it("no 24 hours ever hold more than the cap", { timeout: 120_000 }, () => {
+      const rt = fresh(rebuilt, { DAILY_SENDS: "8", DAILY_SENDS_MIN: "3", GAP_MIN_MINUTES: "5", GAP_MAX_MINUTES: "9" });
+      queue(rt, 60, "r", { recipientTimeZone: "Pacific/Auckland" });
+      queue(rt, 60, "s", { recipientTimeZone: "America/Los_Angeles" });
+      minutes(rt, 3 * 24 * 60);
+      const dates = toOthers(rt).map((m) => m.date);
+      expect(dates.length).toBeGreaterThan(15);
+      for (const d of dates) expect(dates.filter((x) => x > d - DAY && x <= d).length).toBeLessThanOrEqual(8);
+    });
+  });
+
+  describe("Google's daily limit", () => {
+    it("holds sending for an hour without pausing or alerting, then retries after checking Sent", () => {
+      const rt = fresh(rebuilt);
+      queue(rt, 2);
+      rt.sendBehaviours.push({ kind: "throw", message: QUOTA });
+      minutes(rt, 2);
+      expect(rt.props.get("PAUSED")).not.toBe("true");
+      expect(rt.queueRows()[0]).toMatchObject({ status: "queued", attempts: "1" });
+      const status = call(rt, "getStatus").data;
+      expect(status).toMatchObject({ paused: false, idleReason: "google limit" });
+      expect(Date.parse(status.googleLimitUntil)).toBe(rt.now - MIN + HOUR);
+      expect(rt.sent.filter((m) => m.subject === "Striker paused sending")).toHaveLength(0);
+      minutes(rt, 55);
+      expect(toOthers(rt)).toHaveLength(0);
+      rt.gmailQueries.length = 0;
+      minutes(rt, 10);
+      expect(toOthers(rt)[0]!.to).toBe("r0@x.example");
+      expect(rt.gmailQueries.some((q) => q.startsWith("in:sent to:r0@x.example"))).toBe(true); // NFR09 before the retry
+      expect(call(rt, "getStatus").data.googleLimitUntil).toBeNull();
+    });
+
+    it("the test email reports it; like any attempt, it counts toward the cap", () => {
+      const rt = fresh(rebuilt);
+      rt.sendBehaviours.push({ kind: "throw", message: QUOTA });
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "google_limit" });
+      expect(call(rt, "sendTestEmail")).toEqual({ ok: false, error: "google_limit" }); // held, not tried again
+      expect(rt.sent).toHaveLength(0);
+      expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 1, idleReason: "google limit" });
+      expect(rt.sheet("SendLog")!.data.slice(1).map((r) => r[3])).toEqual(["sending", "failed"]);
+    });
+  });
+
+  describe("QueueArchive", () => {
+    function withOldRows() {
+      const rt = fresh(rebuilt, { DAILY_SENDS: "10", DAILY_SENDS_MIN: "10", GAP_MIN_MINUTES: "5", GAP_MAX_MINUTES: "5" });
+      queue(rt, 3, "s", { campaignId: "old" });
+      queue(rt, 2, "c", { campaignId: "gone" });
+      call(rt, "cancel", { campaignId: "gone" });
+      minutes(rt, 20);
+      expect(toOthers(rt)).toHaveLength(3);
+      queue(rt, 1, "p", { campaignId: "new" });
+      call(rt, "pause"); // p0 stays queued: pending rows are never archived
+      return rt;
+    }
+
+    it("moves sent and cancelled rows older than 14 days, once a day, and keeps them readable", () => {
+      const rt = withOldRows();
+      rt.now += 13 * DAY;
+      minutes(rt, 30);
+      expect(rt.sheet("QueueArchive")!.data.length).toBe(1); // header only: not old enough
+      rt.now += 2 * DAY;
+      rt.props.delete("NEXT_RUN_AT");
+      minutes(rt, 1);
+      const archived = rt.sheet("QueueArchive")!.data.slice(1).map((r) => r[0]);
+      expect(archived.sort()).toEqual(["c0", "c1", "s0", "s1", "s2"]);
+      expect(rt.queueRows().map((r) => r.id)).toEqual(["p0"]);
+      expect(rt.logs.filter((l) => l.startsWith("archived"))).toEqual(["archived 5 rows"]);
+      minutes(rt, 30);
+      expect(rt.logs.filter((l) => l.startsWith("archived"))).toHaveLength(1);
+      // Still readable everywhere history is read.
+      expect(call(rt, "listQueue").data.items.map((i: { id: string }) => i.id).sort()).toEqual(["c0", "c1", "p0", "s0", "s1", "s2"]);
+      expect(call(rt, "getStatus").data.counts).toMatchObject({ sent: 3, skipped: 2 });
+      expect(call(rt, "getQueueItem", { id: "s0" }).data.to).toBe("s0@x.example");
+      expect(call(rt, "addToQueue", { batchId: "again", approvedAt, items: [item("s0", "s0@x.example")] }).data.duplicates).toEqual(["s0"]);
+      const checked = call(rt, "checkContacts", { emails: ["s1@x.example"] }).data;
+      expect(checked.matches).toEqual([expect.objectContaining({ email: "s1@x.example" })]);
+    });
+
+    it("Restore brings an archived cancelled row back to the Queue; deleting a campaign clears both tabs", () => {
+      const rt = withOldRows();
+      rt.now += 15 * DAY;
+      minutes(rt, 1);
+      expect(rt.sheet("QueueArchive")!.data.length).toBe(6);
+      expect(call(rt, "restoreQueued", { id: "c0" }).data).toMatchObject({ id: "c0", status: "queued" });
+      expect(rt.queueRows().map((r) => r.id)).toContain("c0");
+      expect(rt.sheet("QueueArchive")!.data.slice(1).map((r) => r[0])).not.toContain("c0");
+      expect(call(rt, "retryFailed", { id: "s0" }).error).toBe("not_retryable"); // archived row left alone
+      expect(rt.sheet("QueueArchive")!.data.slice(1).map((r) => r[0])).toContain("s0");
+      expect(call(rt, "deleteCampaign", { campaignId: "old" }).data.removedRows).toBe(3);
+      expect(rt.sheet("QueueArchive")!.data.slice(1).map((r) => r[0])).toEqual(["c1"]);
+    });
+  });
+
+  describe("Sheet menu: Pause sending and Resume sending", () => {
+    it("are in the menu and work like the extension's buttons", () => {
+      const rt = fresh(rebuilt);
+      rt.call("onOpen");
+      expect(JSON.stringify(rt.menus)).toContain("Pause sending");
+      expect(JSON.stringify(rt.menus)).toContain("Resume sending");
+      queue(rt, 3);
+      rt.call("strikerPause");
+      expect(call(rt, "getStatus").data).toMatchObject({ paused: true, pauseReason: "user" });
+      minutes(rt, 30);
+      expect(toOthers(rt)).toHaveLength(0);
+      rt.call("strikerResume");
+      expect(call(rt, "getStatus").data.paused).toBe(false);
+      expect(Number(rt.props.get("NEXT_SEND_AT"))).toBeGreaterThanOrEqual(rt.now + 5 * MIN); // the gap restarts
+      minutes(rt, 30);
+      expect(toOthers(rt).length).toBeGreaterThan(0);
+      expect(JSON.stringify(rt.alerts)).toContain("sending paused");
+    });
+
+    it("Resume says so when nothing is paused", () => {
+      const rt = fresh(rebuilt);
+      rt.call("strikerResume");
+      expect(JSON.stringify(rt.alerts.at(-1))).toContain("isn't paused");
+    });
   });
 });

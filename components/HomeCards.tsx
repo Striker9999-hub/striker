@@ -9,7 +9,7 @@ import { UpdateBanner } from "@/components/UpdateBanner";
 import { Chip, Icon, ProgressBar } from "@/components/ui";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
-import { AUTHORIZATION_HELP, statusLine } from "@/shared/statusText";
+import { AUTHORIZATION_HELP, sentCountLabel, statusLine, watchdogWarning } from "@/shared/statusText";
 import type { ContactOutcomes, QueueItemView, SenderStatus } from "@/shared/types";
 import { openApp } from "@/utils/appNav";
 import { canResume, PAUSE_GUIDANCE, REFRESH_MS, resumeConfirmation, senderCall, supportsCampaigns, updateBadge } from "@/utils/campaign";
@@ -64,10 +64,15 @@ export function SendingView(props: {
       </p>
       {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
       <p>
-        Sent today: {status.sentToday} of {status.dailyCap}
+        {sentCountLabel(status)}: {status.sentToday} of {status.dailyCap}
       </p>
-      <ProgressBar value={status.sentToday} max={status.dailyCap} label="Sent today" />
+      <ProgressBar value={status.sentToday} max={status.dailyCap} label={sentCountLabel(status)} />
       {props.extra}
+      {watchdogWarning(status, new Date()) && (
+        <div className="notice" role="alert">
+          {watchdogWarning(status, new Date())}
+        </div>
+      )}
       {status.needsAuthorization && (
         <div className="notice" role="note">
           {AUTHORIZATION_HELP}

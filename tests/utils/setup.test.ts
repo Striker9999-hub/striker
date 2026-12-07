@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appUrl } from "@/utils/appNav";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import {
@@ -7,6 +7,8 @@ import {
   markSetupComplete,
   onInstalled,
   recordStartingCap,
+  setUninstallPage,
+  UNINSTALL_URL,
   saveSetupStep,
   setupProgressItem,
   startingCapItem,
@@ -65,5 +67,21 @@ describe("onInstalled", () => {
     await markSetupComplete(await loadSetupProgress());
     await onInstalled({ reason: "install" });
     expect(await openTabs()).toEqual([]);
+  });
+});
+
+describe("uninstall page", () => {
+  it("points Chrome at the stopping guide, with no data in the URL", async () => {
+    const set = vi.fn(async () => undefined);
+    (browser.runtime as unknown as { setUninstallURL: unknown }).setUninstallURL = set;
+    await setUninstallPage();
+    expect(set).toHaveBeenCalledWith(UNINSTALL_URL);
+    expect(UNINSTALL_URL).toMatch(/\/docs\/guide\/stopping\.md$/);
+    expect(UNINSTALL_URL).not.toContain("?");
+  });
+
+  it("never throws when the browser refuses", async () => {
+    (browser.runtime as unknown as { setUninstallURL: unknown }).setUninstallURL = () => Promise.reject(new Error("no"));
+    await expect(setUninstallPage()).resolves.toBeUndefined();
   });
 });

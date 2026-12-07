@@ -1,6 +1,6 @@
 # User guide: plan
 
-Status: **plan only** (8 Dec 2026). No page here is written yet except
+Status: **plan** (8 Dec 2026). Written so far: `stopping.md`, and
 `../setup-guide.md`, which becomes `setup.md`. The in-app help panel and
 screenshots are planned in [in-app-help.md](in-app-help.md); the list of
 screenshots is [screenshots.md](screenshots.md).
@@ -31,7 +31,7 @@ screenshots is [screenshots.md](screenshots.md).
 | `deliverability.md` | Getting your emails delivered | Ramp-up: start at 5–10 a day for the first week and raise slowly; never jump to the max on a new or quiet account. Complaint rate: why "Report spam" matters more than anything else, and what keeps it low (relevant people, a real reason to write, the opt-out line). One link at most, no images, no attachments (Striker sends plain text plus a matching simple HTML copy). Bounces: what they are, why Striker pauses after too many, cleaning a list. Friend testing: send to 2–3 friends on Gmail and Outlook first, ask them to check the inbox, spam and Promotions, and to reply. |
 | `contacts.md` | Contacts and CSV files | The columns Striker reads, an example file, how duplicates and excluded addresses are handled, lists, ticks, "left out of this campaign" (ticks kept), the do-not-contact list. |
 | `templates.md` | Writing a template | Placeholders, the subject line, length, the opt-out line (can be reworded, never removed), what the AI step does and doesn't change, examples of a good and a weak first line. |
-| `limits.md` | Limits explained | Three groups: **Striker's caps** (daily range with one random total a day, hard max 70, random gap of at least 5 minutes, Mon–Fri 09:00–17:00 in the recipient's time zone, 3 test emails a day, which all count toward the daily total; Send now skips only the window and the random gap). **Google's quotas** (personal Gmail: 100 recipients a day from scripts, 90 minutes a day of trigger run time; Workspace is higher; what Striker does when one is reached). **AI quotas** (free Gemini limits per minute and per day, what "busy" means, the backup model, paid options later). Each with "why this limit exists". |
+| `limits.md` | Limits explained | Three groups: **Striker's caps** (daily range with one random total a day, hard max 70, counted over any 24 hours since sender 1.10.0, random gap of at least 5 minutes, Mon–Fri 09:00–17:00 in the recipient's time zone, 3 test emails a day, which all count toward the daily total; Send now skips only the window and the random gap). **Google's quotas** (personal Gmail: 100 recipients a day from scripts, 90 minutes a day of trigger run time; Workspace is higher. Since 1.10.0 Striker waits out Google's email limit by itself, keeps idle trigger runs to a single property read, and moves old rows to QueueArchive; the watchdog warns if the trigger stops). **AI quotas** (free Gemini limits per minute and per day, what "busy" means, the backup model, paid options later). Each with "why this limit exists". |
 | `privacy.md` | Privacy and your data | The privacy policy (M11 §5 of `../m11-polish-design.md`): no Striker server, what stays in the browser, what's in your Sheet and Gmail, what goes to the AI provider (and the free-tier notice), per-site access, how to delete everything. This page is also the store's privacy policy URL. |
 | `legal.md` | Legal basics (not legal advice) | What usually applies to one-to-one job-search emails: identify yourself, a working opt-out, honour it fast (the do-not-contact list), don't buy lists, no misleading subject lines; short notes on CAN-SPAM, GDPR/UK GDPR legitimate interest and Canada's CASL; "check your own country's rules". Clearly marked "not legal advice" at the top. |
 | `troubleshooting.md` | Troubleshooting | Organised by what you see: "Not connected", "needs permission", the unverified-app warning, sending paused (bounces, Google quota, permission), "waiting for gap" or "outside window", an email marked "uncertain", the AI is busy or the key is rejected, no Striker menu in the Sheet. Each entry: what it means → what to do → Learn more. |
@@ -41,35 +41,17 @@ screenshots is [screenshots.md](screenshots.md).
 
 ### Stopping and uninstalling (`stopping.md`)
 
-This page matters most for safety, so it is planned in full.
+**Written** (8 Dec 2026) because the uninstall page needs it:
+[stopping.md](stopping.md). It covers pausing in Striker or from the
+Sheet's Striker menu, turning the sender off (delete the `strikerTick`
+trigger), removing everything, and what stays afterwards.
 
-**Removing the extension does not stop emails already in the queue.** The
-sender is a script in your own Google account that runs every minute
-whether Chrome is open or not.
-
-- **To pause:** Striker → Send & track → Pause. Nothing is sent until you
-  resume. Queued emails stay queued.
-- **To stop for good (keep the Sheet):** in Striker, cancel the queued
-  emails, then remove the extension. Or, without the extension: open the
-  Sheet → Extensions → Apps Script → Triggers (clock icon) → delete the
-  `strikerTick` trigger. Nothing runs after that. Setup / repair would
-  install it again.
-- **To remove everything:**
-  1. Delete the trigger (above).
-  2. Delete the Sheet. Its script goes with it.
-  3. Remove the script's access in your Google account
-     (myaccount.google.com → Security → Third-party connections).
-  4. In Striker, Settings → Delete all data, then remove the extension.
-- **What is left afterwards:** emails already sent stay in Gmail Sent.
-  The send log disappears with the Sheet.
-
-Two app changes would make this simpler. They are proposed for M11 and
-not built:
-- **An uninstall page.** `browser.runtime.setUninstallURL` (no permission
-  needed) opens `stopping.md` on Pages right after the extension is
-  removed. The URL carries no data.
-- **A "Pause sending" item in the Sheet's Striker menu.** This is a sender
-  change, so the user can pause without the extension.
+Both app changes it needed are built (sender 1.10.0):
+- **Uninstall page.** `browser.runtime.setUninstallURL` (no permission
+  needed) opens `stopping.md` right after the extension is removed. The
+  URL carries no data. For now it's the GitHub copy; it moves to Pages
+  with the guide.
+- **"Pause sending" and "Resume sending"** in the Sheet's Striker menu.
 
 ## Where each page appears in the app
 
@@ -111,8 +93,8 @@ end with a link to the full page.
 ## Order of work
 
 1. Move `docs/setup-guide.md` to `setup.md` (with a pointer at the old
-   path); write `stopping.md` and `limits.md` first, because they cover
-   the safety facts.
+   path); write `limits.md` first, because it covers the safety facts
+   (`stopping.md` is done).
 2. `quick-start.md`, `troubleshooting.md`, `privacy.md`.
 3. The rest.
 4. Pages workflow, then the app links (Learn more, welcome page, uninstall

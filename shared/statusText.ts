@@ -60,7 +60,7 @@ export function isSameDayIn(iso: string | null | undefined, now: Date, timeZone:
 
 export type StatusForText = Pick<
   SenderStatus,
-  "paused" | "pauseReason" | "idleReason" | "nextSendAt" | "sentToday" | "dailyCap" | "window"
+  "paused" | "pauseReason" | "idleReason" | "nextSendAt" | "sentToday" | "dailyCap" | "window" | "capFreesAt" | "googleLimitUntil"
 >;
 
 /**
@@ -80,7 +80,15 @@ export function statusLine(s: StatusForText, opts: { timeZone?: string; windowTi
     case "outside window":
       return `Waiting for the sending window (${formatWindow(s.window, opts.windowTimeZone ?? false)}).`;
     case "cap reached":
-      return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+      // 1.10.0 counts the last 24 hours and says when a place frees up; older senders count the calendar day.
+      if (s.capFreesAt === undefined) return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+      return s.capFreesAt
+        ? `Daily limit reached (${s.sentToday}/${s.dailyCap} in the last 24 hours). Continues at ${formatClock(s.capFreesAt, opts.timeZone)}.`
+        : `Daily limit reached (${s.sentToday}/${s.dailyCap} in the last 24 hours).`;
+    case "google limit":
+      return s.googleLimitUntil
+        ? `Google's daily limit reached, continues automatically (next try at ${formatClock(s.googleLimitUntil, opts.timeZone)}).`
+        : "Google's daily limit reached, continues automatically.";
     case "nothing queued":
       return "Nothing to send.";
     case "paused":
@@ -88,9 +96,47 @@ export function statusLine(s: StatusForText, opts: { timeZone?: string; windowTi
   }
 }
 
+/** "Sent in the last 24 hours" for 1.10.0 senders (rolling cap), "Sent today" for older ones. */
+export function sentCountLabel(s: Pick<SenderStatus, "capFreesAt">): string {
+  return s.capFreesAt === undefined ? "Sent today" : "Sent in the last 24 hours";
+}
+
 /** NFR09 warning, or null when nothing is uncertain. */
 export function uncertainWarning(uncertain: number): string | null {
   if (uncertain <= 0) return null;
   const n = uncertain === 1 ? "1 email" : `${uncertain} emails`;
   return `${n} may or may not have gone out. Striker won't retry them. Check Gmail Sent, then mark them in the Queue tab.`;
+}
+
+/** 1.10.0: no full run for this long while emails wait means the trigger stopped. */
+export const WATCHDOG_MINUTES = 30;
+
+function duration(minutes: number): string {
+  if (minutes < 120) return `${minutes} minutes`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
+}
+
+/**
+ * 1.10.0 watchdog: the sender records each full run (at least every 15
+ * minutes while its trigger works). No run for WATCHDOG_MINUTES while an
+ * email is due or waiting for its gap means the trigger stopped. Null for
+ * senders that don't report lastRunAt.
+ */
+export function watchdogWarning(
+  s: Pick<SenderStatus, "paused" | "idleReason" | "lastRunAt">,
+  now: Date,
+): string | null {
+  if (s.paused || !s.lastRunAt) return null;
+  if (s.idleReason !== null && s.idleReason !== "waiting for gap") return null;
+  const at = Date.parse(s.lastRunAt);
+  if (Number.isNaN(at)) return null;
+  const minutes = Math.floor((now.getTime() - at) / 60_000);
+  if (minutes < WATCHDOG_MINUTES) return null;
+  return (
+    `The sender hasn't run for ${duration(minutes)}, and emails are waiting. ` +
+    "Open your Sheet → Striker → Set up / repair to restart its timer. " +
+    "If it still doesn't run, open Extensions → Apps Script → Executions and look for errors: " +
+    "Google may have stopped it for today after too much run time."
+  );
 }

@@ -4,7 +4,7 @@ import { ConnectForm } from "@/components/ConnectForm";
 import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
 import { useConfirm } from "@/components/Dialog";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
-import { AUTHORIZATION_HELP, statusLine, uncertainWarning } from "@/shared/statusText";
+import { AUTHORIZATION_HELP, sentCountLabel, statusLine, uncertainWarning, watchdogWarning } from "@/shared/statusText";
 import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { isSenderVersionSupported, maskDeploymentId, maskSecret } from "@/utils/connection";
 
@@ -51,6 +51,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
   const version = status?.version ?? sender.lastCheck?.version;
   const needsUpdate = status !== null && !isSenderVersionSupported(status.version);
   const warning = status ? uncertainWarning(status.counts.uncertain) : null;
+  const stopped = status ? watchdogWarning(status, new Date()) : null;
 
   return (
     <section aria-labelledby={`${id}-h`}>
@@ -77,7 +78,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
           <>
             <dt>Status</dt>
             <dd>{statusLine(status)}</dd>
-            <dt>Sent today</dt>
+            <dt>{sentCountLabel(status)}</dt>
             <dd>
               {status.sentToday} of {status.dailyCap}
             </dd>
@@ -91,6 +92,11 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
       {warning && (
         <p className="warning" role="status">
           {warning}
+        </p>
+      )}
+      {stopped && (
+        <p className="warning" role="alert">
+          {stopped}
         </p>
       )}
       {status?.needsAuthorization && (

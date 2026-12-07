@@ -11,6 +11,10 @@ const KEY = {
   pausedAt: "PAUSED_AT",
   alertedPauseAt: "ALERTED_PAUSE_AT",
   dailySeed: "DAILY_SEED",
+  nextRunAt: "NEXT_RUN_AT",
+  lastRunAt: "LAST_RUN_AT",
+  googleLimitUntil: "GOOGLE_LIMIT_UNTIL",
+  archivedOn: "ARCHIVED_ON",
 } as const;
 
 const PAUSE_REASONS: readonly string[] = ["user", "quota", "auth", "bounces"] satisfies PauseReason[];
@@ -88,4 +92,46 @@ export function getDailySeed(): string {
   const seed = Utilities.getUuid();
   props().setProperty(KEY.dailySeed, seed);
   return seed;
+}
+
+/**
+ * 1.10.0 lighter idle check: the trigger skips its full run until this time.
+ * Missing means a full run is due.
+ */
+export function getNextRunAt(): number | null {
+  return readMs(KEY.nextRunAt);
+}
+
+/** Records a full run (the watchdog's last run) and when the next one is due; null = next minute. */
+export function finishRun(nowMs: number, nextRunAtMs: number | null): void {
+  props().setProperty(KEY.lastRunAt, String(nowMs));
+  if (nextRunAtMs === null) props().deleteProperty(KEY.nextRunAt);
+  else props().setProperty(KEY.nextRunAt, String(nextRunAtMs));
+}
+
+/** Anything that changes the queue, settings or pause state makes the next trigger run a full one. */
+export function wakeNow(): void {
+  props().deleteProperty(KEY.nextRunAt);
+}
+
+export function getLastRunAt(): number | null {
+  return readMs(KEY.lastRunAt);
+}
+
+/** 1.10.0: Gmail refused a send for Google's daily quota: hold sending until then. */
+export function getGoogleLimitUntil(): number | null {
+  return readMs(KEY.googleLimitUntil);
+}
+
+export function holdForGoogleLimit(untilMs: number): void {
+  props().setProperty(KEY.googleLimitUntil, String(untilMs));
+}
+
+/** 1.10.0: the day key the Queue was last archived, so it happens once a day. */
+export function getArchivedOn(): string | null {
+  return props().getProperty(KEY.archivedOn);
+}
+
+export function setArchivedOn(day: string): void {
+  props().setProperty(KEY.archivedOn, day);
 }

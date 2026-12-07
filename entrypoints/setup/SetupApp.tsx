@@ -9,7 +9,7 @@ import { WEBAPP_URL_HELP, webAppUrlProblem } from "@/shared/connection";
 import { DEFAULT_DAILY_SENDS, MAX_DAILY_SENDS } from "@/shared/limits";
 import { AUTHORIZATION_HELP, formatClock, isSameDayIn } from "@/shared/statusText";
 import type { TestEmailResult } from "@/shared/types";
-import { describeSettings, isSenderVersionSupported, loadSender } from "@/utils/connection";
+import { describeSettings, isSenderVersionSupported, loadSender, senderReleaseUrl } from "@/utils/connection";
 import { type SenderError, callSender } from "@/utils/sender";
 import { loadSendSettings, saveSendSettings } from "@/utils/settings";
 import {
@@ -166,7 +166,7 @@ function Welcome({ next, skipTo }: StepProps) {
 }
 
 /** Sheet tab names the sender uses; Set up / repair creates any that are missing. */
-export const SHEET_TABS = ["Settings", "Queue", "SendLog", "Exclusions", "Outcomes", "Contacted"] as const;
+export const SHEET_TABS = ["Settings", "Queue", "SendLog", "Exclusions", "Outcomes", "Contacted", "QueueArchive"] as const;
 
 function CopySheet({ next, skipTo }: StepProps) {
   const url = templateCopyUrl();
@@ -208,6 +208,12 @@ function AddScript({ next }: StepProps) {
         <li>In your Sheet, open Extensions → Apps Script. A script editor opens, attached to this Sheet.</li>
         <li>Replace everything in Code.gs with the sender script (Code.js), and the project's appsscript.json with Striker's, then click Save.</li>
       </ol>
+      <p>
+        <a href={senderReleaseUrl()} target="_blank" rel="noreferrer">
+          Download the sender's two files
+        </a>{" "}
+        (from Striker's GitHub releases).
+      </p>
       <LearnMore>
         <p>
           The script must be opened from the Sheet (Extensions → Apps Script), not created on its own at script.google.com, or it can't reach the Sheet.
@@ -330,7 +336,7 @@ function GetCode({ next }: StepProps) {
 export const SETUP_FAQ: readonly { q: string; a: string }[] = [
   {
     q: "Does installing the extension create anything in my Google account?",
-    a: "No. The Sheet and its script are things you create or copy yourself. The tabs (Settings, Queue, SendLog, Exclusions, Outcomes, Contacted) are created when you run Striker → Set up / repair in the Sheet.",
+    a: "No. The Sheet and its script are things you create or copy yourself. The tabs (Settings, Queue, SendLog, Exclusions, Outcomes, Contacted, QueueArchive) are created when you run Striker → Set up / repair in the Sheet.",
   },
   { q: "Does the Sheet's name matter?", a: "No. Name it anything. Keep the tab names as Striker made them: the sender looks tabs up by name." },
   { q: "Can I create the tabs myself?", a: "You don't need to. Set up / repair creates any missing tab and header, and running it again repairs them without touching your data." },
@@ -545,7 +551,7 @@ function AiKey({ next }: StepProps) {
 
 const UNSURE: ReadonlySet<SenderError["kind"]> = new Set(["offline", "unreadable", "timeout", "send_failed", "internal_error", "other"]);
 /** Refusals after which a test email from earlier today may be what the user needs (status is re-read). */
-const REFUSED_TODAY: ReadonlySet<SenderError["kind"]> = new Set(["test_limit_reached", "cap_reached"]);
+const REFUSED_TODAY: ReadonlySet<SenderError["kind"]> = new Set(["test_limit_reached", "cap_reached", "google_limit"]);
 
 function TestEmail({ conn, next }: StepProps) {
   const [busy, setBusy] = useState(false);

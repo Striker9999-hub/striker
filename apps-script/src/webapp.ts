@@ -16,7 +16,8 @@ import {
 import { bouncedRecipients } from "./logic/bounces";
 import { type RowChange, editRow, removeRow, resolveRow, restoreRow, retryRow } from "./logic/manage";
 import { type OutcomeEntry, changeEntries, foldOutcomes, isOutcome } from "./logic/outcomes";
-import { capReached, countSendsToday } from "./logic/cap";
+import { capFreesAtMs, capReached, countSendsLast24h } from "./logic/cap";
+import { GOOGLE_LIMIT_RETRY_MS, classifyError } from "./logic/errors";
 import { checkContacts, contactMatches } from "./logic/contactCheck";
 import { KEEP_SEND_LINES_MS, foldContacted, logLineGoes, outcomeLineGoes, parseDeleteRequest, planDelete } from "./logic/deleteCampaign";
 import { isValidEmail, normalizeEmail } from "../../shared/email";
@@ -24,6 +25,7 @@ import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
 import { idleReason } from "./logic/plan";
 import { buildQueueRows, countByStatus } from "./logic/queue";
+import { withArchive } from "./logic/archive";
 import { type LogEntry, type QueueRow, isPending } from "./logic/rows";
 import { secretsMatch } from "./logic/secret";
 import { clearSendNow, isSendNow, markSendNow, parseIds, planSendNow } from "./logic/sendNow";
@@ -52,8 +54,11 @@ import {
   readExclusions,
   readLog,
   readOutcomes,
+  readAllQueue,
+  readArchive,
   readQueue,
   readSettings,
+  unarchiveQueueRow,
   userTimeZone,
   writeQueueRow,
   writeSettings,
@@ -130,7 +135,7 @@ export function handleRequest(body: string): ApiResponse {
   // Read-only like getStatus, so no lock (M4 design §5.4).
   if (action === "checkContacts") {
     try {
-      const checked = checkContacts(request.payload, readQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
+      const checked = checkContacts(request.payload, readAllQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
       if ("error" in checked) return { ok: false, error: checked.error };
       console.log(`checked contacts: ${checked.result.matches.length} matches`);
       return { ok: true, data: checked.result };
@@ -154,6 +159,8 @@ export function handleRequest(body: string): ApiResponse {
   if (!lock.tryLock(10_000)) return { ok: false, error: "busy" };
   try {
     const now = new Date();
+    // 1.10.0: every locked action may change what the trigger should do, so its next run is a full one.
+    state.wakeNow();
     switch (action) {
       case "addToQueue":
         return addToQueue(request.payload, now);
@@ -206,7 +213,8 @@ export function handleRequest(body: string): ApiResponse {
 }
 
 function addToQueue(payload: unknown, now: Date): ApiResponse {
-  const existing = new Set(readQueue().map((r) => r.id));
+  // 1.10.0: archived ids count too, so an old email is never queued twice.
+  const existing = new Set(readAllQueue().map((r) => r.id));
   const built = buildQueueRows(payload, existing, readExclusions(), now, sha256Hex);
   if ("error" in built) return { ok: false, error: built.error };
   appendQueueRows(built.rows);
@@ -282,7 +290,7 @@ function payloadId(payload: unknown): string | null {
 function listQueue(): ApiResponse<ListQueueResult> {
   const now = new Date();
   const timeZone = userTimeZone();
-  const items = readQueue().map((row) => view(row, now, timeZone));
+  const items = readAllQueue().map((row) => view(row, now, timeZone));
   const outcomes = [...foldOutcomes(readOutcomes()).values()];
   return { ok: true, data: { items, outcomes } };
 }
@@ -290,7 +298,7 @@ function listQueue(): ApiResponse<ListQueueResult> {
 function getQueueItem(payload: unknown): ApiResponse<QueueItemFull> {
   const id = payloadId(payload);
   if (id === null) return { ok: false, error: "invalid_id" };
-  const row = readQueue().find((r) => r.id === id);
+  const row = readAllQueue().find((r) => r.id === id);
   if (!row) return { ok: false, error: "not_found" };
   const { contentHash: _hash, ...rest } = row;
   return { ok: true, data: { ...rest, sendNowAt: view(row).sendNowAt } };
@@ -300,7 +308,7 @@ function getQueueItem(payload: unknown): ApiResponse<QueueItemFull> {
 function checkSent(payload: unknown): ApiResponse {
   const id = payloadId(payload);
   if (id === null) return { ok: false, error: "invalid_id" };
-  const row = readQueue().find((r) => r.id === id);
+  const row = readAllQueue().find((r) => r.id === id);
   if (!row) return { ok: false, error: "not_found" };
   return { ok: true, data: { found: foundInSent(row.to, row.subject, Date.parse(row.approvedAt) || 0) } };
 }
@@ -311,10 +319,13 @@ function changeRow(payload: unknown, change: (row: QueueRow) => RowChange, now: 
   if (id === null) return { ok: false, error: "invalid_id" };
   const rows = readQueue();
   const index = rows.findIndex((r) => r.id === id);
-  if (index < 0) return { ok: false, error: "not_found" };
-  const result = change(rows[index]);
+  // 1.10.0: an archived row (sent or cancelled long ago) goes back to the Queue only if the change applies.
+  const archived = index < 0 ? readAllQueue().find((r) => r.id === id) : undefined;
+  if (index < 0 && !archived) return { ok: false, error: "not_found" };
+  const result = change(archived ?? rows[index]);
   if ("error" in result) return result.message ? { ok: false, error: `${result.error}: ${result.message}` } : { ok: false, error: result.error };
-  writeQueueRow(index, result.row);
+  if (archived) unarchiveQueueRow(result.row);
+  else writeQueueRow(index, result.row);
   appendLog({ timestamp: now.toISOString(), queueId: id, to: result.row.to, status: result.log.status, code: result.log.code });
   console.log(`${result.log.code} ${id}`);
   return { ok: true, data: view(result.row, now) };
@@ -328,7 +339,7 @@ function recordOutcome(payload: unknown, now: Date): ApiResponse<RecordOutcomeRe
   if (!isOutcome(outcome)) return { ok: false, error: "invalid_outcome" };
   if (action !== "add" && action !== "remove") return { ok: false, error: "invalid_action" };
   const to = normalizeEmail(payload.to);
-  const rows = readQueue().filter((r) => normalizeEmail(r.to) === to);
+  const rows = readAllQueue().filter((r) => normalizeEmail(r.to) === to);
   if (rows.length === 0) return { ok: false, error: "not_found" };
   const campaignId = typeof payload.campaignId === "string" && payload.campaignId.length <= 100 ? payload.campaignId : rows[rows.length - 1].campaignId;
   const current = foldOutcomes(readOutcomes()).get(to)?.outcomes ?? [];
@@ -355,7 +366,7 @@ function recordOutcome(payload: unknown, now: Date): ApiResponse<RecordOutcomeRe
 
 /** M7 §8: sent recipients named in a recent bounce are recorded once as bounced and excluded (C10). */
 function syncBounces(now: Date): ApiResponse {
-  const rows = readQueue();
+  const rows = readAllQueue();
   const lastSent = new Map<string, QueueRow>();
   for (const r of rows) if (r.status === "sent") lastSent.set(normalizeEmail(r.to), r);
   const known = foldOutcomes(readOutcomes());
@@ -382,7 +393,7 @@ function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaign
   const request = parseDeleteRequest(payload);
   if ("error" in request) return { ok: false, error: request.error };
   const { campaignId, forget } = request;
-  const plan = planDelete(readQueue(), campaignId);
+  const plan = planDelete(readAllQueue(), campaignId);
   if ("error" in plan) return { ok: false, error: plan.error };
 
   const addresses = new Set(plan.addresses);
@@ -390,7 +401,8 @@ function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaign
   else if (plan.emailed.length > 0) appendContacted(plan.emailed);
 
   const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);
-  const removedRows = deleteRowsWhere(TABS.queue, (r) => r.campaignId === campaignId);
+  const removedRows =
+    deleteRowsWhere(TABS.queue, (r) => r.campaignId === campaignId) + deleteRowsWhere(TABS.archive, (r) => r.campaignId === campaignId);
   let keptLogLines = 0;
   const removedLogLines = deleteRowsWhere(TABS.log, (e) => {
     const goes = logLineGoes(e as LogEntry, plan.ids, now);
@@ -399,7 +411,7 @@ function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaign
   });
   deleteRowsWhere(TABS.outcomes, (e) => outcomeLineGoes(e as unknown as OutcomeEntry, plan.orphans));
 
-  const contacts = contactMatches(plan.addresses, readQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
+  const contacts = contactMatches(plan.addresses, readAllQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
   console.log(`campaign deleted: ${removedRows} rows, ${removedLogLines} log lines, ${keptLogLines} kept, forget=${forget}`);
   return {
     ok: true,
@@ -428,7 +440,7 @@ function sendNow(payload: unknown, now: Date): ApiResponse<SendNowResult> {
   const rows = readQueue();
   const timeZone = userTimeZone();
   const settings = parseSettings(readSettings());
-  const plan = planSendNow(rows, request.ids, countSendsToday(readLog(), now, timeZone), todaysCap(settings, now, timeZone), now, timeZone);
+  const plan = planSendNow(rows, request.ids, countSendsLast24h(readLog(), now), todaysCap(settings, now, timeZone), now, timeZone);
   const items: QueueItemView[] = [];
   for (const index of plan.mark) {
     const before = rows[index];
@@ -495,9 +507,11 @@ function sendTestEmail(now: Date): ApiResponse {
   const settings = parseSettings(readSettings());
   const log = readLog();
   const timeZone = userTimeZone();
-  if (capReached(countSendsToday(log, now, timeZone), todaysCap(settings, now, timeZone))) {
+  if (capReached(countSendsLast24h(log, now), todaysCap(settings, now, timeZone))) {
     return { ok: false, error: "cap_reached" };
   }
+  const hold = state.getGoogleLimitUntil();
+  if (hold !== null && now.getTime() < hold) return { ok: false, error: "google_limit" };
   const testsToday = countTestEmailsToday(log, now, timeZone);
   if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: "test_limit_reached" };
   const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };
@@ -505,7 +519,14 @@ function sendTestEmail(now: Date): ApiResponse {
   const email = buildTestEmail();
   try {
     sendEmail(to, email.subject, email.body);
-  } catch {
+  } catch (error) {
+    // 1.10.0: Google's quota means it wasn't sent; sending holds and continues by itself.
+    if (classifyError(error) === "quota") {
+      appendLog({ ...entry, status: "failed" });
+      state.holdForGoogleLimit(now.getTime() + GOOGLE_LIMIT_RETRY_MS);
+      console.log("test email refused: google limit");
+      return { ok: false, error: "google_limit" };
+    }
     appendLog({ ...entry, status: "uncertain" });
     console.log("test email failed");
     return { ok: false, error: "send_failed" };
@@ -523,10 +544,15 @@ export function getStatus(now: Date): SenderStatus {
   const log = readLog();
   const timeZone = userTimeZone();
   const { sendWindow } = settings.send;
+  const dailyCap = todaysCap(settings, now, timeZone);
+  const hold = state.getGoogleLimitUntil();
+  const googleLimitUntil = hold !== null && now.getTime() < hold ? hold : null;
+  const capFrees = capFreesAtMs(log, now, dailyCap);
+  const lastRun = state.getLastRunAt();
   return {
-    counts: countByStatus(rows),
-    sentToday: countSendsToday(log, now, timeZone),
-    dailyCap: todaysCap(settings, now, timeZone),
+    counts: countByStatus(withArchive(rows, readArchive())),
+    sentToday: countSendsLast24h(log, now),
+    dailyCap,
     paused,
     pauseReason: paused ? state.getPauseReason() : null,
     nextSendAt: next === null ? null : new Date(next).toISOString(),
@@ -541,7 +567,8 @@ export function getStatus(now: Date): SenderStatus {
       rows,
       exclusions: readExclusions(),
       digest: sha256Hex,
-      dailyCap: todaysCap(settings, now, timeZone),
+      dailyCap,
+      googleLimitUntilMs: googleLimitUntil,
     }),
     window: {
       days: [...sendWindow.days],
@@ -557,6 +584,9 @@ export function getStatus(now: Date): SenderStatus {
     lastTestEmailAt: lastTestEmailAt(log),
     alertEmail: settings.alertEmail,
     ...accountIdField(),
+    capFreesAt: capFrees === null ? null : new Date(capFrees).toISOString(),
+    googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),
+    lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),
   };
 }
 

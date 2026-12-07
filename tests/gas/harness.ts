@@ -357,6 +357,7 @@ export class GasRuntime {
         getScriptProperties: () => ({
           getProperty: (k: string) => (host.props.has(k) ? host.props.get(k)! : null),
           setProperty: (k: string, v: string) => void host.props.set(k, String(v)),
+          deleteProperty: (k: string) => void host.props.delete(k),
           setProperties: (o: Record<string, string>) => {
             for (const [k, v] of Object.entries(o)) host.props.set(k, String(v));
           },
@@ -365,6 +366,9 @@ export class GasRuntime {
       LockService: {
         getScriptLock: () => ({
           tryLock: () => host.lockAvailable,
+          waitLock: () => {
+            if (!host.lockAvailable) throw new host.ctxError("Lock timeout: another process was holding the lock for too long.");
+          },
           releaseLock: () => undefined,
         }),
       },

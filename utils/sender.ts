@@ -70,6 +70,7 @@ export type SenderErrorKind =
   | "internal_error"
   | "cap_reached"
   | "test_limit_reached"
+  | "google_limit"
   | "send_failed"
   | "no_owner_email"
   | "invalid_settings"
@@ -185,6 +186,8 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   internal_error: "Something went wrong in your sender. Try again in a minute. If it keeps happening, open your Sheet → Striker → Show status to see why.",
   cap_reached: "Today's sending limit is reached, so no test email can go out. Try again tomorrow.",
   test_limit_reached: "You've already sent 3 test emails today. Try again tomorrow.",
+  google_limit:
+    "Google's daily email limit for your account is reached, so no test email can go out now. Queued emails continue automatically; try the test again later.",
   send_failed:
     "Gmail reported an error, and the email may or may not have gone out. Check your inbox and Gmail Sent before trying again.",
   no_owner_email:
@@ -221,6 +224,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   internal_error: "internal_error",
   cap_reached: "cap_reached",
   test_limit_reached: "test_limit_reached",
+  google_limit: "google_limit",
   send_failed: "send_failed",
   no_owner_email: "no_owner_email",
   invalid_settings: "invalid_settings",

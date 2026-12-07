@@ -11,8 +11,9 @@ describe("the sender update banner (M11 §4.1 item 3)", () => {
     expect(senderUpdateReady(SENDER_VERSION)).toBe(false);
     expect(senderUpdateReady("1.8.0")).toBe(true);
     expect(senderUpdateReady(undefined)).toBe(false);
-    expect(senderUpdateAdds("1.8.0")).toBe("a daily range up to 70 emails");
-    expect(senderUpdateAdds("1.7.0")).toBe("Send now and a daily range up to 70 emails");
+    expect(senderUpdateAdds("1.8.0")).toBe("a daily range up to 70 emails and waiting out Google's daily limit instead of pausing");
+    expect(senderUpdateAdds("1.9.0")).toBe("waiting out Google's daily limit instead of pausing");
+    expect(senderUpdateAdds("1.7.0")).toBe("Send now, a daily range up to 70 emails and waiting out Google's daily limit instead of pausing");
     expect(senderUpdateAdds(SENDER_VERSION)).toBe("");
   });
 });
