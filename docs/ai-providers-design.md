@@ -1,8 +1,15 @@
 # AI providers: design
 
-Status: **decided 8 Dec 2026, design only, not built** (except the
-fallback model fix in §0). It's built after M8 (roadmap). Decisions are in
-§9, the build order in §10, the Connect AI screen in §11.
+Status: **decided 8 Dec 2026; being built now, before M8** (changed 8 Dec
+2026: "Build AI providers now, before M8"). The research design is in
+§12 (Readers, Checker, Writer and depth levels), speed in §13, choosing and
+transparency in §14, the test set in §15, provider resilience in §16. Decisions are in §9, the build
+order in §10, the Connect AI screen in §11.
+
+**Priority (decided 8 Dec 2026):** research depth first, speed second.
+Speed may never skip a quality step: every fact is quote-checked by code at
+every depth, and a job that runs out of time moves to another provider
+instead of being dropped.
 
 **Goal:** Striker never depends on one AI provider's free plan. If Gemini's
 free tier shrinks, changes models or stops, Striker keeps drafting:
@@ -343,9 +350,11 @@ reports in plain words:
 ## 9. Decisions (answered 8 Dec 2026)
 
 1. **Gemini fallback ID:** switched now to `gemini-3.5-flash-lite` (§0).
-2. **One AI step per company: yes** (§2). Research and drafting merge
-   into one job per company; the rest of each email comes from the
-   template.
+2. **One AI step per company: yes** (§2), **superseded 8 Dec 2026 by the
+   job design in §12:** research is split into Readers, a Checker and a
+   Writer, possibly on different providers, so depth comes first. Only the
+   Writer gets the user's profile. The rest of each email still comes from
+   the template.
    - **Plus an optional "Full AI draft" per contact**, for top-priority
      targets. The whole email is written by AI for that one person, as
      drafting does today.
@@ -371,55 +380,52 @@ reports in plain words:
 8. **"Paste from clipboard": dropped.** Ctrl+V into the key box is enough,
    so no clipboard permission and no spike S3 (§11.3).
 
-## 10. Build order (after M8; not built yet)
+## 10. Build order (now, before M8; decided 8 Dec 2026)
 
-Each step ships on its own with passing checks, and none changes the
-sender.
+Each step ships on its own with passing checks, is committed and pushed,
+and none changes the sender.
 
 0. **Done:** the Gemini fallback model (§0).
-1. **Provider interface, with Gemini behind it** (§3.1).
-   - `AiProvider`, `generate` and `test`, the provider store in
-     `chrome.storage.local`, and "Delete all data" covering it.
-   - No behaviour change: today's tests pass unchanged.
-2. **The 5-company test bench** (Q7).
-   - A script that drafts for the test set and records, per provider:
-     quote-check pass rate, invented claims, length, seconds per company,
-     tokens, plus your 1–5 read. It never queues or sends.
-   - Run it on today's drafting first, as the baseline.
-3. **Layer 1: one AI step per company** (§2, Q2), on Gemini only.
-   - Facts by code (numbered snippets), the one-job prompt and the
-     template merge.
-   - Measure it against the baseline from step 2. Ship only if the
-     quote-check pass rate is at least as good.
-4. **"Full AI draft" per contact** (Q2): the per-contact switch, the
-   extra-request estimate and the chip.
-5. **OpenAI-compatible adapter and the fallback chain** (§3.3–§3.5).
-   - Presets: Groq, OpenRouter (key), Mistral, Cerebras; OpenAI and
-     Anthropic marked "Paid" (Q4); Other.
-   - Test connection, automatic fallback, the "Written by …" chip and
-     per-provider learned limits.
-   - Spike S1 first: do Groq and OpenAI answer browser requests (CORS)?
-6. **Provider data and "Use recommended"** (§5, §6).
-   - `shared/aiProviders.ts` with "checked on" dates.
-   - Provider cards, filled with quality and speed from the step 2
-     bench.
-7. **Connect AI screen** (§11), shared by Settings and the M11 wizard:
-   - the Gemini card (open the page, Ctrl+V, format check, Test);
-   - "I have a key".
-8. **Sign in with OpenRouter** (§3.2, Q3).
-   - Spike S2 first: does OpenRouter accept the extension's
-     `chromiumapp.org` callback?
-   - Then the optional `identity` permission, asked at the click.
-9. **Chrome's built-in model** (§4, Q6): the on-device card, availability
-   checks, the download on click, and the plain "not available" reason.
+1. **Groundwork** (§3.1, §6, §16): the provider interface and its adapters
+   (Gemini, OpenAI-compatible, Anthropic), the provider data file
+   `shared/aiProviders.ts` with "checked on" dates (and the 90-day
+   warning), the provider store in `chrome.storage.local` (removed by
+   "Delete all data"), the error classes with their actions and messages,
+   and per-provider health (disabled, held until tomorrow, backoff). A
+   test per error type. No behaviour change yet.
+2. **Test set** (§15): the 3 public companies, the local shortlist file,
+   and a bench that compares providers and depth levels on confirmed
+   facts, invented facts, a quality rating and time. It never queues or
+   sends.
+3. **Providers and fallback** (§3.3): jobs run on an ordered provider list;
+   on a limit, timeout, server error, missing model or bad key the job
+   moves to the next provider; finished jobs are never redone; a retired
+   model is replaced by the closest current one and the change is shown;
+   when every provider fails, the template is used and the run says so.
+   Settings gets an "AI providers" section (preset, key, model, Test
+   connection, status dot, spending-limit reminder for paid providers).
+4. **Jobs and depth** (§12): Readers per page in parallel, the Checker on a
+   different provider, the Writer; Deep (default), Standard and Quick;
+   more pages read automatically when too few facts are confirmed.
+5. **Speed** (§13): 3–5 companies at once spread across providers within
+   their rate limits, drafts appearing as companies finish, per-call
+   timeouts handing the job over, research reused for 30 days.
+6. **Choosing and transparency** (§14): "Use recommended", per-job
+   providers in Settings, provider cards; each draft shows who did which
+   job and how long research took; the estimate shows calls per provider
+   and the expected time. Plus the daily health check and the quality
+   monitor (§16.3, §16.4).
+7. **"Full AI draft" per contact** (Q2).
+8. **Connect AI screen** (§11), shared by Settings and the M11 wizard.
+9. **Sign in with OpenRouter** (§3.2, Q3), after spike S2.
+10. **Chrome's built-in model** (§4, Q6).
 
 **Later, not planned:** local servers (Ollama, LM Studio, Q5); WebLLM
 (Q6).
 
 **Dependencies:**
-- The M11 wizard (after M8) uses the screen from step 7. If the wizard
-  comes first, its AI step keeps today's Gemini key box until step 7
-  lands.
+- The M11 wizard uses the screen from step 8. If the wizard comes first,
+  its AI step keeps today's Gemini key box until step 8 lands.
 
 ## 11. The "Connect AI" screen
 
@@ -549,3 +555,176 @@ to the user's Google account.
 
 This is §10 step 7 (the Gemini card and "I have a key"). OpenRouter's
 card comes with step 8 and the on-device card with step 9.
+
+## 12. Research jobs: Readers, Checker, Writer (decided 8 Dec 2026)
+
+Page fetching stays in normal code (`utils/siteReader.ts`): only the
+company's own site and public pages it links to; never LinkedIn or other
+login-walled sites. AI only reads text code already fetched.
+
+### 12.1 Jobs
+
+| Job | Input | Output | Gets the profile? |
+| --- | --- | --- | --- |
+| **Reader** | one page's text (contacts' names and emails already replaced by `[contact]`) | facts, each with an exact quote and the page URL | no |
+| **Checker** | the facts that passed code checks, each with its quote | per fact: `supported` / `not_supported` / `partly` | no |
+| **Writer** | the checked facts of one company, the contact's role, the user's confirmed profile and preferences | the personal line (or the whole email for a Full AI draft, step 7) | **yes, only this job** |
+
+- **Code checks always run, at every depth** (they are free and fast): the
+  quote must exist on the page it names (normalised match), numbers and
+  distinctive terms in a fact must be in its quote, duplicates go, at most
+  12 facts per company. That's today's `checkFacts`, unchanged.
+- **The Checker adds an AI read** of each surviving fact against its quote,
+  by **a different provider than the Readers** (a second opinion is worth
+  little from the same model). `not_supported` drops the fact;
+  `partly` keeps it as "inferred" with the Checker's reason. If no other
+  provider is available, the Checker runs on the same provider with a
+  stricter prompt, and the research record says so.
+- **The Writer** uses only facts that passed both checks. Its line is
+  checked as today (`checkLine`: no terms beyond the fact, no links, no
+  invented hiring).
+
+### 12.2 Depth levels
+
+| Depth | Readers | Checker | Writer |
+| --- | --- | --- | --- |
+| **Deep (default)** | 3 or more pages, in parallel: About, news/blog, product or careers (the homepage when one is missing) | yes | yes |
+| **Standard** | 1–2 pages (About, then product or news) | no (code checks only) | yes |
+| **Quick** | one call reads all pages together (today's research prompt) | no (code checks only) | same provider, next call |
+
+- **Read more automatically:** when a company ends with fewer than 2
+  confirmed facts about product, technology or engineering (the "Ready"
+  rule), Readers run on the pages read but not yet used, in the depth's
+  order, until it's Ready or no pages are left. That happens at every
+  depth. Each extra page is one Reader call (plus Checker at Deep).
+- The depth is a setting (Settings → AI → Research depth), saved with each
+  company's research, so a later run knows what was done.
+
+### 12.3 What's saved
+
+`CompanyResearch` gains a `run` record: depth, pages read by Readers,
+`jobs: [{ job, provider, model, ms, result }]`, Checker verdict counts and
+the total research time. No page text and no AI reply text is saved, as
+today.
+
+## 13. Speed (decided 8 Dec 2026)
+
+- **Readers of one company run in parallel.**
+- **3–5 companies at once,** spread across providers. Each provider has a
+  concurrency and spacing limit from its data entry (Gemini free: 1 at a
+  time, 12 s apart as today; Groq: 3 at a time; paid: 5), so parallel work
+  never trips per-minute limits on purpose.
+- **Drafts appear as companies finish:** on the Prepare step a company's
+  Writer starts as soon as its research is saved; the user sees drafts
+  arrive while other companies are still being read.
+- **Per-call timeouts** (Reader 45 s, Checker 30 s, Writer 45 s, Quick
+  90 s plus 20 s per page) hand the job to the next provider instead of
+  waiting.
+- **Research is reused for 30 days** per company (`STALE_DAYS`, as today);
+  re-researching is a choice on the Prepare step.
+- **Finished jobs aren't redone:** a company whose Readers finished but
+  whose Checker failed resumes at the Checker on the next provider.
+
+## 14. Choosing and transparency (decided 8 Dec 2026)
+
+- **"Use recommended"** assigns a provider list to each job (Reader,
+  Checker, Writer) from the test set's results (§15) among the providers
+  the user connected: the most accurate for the Checker and the Writer,
+  the fastest accurate one for Readers, and a different provider for the
+  Checker than for the Readers.
+- **Advanced:** Settings → AI → "Choose per job" shows one ordered list per
+  job.
+- **Provider cards** (Settings): cost, free limit, quality and speed from
+  the test set, privacy (may the free plan use inputs?), card needed, how
+  to get a key (steps and link), and "checked on" with the date.
+- **On each draft:** "Research: Reader Groq ×3 · Checker Gemini · Writer
+  Gemini · 24 s". Template drafts without a line say so.
+- **Before a run:** "About 18 calls: Groq 12, Gemini 6 · about 3 minutes".
+
+## 15. Test set (decided 8 Dec 2026)
+
+- **Companies:** 3 public companies in the repository
+  (`tests/fixtures/ai-test-set.json`) plus 2 from the user's shortlist in
+  the gitignored `tests/fixtures/ai-test-set.local.json` (name and domain;
+  never committed).
+- **Bench** (`npm run bench:ai`): for each company, each connected
+  provider and each depth, it reads the site once (cached for the bench
+  run), runs the jobs, and records:
+  - **confirmed facts** (passed code checks and the Checker);
+  - **invented facts** (dropped by code checks or rejected by the
+    Checker), per provider;
+  - **time** per job and per company;
+  - a **quality rating** column (1–5) the user fills in after reading the
+    lines, in `bench-results.local.json`.
+- Keys come from `.env.test` (`STRIKER_AI_<PROVIDER>_KEY`), never printed.
+  It never queues or sends anything and never uses the user's real
+  profile: the Writer gets a fixed sample profile.
+- The results feed `quality` and `speed` in `shared/aiProviders.ts`, which
+  "Use recommended" reads.
+
+## 16. Provider resilience (decided 8 Dec 2026)
+
+### 16.1 Error classes
+
+Every adapter maps a failure to one class. Each class has one action and
+one plain message, with a fix button where one helps.
+
+| Class | Typical signal | Action | Message (example) | Fix button |
+| --- | --- | --- | --- | --- |
+| `bad_key` | 401, 403, Google `API_KEY_INVALID` | **Disable** the provider, notify, next provider | "Groq didn't accept your key (it may have expired). Groq is turned off until you fix it." | **Check key** (Settings card) |
+| `quota_today` | 429 naming a daily limit, or a 429 after the per-minute retry | **Hold until tomorrow** (the provider's reset time when it says, else midnight UTC), next provider | "Gemini's free limit for today is used up. Back tomorrow; other providers take over." | – |
+| `rate_limited` | 429 per minute | wait the `Retry-After` (at most 60 s) once, then treat as `quota_today` for this run | – | – |
+| `payment` | 402, "insufficient credits", "billing", "free tier ended" | **Disable**, notify, next provider | "OpenRouter needs credit now (its free plan ended or ran out). Turned off until you add credit." | **Open billing** (provider page) |
+| `model_gone` | 404, "model not found", "decommissioned" | **List the provider's models, switch to the closest current one** (same family, newest stable), retry once, notify | "Groq retired llama-x; Striker switched to llama-y." | **Choose model** |
+| `outage` | 5xx | **Back off** (1, 5, 15, 60 minutes), next provider meanwhile | "Mistral is having problems; trying again in 5 minutes." | – |
+| `timeout` | no answer within the job's time | back off like `outage`, next provider | "Gemini was slow; another provider took this job." | – |
+| `blocked` | fetch fails but the host answers a no-cors probe (CORS, an ad blocker) | next provider; for "Other" endpoints offer site access | "The browser blocked replies from api.example.com." | **Allow access** (per-origin, from the click) |
+| `offline` | fetch and the probe both fail | stop the run's AI part (every provider is affected) | "You seem to be offline." | **Try again** |
+| `unreadable` | not JSON, cut off, safety block, wrong shape | retry once on the same provider (smaller or stricter), then next provider | "Groq's answer couldn't be read; another provider took over." | – |
+
+- **Never silently a different model:** a model switch is saved on the
+  provider ("model changed from … to … on …"), shown once as a notice,
+  and every job records the model it used, which the draft shows.
+- **Disabled providers** stay in the list, greyed, with the reason and
+  the fix button; re-enabling runs Test connection first.
+- **Backoff** state is per provider, in `chrome.storage.local`, cleared on
+  a success.
+
+### 16.2 When everything fails
+
+If no provider can do a job, the company's contacts get **template**
+drafts (FR30) and the run says so ("AI wasn't available: 6 drafts use
+your template"). **AI problems never stop sending:** the sender in the
+Sheet has no AI in it, and drafting never blocks queueing already
+approved emails.
+
+### 16.3 Daily health check
+
+- Once a day per enabled provider, when the user opens Striker (Home,
+  Settings or the side panel; there is no background timer, so no
+  `alarms` permission), Striker sends a tiny test call (Gemini: the free
+  model list; others: one-token request or the model list).
+- Shown as a dot: **green** (works), **amber** (held for today, backing
+  off, or model changed), **red** (disabled: bad key, payment, or the
+  check failed). Home shows a notice when any provider is red.
+
+### 16.4 Quality monitor
+
+- Per provider and job, Striker counts facts given and facts dropped by
+  the code checks or rejected by the Checker, per day, for 30 days.
+- **Warning** when the last 7 days' failure rate is at least 20 points
+  higher than the 30-day rate and is over 30%, with at least 20 facts in
+  the window: "Groq's facts fail the quote check much more often lately
+  (45% this week, 12% before). Consider moving it down the list."
+
+### 16.5 Presets and money
+
+- All presets (base URL, models, links, limits, "checked on") live in
+  `shared/aiProviders.ts`. When an entry is more than 90 days old,
+  Settings shows "Details last checked over 90 days ago" on its card, and
+  a unit test prints a warning (it doesn't fail) so the data gets
+  refreshed before a release.
+- **Never spend money silently:** a paid provider (OpenAI, Anthropic,
+  paid OpenRouter models, Mistral, Cerebras after trial) shows "Set a
+  spending limit at <provider> first" with a link, when added and on its
+  card; Striker shows the paid calls a run will make in the estimate.
