@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
-import { appUrl } from "@/utils/appNav";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { App } from "@/entrypoints/sidepanel/App";
+import { appUrl } from "@/utils/appNav";
 import { connectSender } from "@/utils/connection";
-import { saveNewList } from "@/utils/contacts";
-import { validateProfile } from "@/utils/profile";
-import { confirmProfile, saveDraft, saveSample } from "@/utils/profileStore";
+import { saveBatch } from "@/utils/draftStore";
 import { loadSetupProgress, markSetupComplete, saveSetupStep } from "@/utils/setup";
-import { saveFailed, saveHeld, saveOutcome } from "@/utils/researchStore";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
+import { row } from "../helpers/queueRows";
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -22,26 +20,36 @@ afterEach(cleanup);
 async function complete() {
   await markSetupComplete(await loadSetupProgress());
 }
+const tabs = async () => (await browser.tabs.query({})).map((t) => t.url).filter(Boolean);
 
-describe("side panel", () => {
-  it("offers to start or continue setup until it is complete", async () => {
+describe("side panel (M9 U7)", () => {
+  it("one next step: start, then finish setup", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Start setup" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/setup")]);
+    expect(await tabs()).toEqual([appUrl("/setup")]);
+    expect(screen.queryByRole("region", { name: /Sending/ })).toBeNull();
     cleanup();
     await saveSetupStep(await loadSetupProgress(), "welcome", "copy");
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Continue setup" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Finish setup" })).toBeTruthy();
   });
 
-  it("shows the status line, today's count and warnings", async () => {
+  it("asks to connect the sender when setup is done but this browser isn't connected", async () => {
+    await complete();
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Connect your sender" })).toBeTruthy();
+    expect(screen.getByText(/isn't connected to your sender/)).toBeTruthy();
+  });
+
+  it("shows the status line, today's count, replies, and acts on emails to check", async () => {
     await connectSender({ code: CODE });
     await complete();
     fakeTransport([
       {
         ok: true,
         data: status({
+          version: "1.4.0",
           idleReason: "cap reached",
           sentToday: 10,
           dailyCap: 10,
@@ -49,13 +57,17 @@ describe("side panel", () => {
           needsAuthorization: true,
         }),
       },
+      { ok: true, data: { items: [row({ id: "a", to: "a@x.co", status: "sent" }), row({ id: "b", to: "b@x.co", status: "sent" })], outcomes: [{ to: "a@x.co", outcomes: ["replied"] }] } },
     ]);
+    const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText("Daily limit reached (10/10). Continues tomorrow.")).toBeTruthy();
     expect(screen.getByText("Sent today: 10 of 10")).toBeTruthy();
-    expect(screen.getByText(/2 emails may or may not have gone out/)).toBeTruthy();
     expect(screen.getByText(/Google access is incomplete/)).toBeTruthy();
-    expect(screen.getByText(/DEV_MODE is on/)).toBeTruthy();
+    expect(screen.getByText("Test mode")).toBeTruthy();
+    expect(await screen.findByText("Replies: 1 (what you marked)")).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Check 2 emails" }));
+    expect(await tabs()).toEqual([appUrl("/campaigns/all")]);
   });
 
   it("never shows a past next-send time outside 'waiting for gap'", async () => {
@@ -67,13 +79,9 @@ describe("side panel", () => {
     expect(document.body.textContent).not.toMatch(/\d\d:17/);
   });
 
-  it("explains a missing connection and errors, with a refresh", async () => {
+  it("explains errors, with a refresh", async () => {
     const user = userEvent.setup();
     await complete();
-    render(<App />);
-    expect(await screen.findByText(/isn't connected to your sender/)).toBeTruthy();
-    cleanup();
-
     await connectSender({ code: CODE });
     const t = fakeTransport([{ ok: false, error: "unauthorized" }, { ok: true, data: status() }]);
     render(<App />);
@@ -83,88 +91,21 @@ describe("side panel", () => {
     expect(t.calls).toHaveLength(2);
   });
 
-  it("shows the contact count and opens the contacts page", async () => {
+  it("the next step follows the campaign: review, then start a campaign; Open Striker opens Home", async () => {
+    await connectSender({ code: CODE });
+    await complete();
+    fakeTransport([{ ok: true, data: status() }]);
+    const draft = (state: "drafted" | "pending", i: number) => ({ id: `d${i}`, listId: "L", contactId: `c${i}`, email: `x${i}@a.example`, fields: {}, company: { key: "a", name: "A", domain: null }, mode: "template" as const, state, subject: "s", text: "t", edited: false });
+    await saveBatch({ id: "b2", campaignId: "b2", createdAt: "", updatedAt: "", drafts: [draft("drafted", 3), draft("drafted", 4)] });
+    await browser.storage.local.set({ draftCurrent: "b2" });
     const user = userEvent.setup();
-    await complete();
     render(<App />);
-    expect(await screen.findByText("No contacts yet.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Import contacts" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/contacts")]);
-    cleanup();
-    const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
-    await saveNewList({ name: "A", fileName: "a.csv", contacts: [c("a@x.com", 2), c("b@x.com", 3)], rejected: 0 });
-    await saveNewList({ name: "B", fileName: "b.csv", contacts: [c("c@x.com", 2)], rejected: 0 });
-    render(<App />);
-    expect(await screen.findByText("3 contacts in 2 lists")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open contacts" })).toBeTruthy();
-  });
-
-  it("shows what drafting still needs and opens the profile page at the first gap", async () => {
-    const user = userEvent.setup();
-    await complete();
-    render(<App />);
-    await screen.findByRole("button", { name: "Profile confirmed" });
-    const item = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
-    expect(item("Profile confirmed")).toBe("○Profile confirmedto do");
-    await user.click(screen.getByRole("button", { name: "Set up your profile" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/profile/resume")]);
-    cleanup();
-
-    const profile = validateProfile({ name: "Jane", skills: [{ name: "Go" }] }, "own").profile;
-    await confirmProfile(profile);
-    await saveDraft(profile, { source: "paste", flagged: 0 });
-    await saveSample({ text: "Hi,\nI build things.", greeting: "Hi,", closing: "", callToAction: "", tone: "direct" });
-    render(<App />);
-    await screen.findByText("A new profile is waiting for you to check and confirm.");
-    const item2 = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
-    expect([item2("Profile confirmed"), item2("Sample email saved"), item2("Preferences saved")]).toEqual(["✓Profile confirmeddone", "✓Sample email saveddone", "○Preferences savedto do"]);
-    await user.click(screen.getByRole("button", { name: "Preferences saved" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/profile/preferences"));
-  });
-
-  it("summarises research and opens the research page", async () => {
-    const user = userEvent.setup();
-    await complete();
-    render(<App />);
-    await screen.findByText("No companies researched yet.");
-    cleanup();
-    const fact = { kind: "product" as const, text: "Builds robots.", quote: "builds robots", url: "https://acme.example/", label: "confirmed" as const, origin: "research" as const };
-    await saveOutcome({ key: "acme.example", domain: "acme.example", name: "Acme", facts: [fact], pages: [], researchedAt: "2026-12-06T12:00:00.000Z" });
-    await saveHeld({ key: "beta.example", domain: "beta.example", name: "Beta", reason: "parked", researchedAt: "2026-12-06T12:00:00.000Z" });
-    await saveFailed({ key: "gamma.example", domain: "gamma.example", name: "Gamma", note: "Couldn't summarise: Gemini didn't answer in time. Try again.", at: "2026-12-06T12:00:00.000Z" });
-    render(<App />);
-    await screen.findByText("1 company researched");
-    expect(screen.getByText("1 company failed; open research to try again.")).toBeTruthy();
-    expect(screen.getByText("1 company needs checking before its contacts can be drafted.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Open research" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/campaigns/current/prepare"));
-  });
-
-  it("updates contacts and research while it stays open", async () => {
-    await complete();
-    render(<App />);
-    await screen.findByText("No contacts yet.");
-    await screen.findByText("No companies researched yet.");
-    await saveNewList({ name: "Leads", fileName: "leads.csv", rejected: 0, contacts: [{ email: "ann@acme.example", emailRaw: "ann@acme.example", warnings: [], info: [], row: 2 }] });
-    await screen.findByText("1 contact in 1 list");
-    const fact = { kind: "product" as const, text: "Builds robots.", quote: "builds robots", url: "https://acme.example/", label: "confirmed" as const, origin: "research" as const };
-    await saveOutcome({ key: "acme.example", domain: "acme.example", name: "Acme", facts: [fact], pages: [], researchedAt: "2026-12-06T12:00:00.000Z" });
-    await screen.findByText("1 company researched");
-  });
-
-  it("summarises drafts and opens the Drafts page", async () => {
-    const user = userEvent.setup();
-    await complete();
-    render(<App />);
-    await screen.findByText("No drafts yet.");
-    const { saveBatch } = await import("@/utils/draftStore");
-    const draft = (state: "drafted" | "pending" | "queued", i: number) => ({ id: `d${i}`, listId: "L", contactId: `c${i}`, email: `x${i}@a.example`, fields: {}, company: { key: "a", name: "A", domain: null }, mode: "ai" as const, state, subject: "s", text: "t", edited: false });
-    await saveBatch({ id: "b1", campaignId: "b1", createdAt: "2026-12-05T10:00:00.000Z", updatedAt: "", queuedAt: "2026-12-05T11:00:00.000Z", drafts: [draft("queued", 1), draft("queued", 2)] });
-    await saveBatch({ id: "b2", campaignId: "b2", createdAt: "2026-12-06T10:00:00.000Z", updatedAt: "", drafts: [draft("drafted", 3), draft("pending", 4)] });
-    await screen.findByText("Open batch: 2 emails, 1 drafted, 1 still to draft.");
-    expect(screen.getByText("Last queued: 2 emails on 5 Dec.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Open drafts" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/campaigns/current/review"));
+    await user.click(await screen.findByRole("button", { name: "Review 2 emails" }));
+    expect(await tabs()).toEqual([appUrl("/campaigns/current/review")]);
+    await browser.storage.local.remove("draftCurrent");
+    expect(await screen.findByRole("button", { name: "Start a campaign" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Open Striker" }));
+    expect((await tabs()).at(-1)).toBe(appUrl("/home"));
   });
 });
 
@@ -190,11 +131,12 @@ describe("side panel controls (M7)", () => {
     expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus", "pause", "resume"]);
   });
 
-  it("asks before resuming after a bounce pause, and can't resume an auth pause without access", async () => {
+  it("a pause by the sender becomes the next step; asks before resuming after bounces; no resume without access", async () => {
     const t = await ready({ paused: true, pauseReason: "bounces", idleReason: "paused" });
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     const user = userEvent.setup();
     render(<App />);
+    expect(await screen.findByRole("button", { name: "See why sending paused" })).toBeTruthy();
     await user.click(await screen.findByRole("button", { name: "Resume sending" }));
     expect(ask).toHaveBeenCalledWith(expect.stringMatching(/checked the bounced addresses/));
     expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus"]);
@@ -204,14 +146,5 @@ describe("side panel controls (M7)", () => {
     fakeTransport([{ ok: true, data: status({ paused: true, pauseReason: "auth", idleReason: "paused", needsAuthorization: true }) }]);
     render(<App />);
     expect(((await screen.findByRole("button", { name: "Resume sending" })) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("links failed and uncertain emails to the Campaign page", async () => {
-    await ready({ counts: { queued: 0, scheduled: 0, sending: 0, sent: 3, failed: 1, skipped: 0, uncertain: 2 } });
-    const user = userEvent.setup();
-    render(<App />);
-    expect(await screen.findByText(/1 failed, 2 to check/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Review on the Campaign page" }));
-    expect((await browser.tabs.query({})).map((t) => t.url)).toContain(appUrl("/campaigns"));
   });
 });
