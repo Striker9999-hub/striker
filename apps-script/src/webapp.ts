@@ -73,6 +73,9 @@ const ACTIONS: readonly ApiAction[] = [
   "syncBounces",
 ];
 
+/** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
+const SEND_KEYS = ["dailySends", "gapRangeMinutes", "sendWindow"] as const;
+
 /** Answered without the lock: they write nothing (M7 §10). */
 const READ_ONLY: Partial<Record<ApiAction, (payload: unknown) => ApiResponse>> = {
   listQueue: () => listQueue(),
@@ -352,7 +355,9 @@ function syncBounces(now: Date): ApiResponse {
  */
 function pushSettings(payload: unknown): ApiResponse {
   if (!isRecord(payload)) return { ok: false, error: "invalid_settings" };
-  const cells: Record<string, string> = settingsToCells(clampSendSettings(payload as SendSettingsInput));
+  // M7: a request with only alertEmail must not reset the send settings to their defaults.
+  const hasSend = SEND_KEYS.some((k) => k in payload) || !("alertEmail" in payload);
+  const cells: Record<string, string> = hasSend ? settingsToCells(clampSendSettings(payload as SendSettingsInput)) : {};
   if (typeof payload.alertEmail === "boolean") cells.ALERT_EMAIL = payload.alertEmail ? "TRUE" : "FALSE";
   writeSettings(cells);
   const after = parseSettings(readSettings());

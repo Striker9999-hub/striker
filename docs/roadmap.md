@@ -341,13 +341,32 @@ Planning notes kept from before the design:
   the rest in template mode (FR30) or wait for the reset. Contacts per
   request and the daily budget are set in the M6 design.
 
+## M7 – Campaign controls and outcomes · in progress
+
+FR21, FR24–FR27, NFR21. Design: `docs/m7-campaign-design.md` (C1–C14
+decided 7 Dec 2026; C11 and C12 changed from the proposal).
+
+- [x] Step 1: sender 1.4.0: listQueue, getQueueItem, checkSent;
+      remove / restore / edit / retry / resolve one email; Outcomes tab
+      with recordOutcome and syncBounces (opt-outs and bounces excluded);
+      the owner pause alert (ALERT_EMAIL). Equivalence via generated
+      INTENDED_FIXES until deployed.
+- [x] Step 2: (folded into step 1) outcomes and bounce sync in the sender.
+- [x] Step 3: side panel Pause/Resume with guidance and confirmations,
+      links to the Campaign page, toolbar badge, 60 s refresh.
+- [x] Step 4: Campaign page: campaigns with progress and next send,
+      per-email status and reasons, Cancel campaign, Remove, Restore.
+- [x] Step 5: Edit (re-approval checks, local copy updated), Retry,
+      resolve uncertain emails.
+- [x] Step 6: outcomes panel (implied levels, opt-out with optional
+      @domain), results per campaign and in total, Settings → Pause alerts,
+      `docs/data.md`.
+- [ ] Step 7: deploy sender 1.4.0 to the test Sheet, reset the reference,
+      live run with DEV_MODE on (pause/resume/cancel, edit, remove,
+      resolve, opt-out → exclusion, pause alert).
+
 ## Planned
 
-- **M7 – Campaign controls and outcomes (FR21, FR24–FR27, NFR21):** side-panel
-  progress, pause/resume/cancel, a Campaign page with per-email status,
-  retries, edit/remove queued emails, resolving uncertain rows, outcome
-  tracking with opt-outs to exclusions, simple stats. Design proposed
-  7 Dec 2026: `docs/m7-campaign-design.md` (decisions C1–C14 open).
 - **M8 – Cap ramp-up (NFR07):** raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.

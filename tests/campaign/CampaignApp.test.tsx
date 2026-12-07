@@ -194,4 +194,56 @@ describe("Campaign page (M7)", () => {
       ask.mockRestore();
     });
   });
+
+  describe("outcomes and results (M7 §7–§8)", () => {
+    const SENT = [
+      row({ id: "a", to: "ann@acme.co", status: "sent", sentAt: "2026-12-07T02:00:00.000Z" }),
+      row({ id: "b", to: "bob@acme.co", status: "sent", sentAt: "2026-12-07T02:10:00.000Z" }),
+      row({ id: "c", to: "cat@acme.co" }),
+    ];
+
+    it("shows outcomes as tags and results per campaign and in total", async () => {
+      fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(SENT, [{ to: "ann@acme.co", outcomes: ["replied", "positive"], at: "" }])]);
+      render(<CampaignApp />);
+      const annRow = (await screen.findByText("ann@acme.co")).closest("tr")!;
+      expect(within(annRow).getByText("Replied")).toBeTruthy();
+      expect(within(annRow).getByText("Positive")).toBeTruthy();
+      expect(screen.getByText("Replies 1 (50%) · Positive 1 (50%) · Interviews 0 (0%) · Opt-outs 0 (0%) · Bounces 0 (0%)")).toBeTruthy();
+      const total = screen.getByRole("table", { name: "Results: All campaigns" });
+      expect(within(total).getAllByRole("cell").map((c) => c.textContent)).toEqual(["2", "1 (50%)", "1 (50%)", "0 (0%)", "0 (0%)", "0 (0%)"]);
+      expect(screen.getByText(/Striker doesn't read your inbox/)).toBeTruthy();
+    });
+
+    it("marks an interview, and opts out after confirming, with the domain only when ticked", async () => {
+      const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(SENT)]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click(await screen.findByRole("button", { name: "Outcomes: email to ann@acme.co" }));
+      const panel = screen.getByRole("group", { name: "Outcomes for ann@acme.co" });
+      t.replies.push(
+        { ok: true, data: { outcomes: { to: "ann@acme.co", outcomes: ["replied", "positive", "interview"], at: "" }, excluded: [], skipped: 0 } },
+        { ok: true, data: S14 },
+        list(SENT, [{ to: "ann@acme.co", outcomes: ["replied", "positive", "interview"], at: "" }]),
+      );
+      await user.click(within(panel).getByLabelText("Interview"));
+      expect(await screen.findByText("Marked Interview for ann@acme.co.")).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "recordOutcome")?.body).toMatchObject({ payload: { to: "ann@acme.co", outcome: "interview", action: "add", campaignId: "c1" } });
+      expect((within(screen.getByRole("group", { name: "Outcomes for ann@acme.co" })).getByLabelText("Replied") as HTMLInputElement).checked).toBe(true);
+
+      await user.click(within(screen.getByRole("group", { name: "Outcomes for ann@acme.co" })).getByLabelText("Opted out"));
+      const dialog = screen.getByRole("alertdialog", { name: "Confirm opt-out" });
+      expect(within(dialog).getByText(/skips any email still waiting for them, in every campaign/)).toBeTruthy();
+      const domainBox = within(dialog).getByLabelText("Also block everyone at @acme.co") as HTMLInputElement;
+      expect(domainBox.checked).toBe(false);
+      await user.click(domainBox);
+      t.replies.push(
+        { ok: true, data: { outcomes: { to: "ann@acme.co", outcomes: ["replied", "positive", "interview", "opted_out"], at: "" }, excluded: ["ann@acme.co", "@acme.co"], skipped: 1 } },
+        { ok: true, data: S14 },
+        list(SENT),
+      );
+      await user.click(within(dialog).getByRole("button", { name: "Confirm opt-out" }));
+      expect(await screen.findByText(/Added to your do-not-contact list: ann@acme.co, @acme.co. 1 waiting email was skipped./)).toBeTruthy();
+      expect(t.calls.filter((c) => c.body?.action === "recordOutcome").at(-1)?.body).toMatchObject({ payload: { outcome: "opted_out", action: "add", blockDomain: true } });
+    });
+  });
 });

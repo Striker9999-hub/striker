@@ -133,6 +133,8 @@ export interface SenderStatus {
 /** pushSettings reply: the settings read back from the Sheet after writing. */
 export interface PushSettingsResult {
   settings: SendSettings;
+  /** ALERT_EMAIL as the Sheet now holds it (since 1.4.0). */
+  alertEmail?: boolean;
 }
 
 /** sendTestEmail reply. `to` is masked ("g•••@gmail.com"). */

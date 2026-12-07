@@ -9,6 +9,7 @@ import {
 } from "@/shared/limits";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
+import { senderCall } from "@/utils/campaign";
 import { describeSettings, settingsDiffer } from "@/utils/connection";
 import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
@@ -71,6 +72,7 @@ export function OptionsApp() {
       <GeminiKeySection />
       <GeminiBudgetSection />
       <SendingSection conn={conn} />
+      <PauseAlertSection conn={conn} />
       <DeleteSection />
     </main>
   );
@@ -512,6 +514,56 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
           </div>
         )}
       </form>
+    </section>
+  );
+}
+
+/** M7 C12: the sender's optional email to you when it pauses itself (ALERT_EMAIL in the Sheet). */
+function PauseAlertSection({ conn }: { conn: SenderConnection }) {
+  const id = useId();
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const status = conn.status;
+  if (!conn.sender || !status) return null;
+  const supported = typeof status.alertEmail === "boolean";
+  return (
+    <section aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Pause alerts</h2>
+      <p className="muted">
+        When your sender pauses itself (Gmail's limit, lost permission, or bounces), it can email you, and only you, once per pause. The email counts
+        toward your daily limit. The extension also shows a "!" on its icon.
+      </p>
+      {supported ? (
+        <label>
+          <input
+            type="checkbox"
+            checked={status.alertEmail === true}
+            disabled={saving}
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setSaving(true);
+              setNote(null);
+              try {
+                const r = await senderCall("pushSettings", { alertEmail: on });
+                if (r.ok) {
+                  conn.update({ ...status, alertEmail: r.data.alertEmail ?? on });
+                  setNote({ ok: true, text: on ? "Pause alerts are on." : "Pause alerts are off." });
+                } else setNote({ ok: false, text: r.error.message });
+              } finally {
+                setSaving(false);
+              }
+            }}
+          />{" "}
+          Email me when the sender pauses itself
+        </label>
+      ) : (
+        <p>Update your sender to 1.4.0 to use pause alerts.</p>
+      )}
+      {note && (
+        <p role="status" className={note.ok ? "status" : "warning"}>
+          {note.text}
+        </p>
+      )}
     </section>
   );
 }

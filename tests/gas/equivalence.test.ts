@@ -1462,7 +1462,8 @@ describe("1.4.0: campaign controls and outcomes (M7, not yet deployed)", () => {
 
     it("is not sent when ALERT_EMAIL is FALSE, after a user pause, or when the cap is reached", () => {
       const off = ready(rebuilt, four());
-      expect(call(off, "pushSettings", { alertEmail: false }).data.alertEmail).toBe(false);
+      off.setSetting("DAILY_SENDS", "12");
+      expect(call(off, "pushSettings", { alertEmail: false }).data).toMatchObject({ alertEmail: false, settings: { dailySends: 12 } }); // send settings untouched
       expect(call(off, "getStatus").data.alertEmail).toBe(false);
       bouncePause(off);
       expect(alerts(off)).toHaveLength(0);

@@ -187,7 +187,8 @@ New actions, all behind the secret and the script lock (except reads):
 | `checkSent` | Gmail Sent search for one row; read-only |
 | `resolveUncertain` | uncertain → sent or skipped, SendLog `resolved_*` |
 | `recordOutcome` | appends to Outcomes; opt-out and bounced also add an exclusion |
-| `syncBounces` | records new auto bounces (called with `listQueue`) |
+| `syncBounces` | records new auto bounces (called when the Campaign page opens) |
+| `pushSettings` (changed) | also takes `alertEmail`; a request with only `alertEmail` leaves the send settings alone |
 
 Queue gains no columns. Outcomes is a new tab, created when missing, as
 the sheet setup already does for the other tabs. `getStatus` is unchanged
@@ -238,6 +239,8 @@ with 1.3.0 (those actions exist).
   test email); it counts toward the daily cap and is logged in SendLog
   (code `pause_alert`), left out of the bounce check. When the cap is
   already reached it isn't sent, and the pause still shows in the extension.
+  Automatic pauses happen only while sending, so the alert always goes out
+  inside the sending window (FR23 has no new exception).
 - **C13:** refresh every 60 s while a Striker page is visible.
 - **C14:** "Remove" for one email, "Cancel campaign" for a campaign.
 

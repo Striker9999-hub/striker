@@ -335,3 +335,27 @@ describe("OptionsApp: setup banner", () => {
     expect(screen.queryByRole("button", { name: "Open the setup guide" })).toBeNull();
   });
 });
+
+describe("OptionsApp: pause alerts (M7 C12)", () => {
+  it("turns the sender's pause alert email off and on, sending only alertEmail", async () => {
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: status({ version: "1.4.0", alertEmail: true }) }]);
+    const user = userEvent.setup();
+    render(<OptionsApp />);
+    const box = (await screen.findByLabelText("Email me when the sender pauses itself")) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    t.replies.push({ ok: true, data: { settings: clampSendSettings(), alertEmail: false } });
+    await user.click(box);
+    expect(await screen.findByText("Pause alerts are off.")).toBeTruthy();
+    expect(box.checked).toBe(false);
+    expect(t.calls.at(-1)?.body).toMatchObject({ action: "pushSettings", payload: { alertEmail: false } });
+    expect(Object.keys(t.calls.at(-1)?.body?.payload as object)).toEqual(["alertEmail"]);
+  });
+
+  it("asks to update an older sender", async () => {
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: true, data: status({ version: "1.3.0" }) }]);
+    render(<OptionsApp />);
+    expect(await screen.findByText("Update your sender to 1.4.0 to use pause alerts.")).toBeTruthy();
+  });
+});

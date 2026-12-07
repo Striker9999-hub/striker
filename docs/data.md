@@ -1,6 +1,6 @@
 # What Striker stores
 
-Status: covers M0–M6 (7 Dec 2026). M7 adds outcomes (replies, opt-outs).
+Status: covers M0–M7 (7 Dec 2026).
 
 Striker has no server. Your data lives in two places you control: **this
 browser** and **your own Google Sheet** (with its Apps Script). The developer
@@ -47,10 +47,17 @@ is gone when Chrome closes.
 | Where | What |
 | --- | --- |
 | Queue tab | Each approved email: recipient, subject, body (with your signature and the opt-out line), the recipient's time zone, status, times. Written when you approve a batch on the Drafts page (M6). |
-| SendLog tab | One line per send attempt: time, queue id, recipient, status, code. |
-| Exclusions tab | Your do-not-contact list (addresses and @domains). |
-| Settings tab | Send settings, DEV_MODE, the allowlist, your web app URL. |
-| Script properties | The setup secret, pause state, next send time. |
+| SendLog tab | One line per send attempt: time, queue id, recipient, status, code. From M7 also your changes from the Campaign page (removed, restored, edited, retry, resolved) and pause alerts to you (`pause_alert`). |
+| Exclusions tab | Your do-not-contact list (addresses and @domains), with where each came from (extension, opt-out, bounce). |
+| Outcomes tab (M7) | What you marked per address: replied, positive, interview, opted out, and bounces found in Gmail's delivery notices. One line per change (time, address, campaign, outcome, add or remove, you or automatic); never message text. |
+| Settings tab | Send settings, DEV_MODE, the allowlist, your web app URL, and ALERT_EMAIL (M7: whether the sender emails you when it pauses itself). |
+| Script properties | The setup secret, pause state and when it paused, whether that pause was alerted, next send time. |
+
+The Campaign page (M7) reads the Queue list (without email bodies) and the
+Outcomes tab from **your own** sender each time it opens and every minute
+while it's visible; it keeps them in memory only. Opening one email to edit
+it reads that email's text. Nothing new is stored in this browser, except
+that an edit also updates the batch copy (`draftBatch:<id>`).
 
 To check contacts against your do-not-contact list and earlier emails, the
 extension sends the imported addresses to **your own** sender in batches of

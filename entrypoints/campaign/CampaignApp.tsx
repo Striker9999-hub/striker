@@ -6,11 +6,16 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { formatClock, statusLine } from "@/shared/statusText";
-import type { ContactOutcomes, QueueItemView, SenderStatus } from "@/shared/types";
+import { OUTCOMES, type ContactOutcomes, type Outcome, type QueueItemView, type SenderStatus } from "@/shared/types";
 import {
   type Campaign,
   type ItemAction,
+  OUTCOME_LABELS,
   PAUSE_GUIDANCE,
+  type Stats,
+  outcomeMap,
+  percent,
+  stats,
   QUEUE_STATUS_LABELS,
   REFRESH_MS,
   canResume,
@@ -130,7 +135,7 @@ export function CampaignApp() {
       const r = await run();
       if (r.ok) {
         setError(null);
-        setMessage(done);
+        if (done) setMessage(done);
       } else setError(r.error);
       await refresh();
     } finally {
@@ -164,6 +169,23 @@ export function CampaignApp() {
         />
       );
     }
+    if (panel.kind === "outcomes") {
+      return (
+        <OutcomesPanel
+          item={item}
+          current={outcomes.get(item.to.trim().toLowerCase()) ?? new Set()}
+          busy={acting}
+          onClose={close}
+          onChange={(outcome, action, blockDomain) =>
+            void act(async () => {
+              const r = await senderCall("recordOutcome", { to: item.to, outcome, action, campaignId: item.campaignId, ...(blockDomain ? { blockDomain } : {}) });
+              if (r.ok) setMessage(outcomeMessage(item.to, outcome, action, r.data.excluded, r.data.skipped));
+              return r.ok ? { ok: true } : r;
+            }, "")
+          }
+        />
+      );
+    }
     if (panel.kind === "resolve") {
       return (
         <ResolvePanel
@@ -193,6 +215,7 @@ export function CampaignApp() {
   };
 
   const campaigns = data ? groupCampaigns(data.items) : [];
+  const outcomes = outcomeMap(data?.outcomes ?? []);
 
   return (
     <main className="wide">
@@ -238,8 +261,18 @@ export function CampaignApp() {
 
       {data && campaigns.length === 0 && <p>No emails queued yet. Approve a batch on the Drafts page to start a campaign.</p>}
       {campaigns.map((c) => (
-        <CampaignSection key={c.id} campaign={c} known={data!.known} busy={acting} onItem={onItem} onCancel={() => onCancel(c)} renderPanel={renderPanel} />
+        <CampaignSection key={c.id} campaign={c} known={data!.known} outcomes={outcomes} busy={acting} onItem={onItem} onCancel={() => onCancel(c)} renderPanel={renderPanel} />
       ))}
+      {data && campaigns.length > 0 && (
+        <section aria-labelledby="results-h">
+          <h2 id="results-h">Results</h2>
+          <StatsTable label="All campaigns" s={stats(data.items, outcomes)} />
+          <p className="muted">
+            Counted per person who was sent an email. Replies, positive answers and interviews are what you mark: Striker doesn't read your inbox.
+            Bounces are found in Gmail's delivery notices.
+          </p>
+        </section>
+      )}
     </main>
   );
 }
@@ -256,6 +289,7 @@ const ACTION_LABELS: Record<ItemAction, string> = {
 function CampaignSection(props: {
   campaign: Campaign;
   known: Known;
+  outcomes: Map<string, Set<Outcome>>;
   busy: boolean;
   onItem: (item: QueueItemView, a: ItemAction) => void;
   onCancel: () => void;
@@ -271,6 +305,7 @@ function CampaignSection(props: {
         {progressText(c)}
         {c.next && ` · next at ${formatClock(c.next)}`}
       </p>
+      <StatsLine s={stats(c.items, props.outcomes)} />
       {pending > 0 && (
         <button type="button" disabled={props.busy} onClick={props.onCancel}>
           Cancel campaign
@@ -306,12 +341,15 @@ function CampaignSection(props: {
                 <td>
                   {QUEUE_STATUS_LABELS[item.status] ?? item.status}
                   {time && <span className="muted"> {time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
+                  {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
+                    <span key={o} className="tag">
+                      {OUTCOME_LABELS[o]}
+                    </span>
+                  ))}
                 </td>
                 <td>{reasonText(item)}</td>
                 <td>
-                  {itemActions(item)
-                    .filter((a) => a !== "outcomes")
-                    .map((a) => (
+                  {itemActions(item).map((a) => (
                       <button key={a} type="button" disabled={props.busy} aria-label={`${ACTION_LABELS[a]}: email to ${item.to}`} onClick={() => props.onItem(item, a)}>
                         {ACTION_LABELS[a]}
                       </button>
@@ -459,5 +497,120 @@ function ResolvePanel(props: { item: QueueItemView; busy: boolean; onClose: () =
         </button>
       </div>
     </div>
+  );
+}
+
+function outcomeMessage(to: string, outcome: Outcome, action: "add" | "remove", excluded: string[], skipped: number): string {
+  const label = OUTCOME_LABELS[outcome];
+  if (action === "remove") return outcome === "opted_out" ? `Unmarked Opted out for ${to}. They stay on your do-not-contact list; remove them from the Sheet's Exclusions tab if that was a mistake.` : `Unmarked ${label} for ${to}.`;
+  let text = `Marked ${label} for ${to}.`;
+  if (excluded.length) text += ` Added to your do-not-contact list: ${excluded.join(", ")}.`;
+  if (skipped) text += ` ${skipped === 1 ? "1 waiting email was" : `${skipped} waiting emails were`} skipped.`;
+  return text;
+}
+
+/**
+ * M7 §7: outcomes for one person (C8: Interview ⇒ Positive ⇒ Replied).
+ * Opting out confirms first and offers the whole domain, off by default (C11).
+ */
+function OutcomesPanel(props: {
+  item: QueueItemView;
+  current: Set<Outcome>;
+  busy: boolean;
+  onClose: () => void;
+  onChange: (outcome: Outcome, action: "add" | "remove", blockDomain?: boolean) => void;
+}) {
+  const { item, current } = props;
+  const [optOut, setOptOut] = useState(false);
+  const [blockDomain, setBlockDomain] = useState(false);
+  const domain = item.to.slice(item.to.lastIndexOf("@"));
+
+  const toggle = (o: Outcome, on: boolean) => {
+    if (o === "opted_out" && on) return setOptOut(true);
+    if (o === "bounced" && on && !confirm(`Mark ${item.to} as bounced? They're added to your do-not-contact list.`)) return;
+    props.onChange(o, on ? "add" : "remove");
+  };
+
+  return (
+    <div className="notice">
+      <fieldset>
+        <legend>Outcomes for {item.to}</legend>
+        {OUTCOMES.map((o) => (
+          <label key={o}>
+            <input type="checkbox" checked={current.has(o)} disabled={props.busy} onChange={(e) => toggle(o, e.target.checked)} /> {OUTCOME_LABELS[o]}
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted">Interview also marks Positive and Replied; Positive also marks Replied.</p>
+      {optOut && (
+        <div role="alertdialog" aria-label="Confirm opt-out">
+          <p>
+            Opting out adds {item.to} to your do-not-contact list and skips any email still waiting for them, in every campaign. Unmarking it later
+            keeps them on the list.
+          </p>
+          <label>
+            <input type="checkbox" checked={blockDomain} onChange={(e) => setBlockDomain(e.target.checked)} /> Also block everyone at {domain}
+          </label>
+          <div className="row">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setOptOut(false);
+                props.onChange("opted_out", "add", blockDomain);
+              }}
+            >
+              Confirm opt-out
+            </button>
+            <button type="button" onClick={() => setOptOut(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      <button type="button" onClick={props.onClose}>
+        Close
+      </button>
+    </div>
+  );
+}
+
+const STAT_COLUMNS: [keyof Stats, string][] = [
+  ["replied", "Replies"],
+  ["positive", "Positive"],
+  ["interview", "Interviews"],
+  ["opted_out", "Opt-outs"],
+  ["bounced", "Bounces"],
+];
+
+function StatsLine({ s }: { s: Stats }) {
+  if (s.sent === 0) return null;
+  return <p className="muted">{STAT_COLUMNS.map(([k, label]) => `${label} ${s[k]} (${percent(s[k], s.sent)})`).join(" · ")}</p>;
+}
+
+function StatsTable({ label, s }: { label: string; s: Stats }) {
+  return (
+    <table className="grid" aria-label={`Results: ${label}`}>
+      <thead>
+        <tr>
+          <th scope="col">Sent</th>
+          {STAT_COLUMNS.map(([k, l]) => (
+            <th key={k} scope="col">
+              {l}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{s.sent}</td>
+          {STAT_COLUMNS.map(([k]) => (
+            <td key={k}>
+              {s[k]} <span className="muted">({percent(s[k], s.sent)})</span>
+            </td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
   );
 }
