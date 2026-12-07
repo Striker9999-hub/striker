@@ -10,23 +10,8 @@ import { OPT_OUT_LINE } from "@/shared/optout";
 import { loadBatch } from "@/utils/draftStore";
 import { savePreferences } from "@/utils/profileStore";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
+import { row } from "../helpers/queueRows";
 
-export const row = (over: Partial<QueueItemView>): QueueItemView => ({
-  id: "x",
-  campaignId: "c1",
-  batchId: "c1",
-  approvedAt: "2026-12-07T01:00:00.000Z",
-  to: "a@x.co",
-  recipientTimeZone: "",
-  subject: "Hello",
-  status: "queued",
-  statusReason: "",
-  attempts: "0",
-  scheduledAt: "",
-  sentAt: "",
-  updatedAt: "2026-12-07T01:00:00.000Z",
-  ...over,
-});
 
 const S14 = status({ version: "1.4.0" });
 const list = (items: QueueItemView[], outcomes: ListQueueResult["outcomes"] = []) => ({ ok: true, data: { items, outcomes } });

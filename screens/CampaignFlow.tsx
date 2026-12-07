@@ -5,9 +5,9 @@ import { ROUTES, type CampaignStep } from "@/utils/appNav";
 import { campaignStep } from "@/utils/campaignPlan";
 import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
 import { ReviewStep } from "./campaign/ReviewStep";
-import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import { ContactsStep } from "./campaign/ContactsStep";
 import { PrepareStep } from "./campaign/PrepareStep";
+import { SendStep } from "./campaign/SendStep";
 
 const STEPS: { id: CampaignStep; title: string; hint: string }[] = [
   { id: "contacts", title: "Contacts", hint: "Who gets an email" },
@@ -27,10 +27,12 @@ export function CampaignFlow({ id, step }: { id: string; step: string }) {
     void loadCurrentBatch().then(setBatch);
   }, [step]);
   if (batch === undefined) return <main aria-busy="true">Loading…</main>;
-  const reached = campaignStep(batch);
-  const viewing = STEPS.find((s) => s.id === step)?.id ?? reached;
+  // A queued campaign (its own id) is past the first three steps; only Send & track is open.
+  const current = id === "current";
+  const reached = current ? campaignStep(batch) : "send";
+  const viewing = current ? (STEPS.find((s) => s.id === step)?.id ?? reached) : "send";
   const states = stepStates(viewing, reached);
-  const steps: StepInfo[] = STEPS.map((s, i) => ({ title: s.title, hint: s.hint, href: `#${ROUTES.campaign(id, s.id)}`, state: states[i]! }));
+  const steps: StepInfo[] = STEPS.map((s, i) => ({ title: s.title, hint: s.hint, ...(current || s.id === "send" ? { href: `#${ROUTES.campaign(id, s.id)}` } : {}), state: states[i]! }));
   return (
     <main>
       <h1>Campaign</h1>
@@ -39,7 +41,7 @@ export function CampaignFlow({ id, step }: { id: string; step: string }) {
       {viewing === "contacts" && <ContactsStep />}
       {viewing === "prepare" && <PrepareStep />}
       {viewing === "review" && <ReviewStep />}
-      {viewing === "send" && <CampaignApp />}
+      {viewing === "send" && <SendStep id={id} />}
     </main>
   );
 }

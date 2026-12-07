@@ -4,6 +4,7 @@
  */
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { ProgressBar } from "@/components/ui";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { formatClock, statusLine } from "@/shared/statusText";
 import { OUTCOMES, type ContactOutcomes, type Outcome, type QueueItemView, type SenderStatus } from "@/shared/types";
@@ -74,12 +75,24 @@ async function loadKnown(items: readonly QueueItemView[]): Promise<Known> {
 /** "Status" order: emails to check first (uncertain, failed), then waiting, then sent, then skipped. */
 const QUEUE_RANK: Record<string, number> = { uncertain: 0, failed: 0, sending: 1, scheduled: 1, queued: 1, sent: 2, skipped: 3 };
 
-export function CampaignApp() {
+/** Send & track (M9 §4): one campaign ("latest": the newest), inside the campaign steps. */
+export interface CampaignAppProps {
+  only?: string;
+  /** Shown once above the list (e.g. "Queued 12 emails…"). */
+  flash?: string | null;
+}
+
+/** Table filters in Send & track. */
+export type ItemFilter = "all" | "check" | "replied";
+const FILTER_LABELS: Record<ItemFilter, string> = { all: "All", check: "To check", replied: "Replied" };
+
+export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   const [status, setStatus] = useState<SenderStatus | null>(null);
   const [data, setData] = useState<PageData | null>(null);
   const [error, setError] = useState<SenderError | null>(null);
   const [acting, setActing] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(flash ?? null);
+  const [filter, setFilter] = useState<ItemFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [order, setOrder] = useState<ListOrder>("csv");
 
@@ -226,12 +239,25 @@ export function CampaignApp() {
     }, `Campaign cancelled: ${n === 1 ? "1 email" : `${n} emails`} skipped. You can restore them one by one.`);
   };
 
-  const campaigns = data ? groupCampaigns(data.items) : [];
+  const grouped = data ? groupCampaigns(data.items) : [];
+  const campaigns = only === undefined ? grouped : grouped.filter((c, i) => (only === "latest" ? i === 0 : c.id === only));
   const outcomes = outcomeMap(data?.outcomes ?? []);
+  const one = only !== undefined ? campaigns[0] : undefined;
+  const Root = only === undefined ? "main" : "div";
 
   return (
-    <main className="wide">
-      <h1>Campaigns</h1>
+    <Root className="wide">
+      {only === undefined && <h1>Campaigns</h1>}
+      {one && <CampaignCards campaign={one} outcomes={outcomes} />}
+      {one && (
+        <div className="hstack" role="group" aria-label="Show">
+          {(Object.keys(FILTER_LABELS) as ItemFilter[]).map((f) => (
+            <button key={f} type="button" aria-pressed={filter === f} className={filter === f ? "primary" : undefined} onClick={() => setFilter(f)}>
+              {FILTER_LABELS[f]}
+            </button>
+          ))}
+        </div>
+      )}
       <section aria-labelledby="sender-h">
         <h2 id="sender-h">Your sender</h2>
         {status ? (
@@ -271,7 +297,7 @@ export function CampaignApp() {
         </div>
       )}
 
-      {data && campaigns.length === 0 && <p>No emails queued yet. Approve a batch on the Drafts page to start a campaign.</p>}
+      {data && campaigns.length === 0 && <p>No emails queued yet. Approve emails in a campaign's Review step, then queue them in Send &amp; track.</p>}
       {campaigns.length > 0 && <ListOrderSelect value={order} onChange={setOrder} />}
       {campaigns.map((c) => (
         <CampaignSection
@@ -279,6 +305,7 @@ export function CampaignApp() {
           campaign={c}
           known={data!.known}
           order={order}
+          filter={filter}
           outcomes={outcomes}
           busy={acting}
           onItem={onItem}
@@ -286,7 +313,7 @@ export function CampaignApp() {
           renderPanel={renderPanel}
         />
       ))}
-      {data && campaigns.length > 0 && (
+      {data && campaigns.length > 0 && only === undefined && (
         <section aria-labelledby="results-h">
           <h2 id="results-h">Results</h2>
           <StatsTable label="All campaigns" s={stats(data.items, outcomes)} />
@@ -296,7 +323,7 @@ export function CampaignApp() {
           </p>
         </section>
       )}
-    </main>
+    </Root>
   );
 }
 
@@ -313,6 +340,7 @@ function CampaignSection(props: {
   campaign: Campaign;
   known: Known;
   order: ListOrder;
+  filter?: ItemFilter;
   outcomes: Map<string, Set<Outcome>>;
   busy: boolean;
   onItem: (item: QueueItemView, a: ItemAction) => void;
@@ -323,7 +351,10 @@ function CampaignSection(props: {
   const headingId = `c-${c.id}`;
   const pending = pendingCount(c);
   // CSV order by default: each email where its contact is in the imported list; unknown ones keep the Sheet's order, last.
-  const items = orderItems(c.items, props.order, {
+  const shownItems = c.items.filter((i) =>
+    props.filter === "check" ? i.status === "uncertain" || i.status === "failed" : props.filter === "replied" ? !!props.outcomes.get(i.to.trim().toLowerCase())?.has("replied") : true,
+  );
+  const items = orderItems(shownItems, props.order, {
     name: (i) => known[i.id]?.company.name ?? "",
     status: (i) => QUEUE_RANK[i.status] ?? 1,
     position: (i) => known[i.id]?.position ?? Number.MAX_SAFE_INTEGER,
@@ -612,6 +643,37 @@ const STAT_COLUMNS: [keyof Stats, string][] = [
   ["opted_out", "Opt-outs"],
   ["bounced", "Bounces"],
 ];
+
+/** Send & track summary (M9 §4): sent of total with the next time, replies, emails to check. */
+function CampaignCards({ campaign: c, outcomes }: { campaign: Campaign; outcomes: Map<string, Set<Outcome>> }) {
+  const s = stats(c.items, outcomes);
+  const n = (k: string) => c.counts[k] ?? 0;
+  const check = n("uncertain") + n("failed");
+  return (
+    <div className="grid cols-3" aria-label="Campaign summary">
+      <div className="card">
+        <div className="muted">Sent</div>
+        <div className="big">
+          {n("sent")} <small>of {c.items.length}</small>
+        </div>
+        <ProgressBar value={n("sent")} max={c.items.length} label="Sent" />
+        <div className="muted">{c.next ? `Next at ${formatClock(c.next)}` : pendingCount(c) > 0 ? "Waiting for the send window" : "Nothing waiting"}</div>
+      </div>
+      <div className="card">
+        <div className="muted">Replies</div>
+        <div className="big">
+          {s.replied} <small>{percent(s.replied, s.sent)}</small>
+        </div>
+        <div className="muted">What you marked</div>
+      </div>
+      <div className="card">
+        <div className="muted">To check</div>
+        <div className="big">{check}</div>
+        <div className="muted">{check ? "Uncertain or failed" : "All clear"}</div>
+      </div>
+    </div>
+  );
+}
 
 function StatsLine({ s }: { s: Stats }) {
   if (s.sent === 0) return null;
