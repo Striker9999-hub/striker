@@ -1,7 +1,9 @@
 # M11 – Easy setup and polish: design
 
-Status: **proposed 8 Dec 2026, design only, not built.** Questions for you
-in §6, suggested build order in §7.
+Status: **decided 8 Dec 2026** (answers in §6). The visual pass and the
+must-fix polish are built now (as the "concise, systematic UI" work, see
+`docs/design-system.md`). The wizard, the sender changes and the store
+material wait until after M8 (§7).
 
 **Goal:** someone with no coding skills goes from installing Striker to
 receiving their first test email in **under 10 minutes**, with no
@@ -88,7 +90,15 @@ New sender versions must reach users without a terminal or editor.
 | Manual: paste the new `Code.js` in the editor, then Deploy → Manage deployments → New version | About 8 | none | **The fallback for path B users**, with a step-by-step page and a "Copy the new code" button in the extension. |
 | New copy of the Sheet | Copy, then move the data | none | Loses or duplicates data. No. |
 
-**Safety rules for updating:**
+**Safety rules for updating (decided 8 Dec 2026):**
+- **Never silent.** The extension shows the current and the new version
+  and a plain "what changed" list. It installs only when you click
+  **Update**. Nothing updates in the background or on a schedule.
+- **Verified first.** Before anything is replaced, the sender computes the
+  SHA-256 of the bundled code it received and compares it with the hash
+  the extension shipped with. On any mismatch it changes nothing and
+  answers `hash_mismatch`.
+- **"Undo update" stays available** (see below).
 - Refused while an email is being sent (the script lock).
 - The previous version stays a saved version: "Undo update" points the
   deployment back at it.
@@ -344,32 +354,25 @@ public URL, e.g. a GitHub Pages page in this repo). It must say plainly:
 - **Account:** a developer account (one-time $5 registration), a contact
   email, and probably 2-step verification on the publishing account.
 
-## 6. Questions for you
+## 6. Decisions (answered 8 Dec 2026)
 
-1. **Path A permissions:** add the two script scopes ("create and update
-   Google Apps Script deployments / projects") so Set up deploys the web
-   app itself and updates are one click? Without them: path B (manual
-   deploy, manual updates). My suggestion: **yes, path A with path B as
-   the fallback**.
-2. **Handing the code to the extension** with `externally_connectable` and a
-   confirmation, instead of copy and paste? Suggestion: **yes**, with copy
-   and paste kept.
-3. **Wizard step 6:** only name, signature and opt-out line in the wizard,
-   with resume upload and profile extraction afterwards (from Home's next
-   step)? That keeps setup under 10 minutes. Suggestion: **yes**.
-4. **Gemini key in the wizard:** required, or skippable (Striker can't draft
-   without it, but the test email works)? Suggestion: **skippable**, with
-   Home asking for it before Prepare.
-5. **Test mode off:** a switch in Settings (with a confirmation and the
-   test email sent first), instead of editing the Settings tab? It would be
-   a new sender action, and the only way to turn real sending on.
-   Suggestion: **yes**, never in the wizard.
-6. **Publishing:** public listing, or "unlisted" (only people with the
-   link) for a first group of testers? Suggestion: **unlisted first**.
-7. **Privacy policy hosting:** a GitHub Pages page in this repository, or
-   somewhere else?
+| # | Question | Decided |
+| --- | --- | --- |
+| 1 | Path A permissions | **Yes:** path A with its two script scopes; path B (manual deploy) as the fallback. |
+| 2 | Handing the code to the extension | **Yes**, with a confirmation in the extension; copy and paste stays. |
+| 3 | Wizard step 6 | Name, signature and opt-out line only; resume and profile later. |
+| 4 | Gemini key in the wizard | Skippable. |
+| 5 | Test mode off | A guarded switch in Settings, never in the wizard. |
+| 6 | Publishing | Unlisted first. |
+| 7 | Privacy policy | A GitHub Pages page in this repository. |
+| 8 | Sender updates | Never silent: current and new version with a plain "what changed"; installs only on **Update**; the bundled code's hash is checked first; "Undo update" kept (§1.4). |
 
-## 7. Suggested build order
+## 7. Build order (decided 8 Dec 2026)
+
+**Now:** steps 1 and 3 (the visual pass and the must-fix polish), done as
+the concise, systematic UI with design tokens and shared components
+(`docs/design-system.md`). **After M8:** steps 2 and 4–7 (spikes, sender,
+wizard, run-through, store material).
 
 1. **Visual pass:** screenshots of every screen, light and dark, at 1280
    and 800 px plus the side panel at 320 px; turn the *(visual pass)*

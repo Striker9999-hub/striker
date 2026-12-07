@@ -533,7 +533,10 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   - [x] Step 8: old pages forward to their routes (U10).
   - [x] Step 9: visual check of the built pages, light and dark (Home, a
         campaign step, Settings, side panel); your in-browser run next.
-- **M11 – Easy setup and polish, proposed 8 Dec 2026, design only:**
+- **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
+  must-fix polish built now; wizard, sender changes and store material
+  after M8. Updates never install silently (versions, "what changed",
+  hash check, Undo).
   `docs/m11-polish-design.md`. Goal: from install to the first test email
   in under 10 minutes, with no terminal, clasp or code editing.
   - **Setup:** copy the template Sheet; turn on the Apps Script API (one
