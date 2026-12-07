@@ -5,7 +5,7 @@ import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { GeminiKeySection } from "@/entrypoints/options/OptionsApp";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
 import { WEBAPP_URL_HELP, webAppUrlProblem } from "@/shared/connection";
-import { MAX_DAILY_SENDS } from "@/shared/limits";
+import { DEFAULT_DAILY_SENDS, MAX_DAILY_SENDS } from "@/shared/limits";
 import { AUTHORIZATION_HELP, formatClock, isSameDayIn } from "@/shared/statusText";
 import type { TestEmailResult } from "@/shared/types";
 import { describeSettings, isSenderVersionSupported, loadSender } from "@/utils/connection";
@@ -329,7 +329,7 @@ function Pace({ conn, next }: StepProps) {
 
   const choose = (value: boolean) => {
     setIsNew(value);
-    setCap(String(value ? SUGGESTED_CAP_NEW_ACCOUNT : MAX_DAILY_SENDS));
+    setCap(String(value ? SUGGESTED_CAP_NEW_ACCOUNT : DEFAULT_DAILY_SENDS));
     setSaved(null);
   };
 
@@ -349,7 +349,8 @@ function Pace({ conn, next }: StepProps) {
     try {
       // The Sheet is the source of truth: change only the daily cap.
       const base = sheet ?? (await loadSendSettings());
-      const local = await saveSendSettings({ ...base, dailySends: Number(cap) });
+      // A fixed number a day here; a range can be set later in Settings.
+      const local = await saveSendSettings({ ...base, dailySends: Number(cap), dailySendsMin: Number(cap) });
       const r = await conn.pushSettings(local);
       if (!r.ok) {
         setError(r.error);
@@ -394,7 +395,7 @@ function Pace({ conn, next }: StepProps) {
           <p className="muted">
             {isNew
               ? `New or quiet accounts should start slowly: ${SUGGESTED_CAP_NEW_ACCOUNT} emails a day. Striker records this as your starting point.`
-              : `Established accounts can use up to ${MAX_DAILY_SENDS} emails a day.`}
+              : `Established accounts can start at ${DEFAULT_DAILY_SENDS} emails a day and later go up to ${MAX_DAILY_SENDS}, gradually.`}
           </p>
           <label htmlFor={`${id}-cap`}>Emails per day</label>
           <input

@@ -61,7 +61,8 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
 
 ## Non-negotiable rules
 
-- Safety limits (40/day hard max, ≥5-minute random gap, Mon–Fri 09:00–17:00)
+- Safety limits (70/day hard max since sender 1.9.0, set as a daily min / max
+  range with one random total a day; ≥5-minute random gap; Mon–Fri 09:00–17:00)
   come only from `shared/limits.ts` and every input goes through
   `clampSendSettings`. No setting may raise the cap, shorten the gap, widen the
   window, skip review, or remove the opt-out line (NFR05, NFR17). The user

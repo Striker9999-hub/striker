@@ -5,7 +5,7 @@ Status labels: **done**, **in progress**, **planned**.
 ## M0 – Scaffold · done
 
 WXT + React + TypeScript + Vitest extension with `storage` and `sidePanel`
-permissions only. Shared modules: `limits.ts` (40/day max and default, random
+permissions only. Shared modules: `limits.ts` (40/day max and default, raised to a 70 max on 8 Dec 2026, random
 5–6 minute gap, never under 5, Mon–Fri 09:00–17:00), `optout.ts`,
 `textSafety.ts`. MIT licence, `.gitignore`, `CLAUDE.md`.
 
@@ -431,8 +431,21 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   test runs only from a sender in a separate Google test account
   (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
-- **Sender 1.8.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0 and
-  1.7.0): Send now (FR33).** Send & track has a checkbox on each email not
+- **Sender 1.9.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0–1.8.0):
+  daily range, hard maximum 70.** `MAX_DAILY_SENDS` is 70 (was 40).
+  Settings has "Emails per day: min / max"; the Sheet keeps `DAILY_SENDS`
+  as the max and gains `DAILY_SENDS_MIN` (missing = the max, so existing
+  Sheets keep a fixed number). Each day the sender picks a total in the
+  range from a seed in Script properties (`DAILY_SEED`) and the date in the
+  Sheet's time zone, so it's fixed for the day without being stored; ticks,
+  Send now, the test email, pause alerts and getStatus (`dailyCap`) all use
+  it. Gap, window, weekdays and the bounce pause are unchanged. Settings
+  shows a gentle deliverability note above 30 a day; Send & track says when
+  waiting emails won't fit today ("About 12 emails will go tomorrow").
+  Behaviour tests: "1.9.0: daily range, hard maximum 70".
+
+- **Sender 1.8.0 (built 8 Dec 2026, never deployed on its own; part of
+  1.9.0; includes 1.6.0 and 1.7.0): Send now (FR33).** Send & track has a checkbox on each email not
   sent yet, "Send selected now" and "Send all now". New actions
   `sendNow {ids}` and `undoSendNow {ids}`, and a Queue column `sendNowAt`.
   A marked email skips the recipient's window, the weekday rule and the

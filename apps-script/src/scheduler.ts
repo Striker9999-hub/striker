@@ -8,6 +8,7 @@ import { planTick } from "./logic/plan";
 import { stuckSendingIndices } from "./logic/queue";
 import type { QueueRow } from "./logic/rows";
 import { parseSettings } from "./logic/settings";
+import { todaysCap } from "./dailyCap";
 import { sha256Hex } from "./digest";
 import { foundInSent, recentBounces, sendEmail } from "./sender";
 import { appendLog, readExclusions, readLog, readQueue, readSettings, userTimeZone, writeQueueRow } from "./sheet";
@@ -43,13 +44,15 @@ function runTick(now: Date): void {
   recoverStuckRows(rows, now);
 
   const settings = parseSettings(readSettings());
+  const timeZone = userTimeZone();
   const sendLog = readLog();
   const plan = planTick({
     now,
     paused: isPaused(),
     settings,
-    userTimeZone: userTimeZone(),
+    userTimeZone: timeZone,
     nextSendAtMs: getNextSendAt(),
+    dailyCap: todaysCap(settings, now, timeZone),
     log: sendLog,
     rows,
     exclusions: readExclusions(),

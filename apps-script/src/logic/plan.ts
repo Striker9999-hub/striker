@@ -22,6 +22,8 @@ export interface PlanInput {
   rows: readonly QueueRow[];
   exclusions: readonly string[];
   digest: Digest;
+  /** 1.9.0: today's total from the daily range; missing = the top of the range. */
+  dailyCap?: number;
 }
 
 export type TickIdle = "paused" | "cap" | "nothing_sendable" | "gap";
@@ -61,7 +63,7 @@ export function planTick(input: PlanInput): TickPlan {
   if (input.paused) return { ...plan, idle: "paused" };
 
   const sendsToday = countSendsToday(input.log, input.now, input.userTimeZone);
-  if (capReached(sendsToday, input.settings.send.dailySends)) return { ...plan, idle: "cap" };
+  if (capReached(sendsToday, input.dailyCap ?? input.settings.send.dailySends)) return { ...plan, idle: "cap" };
 
   const { sendWindow } = input.settings.send;
   const inWindow = (row: QueueRow) =>

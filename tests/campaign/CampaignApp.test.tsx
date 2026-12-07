@@ -73,6 +73,19 @@ describe("Campaign page (M7)", () => {
     ask.mockRestore();
   });
 
+  it("says when today's emails won't fit in business hours (sender 1.9.0)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T16:00:00Z")); // Monday 16:00 in London: about 11 fit
+    try {
+      const items = Array.from({ length: 23 }, (_, i) => row({ id: `r${i}`, to: `r${i}@x.co` }));
+      fakeTransport([{ ok: true, data: status({ version: "1.9.0", dailyCap: 70 }) }, { ok: true, data: { added: [] } }, list(items)]);
+      render(<CampaignApp />);
+      expect(await screen.findByText(/^About 12 emails will go tomorrow/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("Send now (sender 1.8.0)", () => {
     const S18 = status({ version: "1.8.0" });
     /** Monday 7 Dec 2026, 13:00 in London: 22:00 in Tokyo. */

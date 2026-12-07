@@ -121,9 +121,10 @@ export function settingsDiffer(local: SendSettings, sheet: SendSettings): boolea
   return JSON.stringify(clampSendSettings(local)) !== JSON.stringify(clampSendSettings(sheet));
 }
 
-/** "40/day, gap 5–6 min, Mon–Fri 09:00–17:00, Sheet's time zone". */
+/** "40/day" or "40–70/day", "gap 5–6 min, Mon–Fri 09:00–17:00, Sheet's time zone". */
 export function describeSettings(s: SendSettings): string {
   const days = formatDays(s.sendWindow.days);
   const zone = s.sendWindow.fallbackTimeZone ?? "Sheet's time zone";
-  return `${s.dailySends}/day, gap ${s.gapRangeMinutes[0]}–${s.gapRangeMinutes[1]} min, ${days} ${s.sendWindow.start}–${s.sendWindow.end}, ${zone}`;
+  const perDay = s.dailySendsMin < s.dailySends ? `${s.dailySendsMin}–${s.dailySends}` : `${s.dailySends}`;
+  return `${perDay}/day, gap ${s.gapRangeMinutes[0]}–${s.gapRangeMinutes[1]} min, ${days} ${s.sendWindow.start}–${s.sendWindow.end}, ${zone}`;
 }

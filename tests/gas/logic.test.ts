@@ -188,7 +188,7 @@ describe("window and cap", () => {
     const saturday = new Date(Date.UTC(2026, 10, 21, 15, 0));
     expect(isInsideWindow(saturday, { ...DEFAULT_SEND_WINDOW, days: [6] }, "America/New_York")).toBe(false);
   });
-  it("counts sending/sent/uncertain once per row per local day, capped at 40", () => {
+  it("counts sending/sent/uncertain once per row per local day, capped at 70", () => {
     const log = [
       logEntry({ queueId: "a", status: "sending", timestamp: "2026-11-16T15:00:00Z" }),
       logEntry({ queueId: "a", status: "sent", timestamp: "2026-11-16T15:00:01Z" }),
@@ -199,8 +199,8 @@ describe("window and cap", () => {
     ];
     expect(countSendsToday(log, now, "America/New_York")).toBe(2);
     expect(capReached(2, 2)).toBe(true);
-    expect(capReached(39, 1000)).toBe(false);
-    expect(capReached(40, 1000)).toBe(true);
+    expect(capReached(69, 1000)).toBe(false);
+    expect(capReached(70, 1000)).toBe(true);
   });
 });
 
@@ -327,7 +327,8 @@ describe("parseSettings", () => {
       FALLBACK_TZ: " Europe/Oslo ",
     });
     expect(s.send).toEqual({
-      dailySends: 40,
+      dailySends: 70,
+      dailySendsMin: 70,
       gapRangeMinutes: [5, 6],
       sendWindow: { days: [3], start: "09:00", end: "12:00", fallbackTimeZone: "Europe/Oslo" },
     });

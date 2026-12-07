@@ -11,9 +11,10 @@ import {
 } from "@/shared/limits";
 
 describe("fixed limits", () => {
-  it("match the 17 Nov 2026 decisions", () => {
-    expect(MAX_DAILY_SENDS).toBe(40);
+  it("match the 17 Nov 2026 decisions, with the cap raised to 70 on 8 Dec 2026", () => {
+    expect(MAX_DAILY_SENDS).toBe(70);
     expect(clampSendSettings().dailySends).toBe(40);
+    expect(clampSendSettings().dailySendsMin).toBe(40);
     expect(MIN_GAP_MINUTES).toBe(5);
     expect(DEFAULT_GAP_RANGE_MINUTES).toEqual([5, 6]);
     expect(DEFAULT_SEND_WINDOW).toEqual({ days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", fallbackTimeZone: null });
@@ -26,13 +27,23 @@ describe("clampSendSettings", () => {
     [0, 1],
     [-5, 1],
     [12.9, 12],
-    [41, 40],
-    [1e9, 40],
+    [41, 41],
+    [71, 70],
+    [1e9, 70],
     [Number.NaN, 40],
     [Number.POSITIVE_INFINITY, 40],
     ["30", 40],
   ])("dailySends %s → %s", (input, expected) => {
     expect(clampSendSettings({ dailySends: input }).dailySends).toBe(expected);
+  });
+
+  it("the daily range: min defaults to max (a fixed number), never above max, at least 1", () => {
+    expect(clampSendSettings({ dailySends: 20 })).toMatchObject({ dailySends: 20, dailySendsMin: 20 });
+    expect(clampSendSettings({ dailySends: 70, dailySendsMin: 40 })).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
+    expect(clampSendSettings({ dailySends: 30, dailySendsMin: 50 })).toMatchObject({ dailySends: 30, dailySendsMin: 30 });
+    expect(clampSendSettings({ dailySends: 90, dailySendsMin: 80 })).toMatchObject({ dailySends: 70, dailySendsMin: 70 });
+    expect(clampSendSettings({ dailySends: 10, dailySendsMin: 0 })).toMatchObject({ dailySendsMin: 1 });
+    expect(clampSendSettings({ dailySends: 10, dailySendsMin: "5" })).toMatchObject({ dailySendsMin: 10 });
   });
 
   it.each([

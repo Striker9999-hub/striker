@@ -898,12 +898,13 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.8.0",
+        version: "1.9.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
         settings: {
-          dailySends: 40,
+          dailySends: 70, // 1.9.0: the hard maximum is 70
+          dailySendsMin: 40, // the Settings row added by setup
           gapRangeMinutes: [5, 6],
           sendWindow: { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", fallbackTimeZone: "Europe/London" },
         },
@@ -932,6 +933,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
         data: {
           settings: {
             dailySends: 12,
+            dailySendsMin: 12, // 1.9.0: missing = a fixed number
             gapRangeMinutes: [5, 9],
             sendWindow: { days: [2, 5], start: "09:00", end: "12:30", fallbackTimeZone: "Asia/Tokyo" },
           },
@@ -1146,7 +1148,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.8.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.9.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1294,7 +1296,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.8.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.9.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1957,5 +1959,92 @@ describe("1.8.0: Send now", () => {
     expect(call(rt, "sendNow", { ids: [3] }).error).toBe("invalid_ids");
     expect(call(rt, "sendNow", { ids: Array.from({ length: 201 }, (_, i) => `i${i}`) }).error).toBe("too_many_ids");
     expect(call(rt, "undoSendNow", "x").error).toBe("invalid_ids");
+  });
+});
+
+describe("1.9.0: daily range, hard maximum 70", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  const setting = (rt: GasRuntime, key: string) => rt.sheet("Settings")!.data.find((r) => r[0] === key)?.[1];
+  /** Monday 16 Nov 2026, 09:00 in New York. */
+  const START = Date.UTC(2026, 10, 16, 14, 0);
+  const DAY = 24 * HOUR;
+
+  function fresh(code: string, cells: Record<string, string> = {}): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: START, seed: 71 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    for (const [k, v] of Object.entries(cells)) rt.setSetting(k, v);
+    return rt;
+  }
+  const queue = (rt: GasRuntime, n: number, prefix = "r") =>
+    call(rt, "addToQueue", { batchId: `b${prefix}`, approvedAt, items: Array.from({ length: n }, (_, i) => item(`${prefix}${i}`, `${prefix}${i}@x.example`)) });
+  function runDay(rt: GasRuntime) {
+    for (let i = 0; i < 8 * 60; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+  }
+
+  it("allows up to 70 a day; the deployed sender capped at 40", () => {
+    const raw = fresh(REFERENCE_RAW, { DAILY_SENDS: "60" });
+    expect(call(raw, "getStatus").data.dailyCap).toBe(40);
+    const rt = fresh(rebuilt, { DAILY_SENDS: "60", DAILY_SENDS_MIN: "60" });
+    expect(call(rt, "getStatus").data.dailyCap).toBe(60);
+    expect(call(fresh(rebuilt, { DAILY_SENDS: "500", DAILY_SENDS_MIN: "500" }), "getStatus").data.dailyCap).toBe(70);
+  });
+
+  it("min = max is a fixed number, and a Sheet without DAILY_SENDS_MIN keeps its fixed DAILY_SENDS (e.g. 20 / 20)", () => {
+    const rt = fresh(rebuilt, { DAILY_SENDS: "20" });
+    const s = rt.sheet("Settings")!;
+    s.data = s.data.filter((r) => r[0] !== "DAILY_SENDS_MIN"); // a Sheet set up before 1.9.0
+    expect(call(rt, "getStatus").data).toMatchObject({ dailyCap: 20, settings: { dailySends: 20, dailySendsMin: 20 } });
+    queue(rt, 25);
+    runDay(rt);
+    expect(toOthers(rt)).toHaveLength(20);
+    expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 20, idleReason: "cap reached" });
+  });
+
+  it("each day picks a total in the range, fixed for that day; the sender stops there", () => {
+    const rt = fresh(rebuilt, { DAILY_SENDS_MIN: "3", DAILY_SENDS: "8" });
+    const caps: number[] = [];
+    for (let d = 0; d < 12; d++) {
+      const at = START + d * DAY;
+      rt.now = at;
+      const first = call(rt, "getStatus").data.dailyCap;
+      rt.now = at + 6 * HOUR;
+      expect(call(rt, "getStatus").data.dailyCap).toBe(first); // fixed within the day
+      caps.push(first);
+    }
+    expect(caps.every((c) => c >= 3 && c <= 8)).toBe(true);
+    expect(new Set(caps).size).toBeGreaterThan(1);
+    // The seed is made once and kept.
+    const seed = rt.props.get("DAILY_SEED");
+    expect(seed).toBeTruthy();
+    call(rt, "getStatus");
+    expect(rt.props.get("DAILY_SEED")).toBe(seed);
+
+    rt.now = START;
+    const today = call(rt, "getStatus").data.dailyCap;
+    queue(rt, 12);
+    runDay(rt);
+    expect(toOthers(rt)).toHaveLength(today);
+  });
+
+  it("Send now and the test email count against today's total", () => {
+    const rt = fresh(rebuilt, { DAILY_SENDS_MIN: "2", DAILY_SENDS: "2" });
+    queue(rt, 3);
+    expect(call(rt, "sendNow", { ids: ["r0", "r1", "r2"] }).data).toMatchObject({ marked: ["r0", "r1"], overCap: ["r2"] });
+    runDay(rt);
+    expect(call(rt, "sendTestEmail").error).toBe("cap_reached");
+  });
+
+  it("pushSettings writes the range; an older extension's dailySends alone gives a fixed number", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "pushSettings", { dailySends: 70, dailySendsMin: 40 }).data.settings).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
+    expect([setting(rt, "DAILY_SENDS_MIN"), setting(rt, "DAILY_SENDS")]).toEqual(["40", "70"]);
+    expect(call(rt, "pushSettings", { dailySends: 25 }).data.settings).toMatchObject({ dailySends: 25, dailySendsMin: 25 });
   });
 });

@@ -6,8 +6,11 @@
  * shorten the gap, or widen the sending window.
  */
 
-export const MAX_DAILY_SENDS = 40;
+/** Hard maximum per day (raised from 40 on 8 Dec 2026, sender 1.9.0). */
+export const MAX_DAILY_SENDS = 70;
 export const DEFAULT_DAILY_SENDS = 40;
+/** Above this daily maximum the extension shows a gentle deliverability note. */
+export const GENTLE_DAILY_SENDS = 30;
 export const MIN_GAP_MINUTES = 5;
 export const DEFAULT_GAP_RANGE_MINUTES: readonly [number, number] = [5, 6];
 /** ISO-style weekdays as returned by Date#getDay: 1 = Monday ... 5 = Friday. */
@@ -27,13 +30,21 @@ export interface SendWindow {
 }
 
 export interface SendSettings {
+  /** The most emails a day (the top of the daily range). */
   dailySends: number;
+  /**
+   * 1.9.0: the fewest emails a day. Each day the sender picks a total from
+   * dailySendsMin–dailySends, fixed for that day; equal values = a fixed number.
+   */
+  dailySendsMin: number;
   gapRangeMinutes: readonly [number, number];
   sendWindow: SendWindow;
 }
 
 export interface SendSettingsInput {
   dailySends?: unknown;
+  /** Missing: the same as dailySends (a fixed number, as before 1.9.0). */
+  dailySendsMin?: unknown;
   gapRangeMinutes?: unknown;
   sendWindow?: unknown;
 }
@@ -46,8 +57,10 @@ export const DEFAULT_SEND_WINDOW: SendWindow = {
 };
 
 export function clampSendSettings(input: SendSettingsInput = {}): SendSettings {
+  const dailySends = clampDailySends(input.dailySends);
   return {
-    dailySends: clampDailySends(input.dailySends),
+    dailySends,
+    dailySendsMin: isFiniteNumber(input.dailySendsMin) ? Math.min(dailySends, clampDailySends(input.dailySendsMin)) : dailySends,
     gapRangeMinutes: clampGapRange(input.gapRangeMinutes),
     sendWindow: clampSendWindow(input.sendWindow),
   };

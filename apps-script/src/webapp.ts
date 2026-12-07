@@ -36,6 +36,7 @@ import {
   lastTestEmailAt,
   testEmailId,
 } from "./logic/testEmail";
+import { todaysCap } from "./dailyCap";
 import { sha256Hex } from "./digest";
 import { needsAuthorization } from "./auth";
 import { foundInSent, ownerEmail, recentBounces, sendEmail } from "./sender";
@@ -86,7 +87,7 @@ const ACTIONS: readonly ApiAction[] = [
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
-const SEND_KEYS = ["dailySends", "gapRangeMinutes", "sendWindow"] as const;
+const SEND_KEYS = ["dailySends", "dailySendsMin", "gapRangeMinutes", "sendWindow"] as const;
 
 /** Answered without the lock: they write nothing (M7 §10). */
 const READ_ONLY: Partial<Record<ApiAction, (payload: unknown) => ApiResponse>> = {
@@ -427,7 +428,7 @@ function sendNow(payload: unknown, now: Date): ApiResponse<SendNowResult> {
   const rows = readQueue();
   const timeZone = userTimeZone();
   const settings = parseSettings(readSettings());
-  const plan = planSendNow(rows, request.ids, countSendsToday(readLog(), now, timeZone), settings.send.dailySends, now, timeZone);
+  const plan = planSendNow(rows, request.ids, countSendsToday(readLog(), now, timeZone), todaysCap(settings, now, timeZone), now, timeZone);
   const items: QueueItemView[] = [];
   for (const index of plan.mark) {
     const before = rows[index];
@@ -494,7 +495,7 @@ function sendTestEmail(now: Date): ApiResponse {
   const settings = parseSettings(readSettings());
   const log = readLog();
   const timeZone = userTimeZone();
-  if (capReached(countSendsToday(log, now, timeZone), settings.send.dailySends)) {
+  if (capReached(countSendsToday(log, now, timeZone), todaysCap(settings, now, timeZone))) {
     return { ok: false, error: "cap_reached" };
   }
   const testsToday = countTestEmailsToday(log, now, timeZone);
@@ -525,7 +526,7 @@ export function getStatus(now: Date): SenderStatus {
   return {
     counts: countByStatus(rows),
     sentToday: countSendsToday(log, now, timeZone),
-    dailyCap: settings.send.dailySends,
+    dailyCap: todaysCap(settings, now, timeZone),
     paused,
     pauseReason: paused ? state.getPauseReason() : null,
     nextSendAt: next === null ? null : new Date(next).toISOString(),
@@ -540,6 +541,7 @@ export function getStatus(now: Date): SenderStatus {
       rows,
       exclusions: readExclusions(),
       digest: sha256Hex,
+      dailyCap: todaysCap(settings, now, timeZone),
     }),
     window: {
       days: [...sendWindow.days],

@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   DEFAULT_WINDOW_END,
   DEFAULT_WINDOW_START,
+  GENTLE_DAILY_SENDS,
   MAX_DAILY_SENDS,
   MIN_GAP_MINUTES,
   type SendSettings,
@@ -369,7 +370,11 @@ export function GeminiKeySection() {
   );
 }
 
+/** Shown when the daily maximum is above GENTLE_DAILY_SENDS. */
+export const DELIVERABILITY_NOTE = "Higher volumes from a personal Gmail can hurt deliverability. Increase gradually.";
+
 interface SendForm {
+  dailyMin: string;
   dailySends: string;
   gapMin: string;
   gapMax: string;
@@ -381,6 +386,7 @@ interface SendForm {
 
 function toForm(s: SendSettings): SendForm {
   return {
+    dailyMin: String(s.dailySendsMin),
     dailySends: String(s.dailySends),
     gapMin: String(s.gapRangeMinutes[0]),
     gapMax: String(s.gapRangeMinutes[1]),
@@ -400,7 +406,8 @@ function numberOrUndefined(v: string): number | undefined {
 /** Describes every value the limits changed, so nothing is adjusted silently. */
 function adjustments(form: SendForm, saved: SendSettings): string[] {
   const out: string[] = [];
-  if (form.dailySends !== String(saved.dailySends)) out.push(`Daily limit set to ${saved.dailySends} (1–${MAX_DAILY_SENDS}).`);
+  if (form.dailySends !== String(saved.dailySends)) out.push(`Most emails per day set to ${saved.dailySends} (1–${MAX_DAILY_SENDS}).`);
+  if (form.dailyMin !== String(saved.dailySendsMin)) out.push(`Fewest emails per day set to ${saved.dailySendsMin} (1 up to the most per day).`);
   if (form.gapMin !== String(saved.gapRangeMinutes[0]) || form.gapMax !== String(saved.gapRangeMinutes[1])) {
     out.push(
       `Gap set to ${saved.gapRangeMinutes[0]}–${saved.gapRangeMinutes[1]} minutes (never under ${MIN_GAP_MINUTES}).`,
@@ -487,6 +494,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     if (!form) return;
     await saveAndPush({
       dailySends: numberOrUndefined(form.dailySends),
+      dailySendsMin: numberOrUndefined(form.dailyMin) ?? numberOrUndefined(form.dailySends),
       gapRangeMinutes: [numberOrUndefined(form.gapMin), numberOrUndefined(form.gapMax)],
       sendWindow: {
         days: form.days,
@@ -526,19 +534,38 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
         </div>
       )}
       <form onSubmit={onSubmit} noValidate>
+        <p className="muted">
+          Each day your sender picks a total between min and max, fixed for that day (your Sheet's time zone). The same number for both
+          sends that many every day.
+        </p>
         <div className="row">
-          <div>
-            <label htmlFor={`${id}-daily`}>Emails per day</label>
+          <fieldset className="daily-range">
+            <legend>Emails per day</legend>
+            <label htmlFor={`${id}-dmin`}>min</label>
+            <input
+              id={`${id}-dmin`}
+              aria-label="Emails per day (min)"
+              type="number"
+              min={1}
+              max={MAX_DAILY_SENDS}
+              step={1}
+              value={form.dailyMin}
+              onChange={(e) => set({ dailyMin: e.target.value })}
+            />
+            <span aria-hidden="true">/</span>
+            <label htmlFor={`${id}-daily`}>max</label>
             <input
               id={`${id}-daily`}
+              aria-label="Emails per day (max)"
               type="number"
               min={1}
               max={MAX_DAILY_SENDS}
               step={1}
               value={form.dailySends}
-              onChange={(e) => set({ dailySends: e.target.value })}
+              // A fixed number (min = max) stays fixed while you type a new max.
+              onChange={(e) => set(form.dailyMin === form.dailySends ? { dailySends: e.target.value, dailyMin: e.target.value } : { dailySends: e.target.value })}
             />
-          </div>
+          </fieldset>
           <div>
             <label htmlFor={`${id}-gmin`}>Gap from (minutes)</label>
             <input
@@ -562,6 +589,11 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
             />
           </div>
         </div>
+        {Number(form.dailySends) > GENTLE_DAILY_SENDS && (
+          <p className="notice" role="note">
+            {DELIVERABILITY_NOTE}
+          </p>
+        )}
         <fieldset>
           <legend>Sending days</legend>
           {WEEKDAYS.map(([day, name]) => (

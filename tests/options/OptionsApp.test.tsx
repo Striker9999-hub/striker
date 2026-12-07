@@ -25,7 +25,7 @@ afterEach(() => {
 
 async function renderApp() {
   render(<OptionsApp />);
-  return screen.findByLabelText("Emails per day");
+  return screen.findByLabelText("Emails per day (max)");
 }
 
 describe("OptionsApp", () => {
@@ -88,13 +88,37 @@ describe("OptionsApp", () => {
     await user.click(screen.getByLabelText("Fri"));
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
-    expect(screen.getByText(/Daily limit set to 40/)).toBeTruthy();
+    expect(screen.getByText(/Most emails per day set to 70/)).toBeTruthy();
     expect(screen.getByText(/Gap set to 5–6 minutes \(never under 5\)/)).toBeTruthy();
-    expect(daily).toHaveProperty("value", "40");
+    expect(daily).toHaveProperty("value", "70");
     const stored = await loadSendSettings();
-    expect(stored.dailySends).toBe(40);
+    expect(stored.dailySends).toBe(70);
     expect(stored.gapRangeMinutes).toEqual([5, 6]);
     expect(stored.sendWindow.days).toEqual([1, 2, 3, 4]);
+  });
+
+  it("sets a daily range (min / max) and shows the gentle note above 30 a day", async () => {
+    const user = userEvent.setup();
+    const max = await renderApp();
+    const min = screen.getByLabelText("Emails per day (min)");
+    expect(screen.queryByText(/Higher volumes from a personal Gmail can hurt deliverability\. Increase gradually\./)).toBeTruthy(); // default 40
+    await user.clear(max);
+    await user.type(max, "30");
+    expect(screen.queryByText(/Higher volumes from a personal Gmail/)).toBeNull();
+    await user.clear(max);
+    await user.type(max, "70");
+    await user.clear(min);
+    await user.type(min, "40");
+    expect(screen.getByText("Higher volumes from a personal Gmail can hurt deliverability. Increase gradually.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Save sending settings" }));
+    await screen.findByText(/Saved in this browser/);
+    expect(await loadSendSettings()).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
+    expect(screen.queryByRole("listitem")).toBeNull();
+    // A min above the max is moved down to the max, and said so when it isn't a fixed number.
+    await user.clear(min);
+    await user.type(min, "75");
+    await user.click(screen.getByRole("button", { name: "Save sending settings" }));
+    await screen.findByText(/Fewest emails per day set to 70/);
   });
 
   it("saves the shared daily Gemini budget, clamped", async () => {
@@ -237,7 +261,7 @@ describe("OptionsApp: connection (M3)", () => {
     ]);
     render(<OptionsApp />);
     await screen.findByText("AKfy…cdef");
-    const daily = screen.getByLabelText("Emails per day");
+    const daily = screen.getByLabelText("Emails per day (max)");
     await user.clear(daily);
     await user.type(daily, "12");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
@@ -253,7 +277,7 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status() }, { ok: false, error: "unauthorized" }]);
     render(<OptionsApp />);
     await screen.findByText("AKfy…cdef");
-    const daily = screen.getByLabelText("Emails per day");
+    const daily = screen.getByLabelText("Emails per day (max)");
     await user.clear(daily);
     await user.type(daily, "20");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
@@ -280,7 +304,7 @@ describe("OptionsApp: connection (M3)", () => {
     await screen.findByText("Using your Sheet's values.");
     expect(await loadSendSettings()).toEqual(sheet);
     expect(screen.queryByRole("group", { name: "Settings differ" })).toBeNull();
-    expect(screen.getByLabelText("Emails per day")).toHaveProperty("value", "10");
+    expect(screen.getByLabelText("Emails per day (max)")).toHaveProperty("value", "10");
     cleanup();
 
     await saveSendSettings(clampSendSettings({ dailySends: 25 }));
@@ -346,7 +370,7 @@ describe("OptionsApp: setup banner", () => {
     const { loadSetupProgress, markSetupComplete } = await import("@/utils/setup");
     await markSetupComplete(await loadSetupProgress());
     render(<OptionsApp />);
-    await screen.findByLabelText("Emails per day");
+    await screen.findByLabelText("Emails per day (max)");
     expect(screen.queryByRole("button", { name: "Open the setup guide" })).toBeNull();
   });
 });

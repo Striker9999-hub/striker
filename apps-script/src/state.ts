@@ -10,6 +10,7 @@ const KEY = {
   bounceAckAt: "BOUNCE_ACK_AT",
   pausedAt: "PAUSED_AT",
   alertedPauseAt: "ALERTED_PAUSE_AT",
+  dailySeed: "DAILY_SEED",
 } as const;
 
 const PAUSE_REASONS: readonly string[] = ["user", "quota", "auth", "bounces"] satisfies PauseReason[];
@@ -78,4 +79,13 @@ export function setNextSendAt(ms: number): void {
 
 export function getBounceAckAt(): number {
   return readMs(KEY.bounceAckAt) ?? 0;
+}
+
+/** 1.9.0: a random seed for the daily total, made once. */
+export function getDailySeed(): string {
+  const existing = props().getProperty(KEY.dailySeed);
+  if (existing) return existing;
+  const seed = Utilities.getUuid();
+  props().setProperty(KEY.dailySeed, seed);
+  return seed;
 }

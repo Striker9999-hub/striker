@@ -64,7 +64,8 @@ describe("send settings", () => {
       sendWindow: { days: [0, 6, 2], start: "07:00", end: "20:00", fallbackTimeZone: "Europe/Paris" },
     });
     expect(saved).toEqual({
-      dailySends: 40,
+      dailySends: 70,
+      dailySendsMin: 70,
       gapRangeMinutes: [5, 5],
       sendWindow: { days: [2], start: "09:00", end: "17:00", fallbackTimeZone: "Europe/Paris" },
     });
@@ -74,7 +75,7 @@ describe("send settings", () => {
   it("are clamped again on read if storage was tampered with", async () => {
     await browser.storage.local.set({ sendSettings: { dailySends: 1000, gapRangeMinutes: [0, 0] } });
     const s = await loadSendSettings();
-    expect(s.dailySends).toBe(40);
+    expect(s.dailySends).toBe(70);
     expect(s.gapRangeMinutes).toEqual([5, 5]);
   });
 });

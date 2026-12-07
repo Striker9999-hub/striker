@@ -20,6 +20,7 @@ export const PUSHABLE_SETTING_KEYS = [
   "WINDOW_START",
   "WINDOW_END",
   "FALLBACK_TZ",
+  "DAILY_SENDS_MIN", // 1.9.0
 ] as const;
 export type PushableSettingKey = (typeof PUSHABLE_SETTING_KEYS)[number];
 
@@ -28,7 +29,8 @@ export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string, string])
   ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
   ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
   ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
-  ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
+  ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Most emails per day. Maximum ${MAX_DAILY_SENDS}.`],
+  ["DAILY_SENDS_MIN", String(DEFAULT_DAILY_SENDS), "Fewest emails per day. Each day a random total between this and DAILY_SENDS is picked; the same number = a fixed total."],
   ["GAP_MIN", String(DEFAULT_GAP_RANGE_MINUTES[0]), `Minutes between sends, lower bound. Minimum ${MIN_GAP_MINUTES}.`],
   ["GAP_MAX", String(DEFAULT_GAP_RANGE_MINUTES[1]), "Minutes between sends, upper bound."],
   ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
@@ -69,6 +71,7 @@ export function parseSettings(values: Readonly<Record<string, string | undefined
   return {
     send: clampSendSettings({
       dailySends: num(values.DAILY_SENDS),
+      dailySendsMin: num(values.DAILY_SENDS_MIN),
       gapRangeMinutes: [gapMin ?? DEFAULT_GAP_RANGE_MINUTES[0], gapMax ?? DEFAULT_GAP_RANGE_MINUTES[1]],
       sendWindow: {
         days,
@@ -93,5 +96,6 @@ export function settingsToCells(send: SendSettings): Record<PushableSettingKey, 
     WINDOW_START: send.sendWindow.start,
     WINDOW_END: send.sendWindow.end,
     FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? "",
+    DAILY_SENDS_MIN: String(send.dailySendsMin),
   };
 }

@@ -42,6 +42,7 @@ import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder"
 import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { SendNowDialog } from "@/components/SendNowDialog";
+import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
 import { type SendNowEstimate, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
@@ -298,6 +299,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
     return at ? notNowText({ notNowAt: at, latestAt: latestApproval(to) }, data?.notNowDays ?? 90, new Date()) : null;
   };
 
+  const fitText = status && data && supportsCampaigns(status) ? todayFitText(estimateTodayFit(data.items, status, new Date()), new Date(), status.sheetTimeZone) : null;
   const grouped = data ? groupCampaigns(data.items) : [];
   const campaigns = only === undefined ? grouped : grouped.filter((c, i) => (only === "latest" ? i === 0 : c.id === only));
   const outcomes = outcomeMap(data?.outcomes ?? []);
@@ -329,6 +331,11 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
               Sent today: {status.sentToday} of {status.dailyCap}
               {status.devMode && " · DEV_MODE is on: only allowlisted addresses receive mail."}
             </p>
+            {fitText && (
+              <p className="notice" role="note">
+                {fitText}
+              </p>
+            )}
             {status.paused ? (
               <button type="button" className="primary" disabled={acting || !canResume(status)} onClick={() => void control("resume")}>
                 {acting ? "Working…" : "Resume sending"}

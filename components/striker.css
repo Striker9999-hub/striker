@@ -300,3 +300,8 @@ h2.group-h:first-of-type { margin-top: 16px; }
 .dialog h2 { margin-top: 0; }
 .dialog .dialog-check { margin: 14px 0 0; }
 .dialog .hstack { margin-top: 16px; }
+
+/* Settings: "Emails per day: min / max" (sender 1.9.0). */
+.daily-range { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; }
+.daily-range legend { width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; }
+.daily-range input { width: 5em; }
