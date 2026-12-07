@@ -6,6 +6,7 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { connectSender } from "@/utils/connection";
 import { loadContacts, loadLists, saveNewList } from "@/utils/contacts";
+import { appUrl } from "@/utils/appNav";
 import { CODE, fakeTransport } from "../utils/fakeSender";
 
 beforeEach(() => {
@@ -164,6 +165,17 @@ describe("contacts page", () => {
     await user.click(screen.getByRole("button", { name: "Yes, delete" }));
     expect(await screen.findByText("No contacts yet.")).toBeTruthy();
     expect(await loadContacts(list.id)).toEqual([]);
+  });
+
+  it("shows an empty state, then the lists with a Start a campaign button (M9)", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ContactsApp />);
+    expect(await screen.findByText("Import a CSV to start.")).toBeTruthy();
+    unmount();
+    await saveNewList({ name: "Fintech CTOs", fileName: "f.csv", contacts: [{ email: "ann@acme.com", emailRaw: "ann@acme.com", warnings: [], info: [], row: 2 }], rejected: 0 });
+    render(<ContactsApp />);
+    await user.click(await screen.findByRole("button", { name: "Start a campaign" }));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/campaigns/current/contacts")]);
   });
 
   it("says the Sheet wasn't checked when no sender is connected, and still imports", async () => {

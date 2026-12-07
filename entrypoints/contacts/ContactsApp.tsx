@@ -1,4 +1,5 @@
-import { openResearchPage } from "@/utils/researchStore";
+import { Chip, EmptyState, Icon, type ChipTone } from "@/components/ui";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
 import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
@@ -76,7 +77,7 @@ export function ContactsApp() {
   return (
     <main className="wide">
       <h1>Contacts</h1>
-      <p className="muted">Contacts stay in this browser. Nothing is uploaded to the developer.</p>
+      <p className="sub">Your lists stay in this browser. Nothing is uploaded to the developer.</p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -84,6 +85,7 @@ export function ContactsApp() {
       )}
       {stage.kind === "lists" && (
         <>
+          <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
           <ChooseFile
             onReady={(draft) => {
               setError(null);
@@ -91,7 +93,6 @@ export function ContactsApp() {
             }}
             onError={setError}
           />
-          <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
           <DoNotContact />
         </>
       )}
@@ -168,8 +169,10 @@ function ChooseFile({ onReady, onError }: { onReady: (d: Draft) => void; onError
   };
   return (
     <section aria-labelledby="import-h">
-      <h2 id="import-h">Import contacts</h2>
-      <p>
+      <h2 id="import-h">
+        <Icon name="plus" /> Import contacts
+      </h2>
+      <p className="muted">
         Choose a CSV file with an email address on each row, and names, companies, job titles, company websites and profile links where you have them. Up to{" "}
         {CSV_LIMITS.maxRows.toLocaleString("en-US")} contacts and {CSV_LIMITS.maxBytes / (1024 * 1024)} MB per file.
       </p>
@@ -517,43 +520,59 @@ function Done({ list, rejected, onHome, onOpen }: { list: ContactList; rejected:
   );
 }
 
-function sheetState(list: ContactList): string {
+function sheetState(list: ContactList): [ChipTone, string] {
   switch (list.sheetCheck.state) {
     case "never":
-      return "Not checked against your Sheet yet";
+      return ["gray", "Not checked against your Sheet yet"];
     case "partial":
-      return `Checked ${list.sheetCheck.checked} of ${list.counts.imported} against your Sheet`;
+      return ["yellow", `Checked ${list.sheetCheck.checked} of ${list.counts.imported} against your Sheet`];
     case "done":
-      return `Checked against your Sheet on ${formatShortDate(list.sheetCheck.at)}`;
+      return ["green", `Checked against your Sheet on ${formatShortDate(list.sheetCheck.at)}`];
     case "unsupported":
-      return "Not checked: update your sender to check against your Sheet";
+      return ["yellow", "Not checked: update your sender to check against your Sheet"];
   }
 }
+
+const initials = (name: string) =>
+  name
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("") || "?";
 
 function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   if (lists === null) return <p aria-busy="true">Loading…</p>;
+  if (lists.length === 0) return <EmptyState title="No contacts yet." text="Import a CSV to start." />;
+  const total = lists.reduce((n, l) => n + l.counts.imported, 0);
   return (
     <section aria-labelledby="lists-h">
-      <h2 id="lists-h">Your lists</h2>
-      {lists.length > 0 && (
-        <p>
-          <button type="button" onClick={() => void openResearchPage()}>
-            Research companies
-          </button>
-        </p>
-      )}
-      {lists.length === 0 ? (
-        <p className="muted">No contacts yet.</p>
-      ) : (
-        <ul className="lists">
-          {lists.map((l) => (
+      <div className="hstack">
+        <h2 id="lists-h">Your lists</h2>
+        <span className="muted">
+          {lists.length} {lists.length === 1 ? "list" : "lists"} · {total} {total === 1 ? "contact" : "contacts"}
+        </span>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="primary" onClick={() => void openApp(ROUTES.current("contacts"))}>
+          Start a campaign
+        </button>
+      </div>
+      <ul className="rows lists">
+        {lists.map((l) => {
+          const [tone, state] = sheetState(l);
+          return (
             <li key={l.id}>
-              <strong>{l.name}</strong> · {l.counts.imported} {l.counts.imported === 1 ? "contact" : "contacts"} · imported {formatShortDate(l.importedAt)}
-              <div className="muted">{sheetState(l)}</div>
-              <button type="button" onClick={() => onOpen(l.id)}>
-                Open
-              </button>
+              <span className="avatar" aria-hidden="true">
+                {initials(l.name)}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{l.name}</strong>
+                <div className="muted">
+                  {l.counts.imported} {l.counts.imported === 1 ? "contact" : "contacts"} · imported {formatShortDate(l.importedAt)}
+                </div>
+              </div>
+              <Chip tone={tone}>{state}</Chip>
               {confirming === l.id ? (
                 <>
                   <span>Delete "{l.name}" from this browser?</span>
@@ -573,14 +592,19 @@ function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOp
                   </button>
                 </>
               ) : (
-                <button type="button" className="danger" onClick={() => setConfirming(l.id)}>
-                  Delete list
-                </button>
+                <>
+                  <button type="button" onClick={() => onOpen(l.id)}>
+                    Open
+                  </button>
+                  <button type="button" className="link" onClick={() => setConfirming(l.id)}>
+                    Delete list
+                  </button>
+                </>
               )}
             </li>
-          ))}
-        </ul>
-      )}
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -645,7 +669,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
         {contacts.length} contacts · {selectedCount} selected for campaigns · imported {formatShortDate(list.importedAt)}
         {list.fileName && ` from ${list.fileName}`}
       </p>
-      <p className="muted">{sheetState(list)}.</p>
+      <p className="muted">{sheetState(list)[1]}.</p>
       <SheetCheckStatus check={check} onRetry={() => void recheck()} />
       <button type="button" disabled={check?.kind === "checking"} onClick={() => void recheck()}>
         {list.sheetCheck.state === "never" ? "Check against Sheet" : "Check against Sheet again"}
