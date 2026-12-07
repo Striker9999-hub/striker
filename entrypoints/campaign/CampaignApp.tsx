@@ -17,7 +17,6 @@ import {
   outcomeMap,
   percent,
   stats,
-  QUEUE_STATUS_LABELS,
   REFRESH_MS,
   canResume,
   deleteCampaign,
@@ -31,6 +30,7 @@ import {
   reasonText,
   resumeConfirmation,
   senderCall,
+  statusLabel,
   supportsCampaigns,
   supportsDelete,
   updateBadge,
@@ -41,6 +41,8 @@ import { loadAllContacts } from "@/utils/contacts";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { DeleteDialog } from "@/components/DeleteDialog";
+import { SendNowDialog } from "@/components/SendNowDialog";
+import { type SendNowEstimate, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
 import { loadPreferences } from "@/utils/profileStore";
@@ -104,6 +106,9 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   const [panel, setPanel] = useState<Panel>(null);
   const [order, setOrder] = useState<ListOrder>("csv");
   const [deleting, setDeleting] = useState<Campaign | null>(null);
+  /** Emails ticked for Send now (1.8.0). */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [sendingNow, setSendingNow] = useState<{ estimate: SendNowEstimate; now: Date } | null>(null);
 
   const showStatus = (s: SenderStatus) => {
     setStatus(s);
@@ -179,6 +184,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   const onItem = (item: QueueItemView, action: ItemAction) => {
     if (action === "remove") void act(() => senderCall("removeQueued", { id: item.id }), `Removed the email to ${item.to}. You can restore it.`);
     if (action === "restore") void act(() => senderCall("restoreQueued", { id: item.id }), `The email to ${item.to} is queued again.`);
+    if (action === "undoSendNow") void act(() => senderCall("undoSendNow", { ids: [item.id] }), `The email to ${item.to} is back on its normal schedule.`);
     if (action === "retry") void act(() => senderCall("retryFailed", { id: item.id }), `The email to ${item.to} is queued again. Gmail Sent is checked first, so it can't go out twice.`);
     if (action === "edit" || action === "resolve" || action === "outcomes") setPanel(panel?.id === item.id && panel.kind === action ? null : { id: item.id, kind: action });
   };
@@ -256,6 +262,32 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       return r.ok ? { ok: true } : r;
     }, "");
 
+  /** Opens the Send now confirmation for these ids (pending ones only). */
+  const askSendNow = (ids: readonly string[]) => {
+    if (!status || !data) return;
+    const now = new Date();
+    setSendingNow({ estimate: estimateSendNow(new Set(ids), data.items, status, now), now });
+  };
+  const onSendNow = (ids: string[]) =>
+    void act(async () => {
+      const r = await senderCall("sendNow", { ids });
+      setSendingNow(null);
+      if (r.ok) {
+        setSelected(new Set());
+        setMessage(sentNowMessage(r.data.marked.length, r.data.overCap.length, r.data.notPending.length));
+      }
+      return r.ok ? { ok: true } : r;
+    }, "");
+  const toggle = (ids: readonly string[], on: boolean) =>
+    setSelected((before) => {
+      const next = new Set(before);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
   const notNowAt = notNowDates(data?.outcomes ?? []);
   /** The newest approval of any email to an address: a later email ends its "Not now" wait. */
   const latestApproval = (to: string) =>
@@ -318,7 +350,11 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
         )}
       </section>
 
-      {status && supportsCampaigns(status) && !supportsDelete(status) && <p className="muted">Update your sender to 1.6.0 to delete campaigns.</p>}
+      {status && supportsCampaigns(status) && !supportsSendNow(status) && (
+        <p className="muted">
+          Update your sender to 1.8.0 to {supportsDelete(status) ? "" : "delete campaigns and "}send chosen emails now (Settings → Your sender).
+        </p>
+      )}
       {status && !supportsCampaigns(status) && (
         <div className="notice" role="note">
           Update your sender to 1.4.0 to see and manage campaigns here (Settings → Your sender). Pause and Resume already work.
@@ -340,6 +376,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onCancel={() => onCancel(c)}
           notNowLabel={notNowLabel}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
+          {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : {})}
           renderPanel={renderPanel}
         />
       ))}
@@ -352,6 +389,9 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
             Bounces are found in Gmail's delivery notices.
           </p>
         </section>
+      )}
+      {sendingNow && (
+        <SendNowDialog estimate={sendingNow.estimate} now={sendingNow.now} busy={acting} onConfirm={onSendNow} onClose={() => setSendingNow(null)} />
       )}
       {deleting && (
         <DeleteDialog
@@ -387,6 +427,7 @@ function DeleteDetails({ campaign: c }: { campaign: Campaign }) {
 }
 
 const ACTION_LABELS: Record<ItemAction, string> = {
+  undoSendNow: "Undo Send now",
   edit: "Edit",
   remove: "Remove",
   restore: "Restore",
@@ -408,11 +449,22 @@ function CampaignSection(props: {
   onDelete?: () => void;
   /** "Not now — can contact again on …" for an address, or null. */
   notNowLabel: (to: string) => string | null;
+  /** Present when the sender has Send now (1.8.0). */
+  sendNow?: {
+    selected: ReadonlySet<string>;
+    toggle: (ids: readonly string[], on: boolean) => void;
+    ask: (ids: readonly string[]) => void;
+    paused: boolean;
+  };
   renderPanel: (item: QueueItemView) => React.ReactNode;
 }) {
   const { campaign: c, known } = props;
   const headingId = `c-${c.id}`;
   const pending = pendingCount(c);
+  const sn = props.sendNow;
+  const waiting = c.items.filter(isPendingItem).map((i) => i.id);
+  const picked = sn ? waiting.filter((id) => sn.selected.has(id)) : [];
+  const cols = sn ? 7 : 6;
   // CSV order by default: each email where its contact is in the imported list; unknown ones keep the Sheet's order, last.
   const shownItems = c.items.filter((i) =>
     props.filter === "check" ? i.status === "uncertain" || i.status === "failed" : props.filter === "replied" ? !!props.outcomes.get(i.to.trim().toLowerCase())?.has("replied") : true,
@@ -430,6 +482,17 @@ function CampaignSection(props: {
         {c.next && ` · next at ${formatClock(c.next)}`}
       </p>
       <StatsLine s={stats(c.items, props.outcomes)} />
+      {sn && pending > 0 && (
+        <div className="hstack" role="group" aria-label="Send now">
+          <button type="button" className="accent" disabled={props.busy || sn.paused || picked.length === 0} onClick={() => sn.ask(picked)}>
+            {picked.length ? `Send selected now (${picked.length})` : "Send selected now"}
+          </button>
+          <button type="button" disabled={props.busy || sn.paused} onClick={() => sn.ask(waiting)}>
+            Send all now
+          </button>
+          {sn.paused && <span className="muted">Resume sending to use Send now.</span>}
+        </div>
+      )}
       {(pending > 0 || props.onDelete) && (
         <div className="hstack">
           {pending > 0 && (
@@ -448,6 +511,19 @@ function CampaignSection(props: {
       <table className="grid">
         <thead>
           <tr>
+            {sn && (
+              <th scope="col">
+                {waiting.length > 0 && (
+                  <input
+                    type="checkbox"
+                    aria-label="Select all emails not sent yet"
+                    checked={picked.length === waiting.length}
+                    disabled={props.busy}
+                    onChange={(e) => sn.toggle(waiting, e.target.checked)}
+                  />
+                )}
+              </th>
+            )}
             <th scope="col">Recipient</th>
             <th scope="col">Company</th>
             <th scope="col">Subject</th>
@@ -465,6 +541,19 @@ function CampaignSection(props: {
             return (
               <Fragment key={item.id}>
               <tr>
+                {sn && (
+                  <td>
+                    {isPendingItem(item) && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select the email to ${item.to}`}
+                        checked={sn.selected.has(item.id)}
+                        disabled={props.busy}
+                        onChange={(e) => sn.toggle([item.id], e.target.checked)}
+                      />
+                    )}
+                  </td>
+                )}
                 <td>
                   {name && <div>{name}</div>}
                   <span className="muted">{item.to}</span>
@@ -472,7 +561,7 @@ function CampaignSection(props: {
                 <td>{k?.company.name ?? ""}</td>
                 <td>{item.subject}</td>
                 <td>
-                  {QUEUE_STATUS_LABELS[item.status] ?? item.status}
+                  {statusLabel(item)}
                   {time && <span className="muted"> {time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
                   {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
                     <span key={o} className="tag">
@@ -491,7 +580,7 @@ function CampaignSection(props: {
               </tr>
               {open && (
                 <tr>
-                  <td colSpan={6}>{open}</td>
+                  <td colSpan={cols}>{open}</td>
                 </tr>
               )}
               </Fragment>

@@ -104,18 +104,24 @@ const REASON_TEXT: Record<string, string> = {
   [STATUS_REASONS.retryRequested]: "Retry: Gmail Sent is checked first",
 };
 
+/** The status in words; "Sending now" for an email the user chose Send now for (1.8.0). */
+export function statusLabel(item: Pick<QueueItemView, "status" | "sendNowAt">): string {
+  if ((item.status === "queued" || item.status === "scheduled") && item.sendNowAt) return "Sending now";
+  return QUEUE_STATUS_LABELS[item.status] ?? item.status;
+}
+
 export function reasonText(item: Pick<QueueItemView, "statusReason">): string {
   return item.statusReason ? (REASON_TEXT[item.statusReason] ?? item.statusReason) : "";
 }
 
-export type ItemAction = "edit" | "remove" | "restore" | "retry" | "resolve" | "outcomes";
+export type ItemAction = "undoSendNow" | "edit" | "remove" | "restore" | "retry" | "resolve" | "outcomes";
 
 /** The safe next steps for one email (C4–C7). */
-export function itemActions(item: Pick<QueueItemView, "status" | "statusReason">): ItemAction[] {
+export function itemActions(item: Pick<QueueItemView, "status" | "statusReason" | "sendNowAt">): ItemAction[] {
   switch (item.status) {
     case "queued":
     case "scheduled":
-      return ["edit", "remove"];
+      return item.sendNowAt ? ["undoSendNow", "edit", "remove"] : ["edit", "remove"];
     case "sent":
       return ["outcomes"];
     case "failed":

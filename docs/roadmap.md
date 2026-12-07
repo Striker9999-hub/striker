@@ -431,7 +431,25 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   test runs only from a sender in a separate Google test account
   (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
-- **Sender 1.7.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0):
+- **Sender 1.8.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0 and
+  1.7.0): Send now (FR33).** Send & track has a checkbox on each email not
+  sent yet, "Send selected now" and "Send all now". New actions
+  `sendNow {ids}` and `undoSendNow {ids}`, and a Queue column `sendNowAt`.
+  A marked email skips the recipient's window, the weekday rule and the
+  random gap: the first goes on the next tick, never sooner than 5 minutes
+  after the last send of any kind; after it the next email (Send now or
+  scheduled) waits exactly 5 minutes. Marked emails go first, in Sheet
+  order; unselected ones keep their schedule and resume right after. The
+  cap, every pre-send check, DEV_MODE and the automatic pauses still apply;
+  emails over today's room stay on the normal schedule; refused while
+  paused. A mark applies only on the day it was made (Sheet time zone).
+  The confirmation says when they'll go, how many stay scheduled, and lists
+  recipients for whom it would be outside 08:00–20:00 or a weekend, with
+  "Keep these scheduled instead". Marked emails show "Sending now" with
+  "Undo Send now". Behaviour tests: "1.8.0: Send now".
+
+- **Sender 1.7.0 (built 8 Dec 2026, never deployed on its own; part of 1.8.0;
+  includes 1.6.0):
   editable opt-out line and "Not now".** Profile has an "Opt-out line" field
   under the signature (default "If the timing isn't right, just let me know
   and I'll hold off for now."; never empty; a gentle warning when it doesn't

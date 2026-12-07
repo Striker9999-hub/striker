@@ -76,7 +76,10 @@ export type ApiAction =
   | "recordOutcome"
   | "syncBounces"
   // Sender 1.6.0
-  | "deleteCampaign";
+  | "deleteCampaign"
+  // Sender 1.8.0
+  | "sendNow"
+  | "undoSendNow";
 
 export interface ApiRequest {
   secret: string;
@@ -205,6 +208,11 @@ export interface QueueItemView {
   updatedAt: string;
   /** 1.7.0: the opt-out line this email was approved with ("" = a built-in line). */
   optOutLine?: string;
+  /**
+   * 1.8.0: when the user chose "Send now" for this email, while that still
+   * applies (pending, and marked today in the Sheet's time zone); "" otherwise.
+   */
+  sendNowAt?: string;
 }
 
 /** getQueueItem: one row with its body. */
@@ -293,4 +301,41 @@ export interface DeleteCampaignResult {
   checked: string[];
   /** What the Sheet now says about those addresses, as checkContacts answers. */
   contacts: ContactMatch[];
+}
+
+// ---------------------------------------------------------------------------
+// Sender 1.8.0: Send now.
+
+/**
+ * Send these waiting emails as soon as the gap allows, ignoring the
+ * recipient's window, the weekday rule and the random gap. Everything else
+ * still applies: the daily cap, the 5-minute minimum gap between any two
+ * sends, the content and opt-out checks, the do-not-contact list, DEV_MODE
+ * and the automatic pauses. Ids are taken in the Sheet's order.
+ */
+export interface SendNowPayload {
+  ids: string[];
+}
+
+export interface SendNowResult {
+  /** Ids now marked Send now (including ones that already were). */
+  marked: string[];
+  /** Ids left on the normal schedule because today's cap has no room for them. */
+  overCap: string[];
+  /** Ids that aren't waiting any more (sent, skipped, sending) or unknown. */
+  notPending: string[];
+  /** The changed rows. */
+  items: QueueItemView[];
+}
+
+export interface UndoSendNowPayload {
+  ids: string[];
+}
+
+export interface UndoSendNowResult {
+  /** Ids back on the normal schedule. */
+  undone: string[];
+  /** Ids that weren't waiting with Send now (already sent, or never marked). */
+  notPending: string[];
+  items: QueueItemView[];
 }

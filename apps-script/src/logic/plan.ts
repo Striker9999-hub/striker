@@ -9,6 +9,7 @@ import { sendableIndices } from "./queue";
 import { isInsideWindow, resolveTimeZone } from "./window";
 import { gapPassed } from "./gap";
 import { type LogEntry, type QueueRow, isPending } from "./rows";
+import { isSendNow, sendNowReadyAt } from "./sendNow";
 import type { Settings } from "./settings";
 
 export interface PlanInput {
@@ -32,6 +33,10 @@ export interface TickPlan {
   send: number | null;
   /** Row that will be sent once the gap passes. */
   scheduled: number | null;
+  /** 1.8.0: when `scheduled` goes; null = the stored next send time. */
+  scheduledAtMs: number | null;
+  /** 1.8.0: the row to send or scheduled is a Send now row (the next gap is exactly the minimum). */
+  sendNow: boolean;
   idle: TickIdle | null;
 }
 
@@ -52,7 +57,7 @@ export function skipReason(
 
 /** Pure decision for one 1-minute tick. The caller applies it. */
 export function planTick(input: PlanInput): TickPlan {
-  const plan: TickPlan = { skips: [], send: null, scheduled: null, idle: null };
+  const plan: TickPlan = { skips: [], send: null, scheduled: null, scheduledAtMs: null, sendNow: false, idle: null };
   if (input.paused) return { ...plan, idle: "paused" };
 
   const sendsToday = countSendsToday(input.log, input.now, input.userTimeZone);
@@ -66,8 +71,13 @@ export function planTick(input: PlanInput): TickPlan {
       resolveTimeZone(row.recipientTimeZone, sendWindow.fallbackTimeZone, input.userTimeZone),
     );
 
+  // 1.8.0: Send now rows first, in Sheet order and whatever their window; then the rest as before.
+  const now = (row: QueueRow) => isSendNow(row, input.now, input.userTimeZone);
+  const first = input.rows.flatMap((row, i) => (now(row) ? [i] : []));
+  const order = [...first, ...sendableIndices(input.rows, (row) => !now(row) && inWindow(row))];
+
   let next: number | null = null;
-  for (const index of sendableIndices(input.rows, inWindow)) {
+  for (const index of order) {
     const reason = skipReason(input.rows[index]!, input.settings, input.exclusions, input.digest);
     if (reason) {
       plan.skips.push({ index, reason });
@@ -77,6 +87,12 @@ export function planTick(input: PlanInput): TickPlan {
     break;
   }
   if (next === null) return { ...plan, idle: "nothing_sendable" };
+  if (now(input.rows[next]!)) {
+    // Skips the random gap, never the minimum one after the last send (scheduled or not).
+    const readyAt = sendNowReadyAt(input.log);
+    if (readyAt !== null && input.now.getTime() < readyAt) return { ...plan, scheduled: next, scheduledAtMs: readyAt, sendNow: true, idle: "gap" };
+    return { ...plan, send: next, sendNow: true };
+  }
   if (!gapPassed(input.now.getTime(), input.nextSendAtMs)) return { ...plan, scheduled: next, idle: "gap" };
   return { ...plan, send: next };
 }

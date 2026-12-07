@@ -1,3 +1,4 @@
+import { MIN_GAP_MINUTES } from "../../shared/limits";
 import { type PauseReason, STATUS_REASONS } from "../../shared/types";
 import { alertPause } from "./alert";
 import { bounceThresholdReached, countBouncedRecipients, recentSentRecipients } from "./logic/bounces";
@@ -66,7 +67,7 @@ function runTick(now: Date): void {
     if (row.status === "scheduled" && i !== plan.scheduled) update(rows, i, { status: "queued", scheduledAt: "" }, now);
   });
   if (plan.scheduled !== null) {
-    const at = new Date(getNextSendAt() ?? now.getTime()).toISOString();
+    const at = new Date(plan.scheduledAtMs ?? getNextSendAt() ?? now.getTime()).toISOString();
     if (rows[plan.scheduled].status !== "scheduled" || rows[plan.scheduled].scheduledAt !== at) {
       update(rows, plan.scheduled, { status: "scheduled", scheduledAt: at }, now);
     }
@@ -83,7 +84,9 @@ function runTick(now: Date): void {
     return;
   }
 
-  const paused = sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+  // 1.8.0: after a Send now email the next one (Send now or scheduled) waits exactly the minimum gap.
+  const gap: readonly [number, number] = plan.sendNow ? [MIN_GAP_MINUTES, MIN_GAP_MINUTES] : settings.send.gapRangeMinutes;
+  const paused = sendOne(rows, plan.send, gap, now);
   if (paused) alertPause(paused, settings, now);
 }
 

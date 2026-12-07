@@ -23,9 +23,11 @@ import type {
   QueueItemFull,
   QueueItemView,
   RecordOutcomeResult,
+  SendNowResult,
   SenderStatus,
   SyncBouncesResult,
   TestEmailResult,
+  UndoSendNowResult,
 } from "@/shared/types";
 
 export interface ActionData {
@@ -51,6 +53,9 @@ export interface ActionData {
   syncBounces: SyncBouncesResult;
   // Sender 1.6.0.
   deleteCampaign: DeleteCampaignResult;
+  // Sender 1.8.0.
+  sendNow: SendNowResult;
+  undoSendNow: UndoSendNowResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -78,6 +83,7 @@ export type SenderErrorKind =
   | "not_uncertain"
   | "invalid_content"
   | "sending_now"
+  | "paused"
   | "other";
 
 export interface SenderError {
@@ -115,6 +121,8 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   recordOutcome: 20_000,
   syncBounces: 45_000,
   deleteCampaign: 60_000,
+  sendNow: 30_000,
+  undoSendNow: 30_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -153,6 +161,9 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   syncBounces: [2_000, 5_000],
   // A repeat after a lost reply would answer "not_found" for a delete that happened.
   deleteCampaign: [],
+  // Both repeat safely: marking again keeps the mark (and counts it once); undoing again changes nothing.
+  sendNow: [2_000, 5_000],
+  undoSendNow: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -188,6 +199,7 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   not_uncertain: "This email no longer needs checking. Refresh the page.",
   invalid_content: "Your sender refused this text.",
   sending_now: "One of this campaign's emails is being sent right now. Try again in a few minutes.",
+  paused: "Sending is paused. Resume sending first, then use Send now.",
 };
 
 /** editQueued: the sender's content checks, in words (the same rules as approval). */
@@ -219,6 +231,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   not_retryable: "not_retryable",
   not_uncertain: "not_uncertain",
   sending_now: "sending_now",
+  paused: "paused",
 };
 
 /** The timeout message names the wait that actually applied. */

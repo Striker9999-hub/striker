@@ -898,7 +898,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.7.0",
+        version: "1.8.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1146,7 +1146,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.7.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.8.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1294,7 +1294,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.7.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.8.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1802,5 +1802,160 @@ describe("1.7.0: the user's opt-out line and Not now", () => {
     const m = call(rt, "checkContacts", { emails: ["a@x.example"] }).data.matches;
     expect(m).toEqual([{ email: "a@x.example", prior: "sent", at: expect.any(String), notNowAt: expect.any(String), latestAt: expect.any(String) }]);
     expect(rt.sheet("Outcomes")!.data.slice(1).map((x) => x[3])).toEqual(["not_now"]);
+  });
+});
+
+describe("1.8.0: Send now", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  /** Midnight in Tokyo while it's 10:00 in New York: outside the window. */
+  const night = (id: string) => item(id, `${id}@tokyo.example`, { recipientTimeZone: "Asia/Tokyo" });
+  /** Monday 16 Nov 2026, 10:00 in New York. */
+  const START = Date.UTC(2026, 10, 16, 15, 0);
+
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: START, seed: 61 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    rt.setSetting("GAP_MIN", "20");
+    rt.setSetting("GAP_MAX", "30");
+    return rt;
+  }
+  function run(rt: GasRuntime, minutes: number) {
+    for (let i = 0; i < minutes; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+  }
+  const sentAt = (rt: GasRuntime, to: string) => toOthers(rt).find((m) => m.to === to)?.date;
+
+  it("the deployed sender doesn't know it", () => {
+    const raw = fresh(REFERENCE_RAW);
+    expect(call(raw, "sendNow", { ids: ["a"] }).error).toBe("unknown_action");
+    expect(call(raw, "undoSendNow", { ids: ["a"] }).error).toBe("unknown_action");
+  });
+
+  it("skips the window and the random gap: first on the next tick, then exactly 5 minutes apart; scheduled rows resume right after", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [night("n1"), night("n2"), night("n3"), item("s1", "s1@ny.example")] });
+    // Without Send now the New York row goes first and the Tokyo ones wait for their morning.
+    const r = call(rt, "sendNow", { ids: ["n2", "n1"] });
+    expect(r.data).toMatchObject({ marked: ["n1", "n2"], overCap: [], notPending: [] });
+    expect(r.data.items.map((i: any) => [i.id, i.sendNowAt])).toEqual([
+      ["n1", new Date(START).toISOString()],
+      ["n2", new Date(START).toISOString()],
+    ]);
+    run(rt, 30);
+    const t1 = sentAt(rt, "n1@tokyo.example")!;
+    expect(t1).toBe(START + MIN);
+    expect(sentAt(rt, "n2@tokyo.example")).toBe(t1 + 5 * MIN);
+    // The unselected New York row keeps its normal schedule and goes 5 minutes after the last Send now.
+    expect(sentAt(rt, "s1@ny.example")).toBe(t1 + 10 * MIN);
+    // n3 wasn't selected: still waiting for Tokyo's window.
+    expect(sentAt(rt, "n3@tokyo.example")).toBeUndefined();
+    // The next normal email waits the random gap again (20–30 minutes here).
+    expect(rt.queueRows().map((q) => [q.id, q.status])).toEqual([
+      ["n1", "sent"],
+      ["n2", "sent"],
+      ["n3", "queued"],
+      ["s1", "sent"],
+    ]);
+  });
+
+  it("shows the next Send now email as scheduled at the end of the minimum gap after the last send", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("s1", "s1@ny.example")] });
+    run(rt, 1);
+    const t0 = sentAt(rt, "s1@ny.example")!;
+    call(rt, "addToQueue", { batchId: "b2", approvedAt, items: [night("n1")] });
+    call(rt, "sendNow", { ids: ["n1"] });
+    run(rt, 1);
+    expect(rt.queueRows()[1]).toMatchObject({ status: "scheduled", scheduledAt: new Date(t0 + 5 * MIN).toISOString() });
+    expect(call(rt, "getStatus").data.idleReason).toBe("waiting for gap");
+    run(rt, 10);
+    // Not the stored 20–30 minute gap: the 5-minute minimum after the last send.
+    expect(sentAt(rt, "n1@tokyo.example")).toBe(t0 + 5 * MIN);
+  });
+
+  it("respects the daily cap: rows over today's room stay on the normal schedule", () => {
+    const rt = fresh(rebuilt);
+    rt.setSetting("DAILY_SENDS", "3");
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("s1", "s1@ny.example"), night("n1"), night("n2"), night("n3")] });
+    run(rt, 1); // s1 goes: 2 left today
+    const r = call(rt, "sendNow", { ids: ["n1", "n2", "n3", "s1", "nope"] });
+    expect(r.data).toMatchObject({ marked: ["n1", "n2"], overCap: ["n3"], notPending: ["s1", "nope"] });
+    // Marking again counts the ones already marked, never more.
+    expect(call(rt, "sendNow", { ids: ["n3"] }).data).toMatchObject({ marked: [], overCap: ["n3"] });
+    run(rt, 60);
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["s1@ny.example", "n1@tokyo.example", "n2@tokyo.example"]);
+    expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 3, idleReason: "cap reached" });
+  });
+
+  it("is refused while paused, and a pause stops marked rows", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [night("n1")] });
+    call(rt, "pause");
+    expect(call(rt, "sendNow", { ids: ["n1"] }).error).toBe("paused");
+    call(rt, "resume");
+    call(rt, "sendNow", { ids: ["n1"] });
+    call(rt, "pause");
+    run(rt, 20);
+    expect(toOthers(rt)).toEqual([]);
+  });
+
+  it("still runs every check: do-not-contact list, DEV_MODE allowlist, edited content, opt-out line", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [night("ex"), night("dev"), night("edit"), night("ok")] });
+    call(rt, "sendNow", { ids: ["ex", "dev", "edit", "ok"] });
+    call(rt, "addExclusion", { value: "ex@tokyo.example" });
+    rt.setSetting("DEV_MODE", "TRUE");
+    rt.setSetting("DEV_ALLOWLIST", "ok@tokyo.example, edit@tokyo.example");
+    rt.setQueueCell(2, "body", "Changed in the Sheet");
+    run(rt, 30);
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["ok@tokyo.example"]);
+    expect(rt.queueRows().map((q) => [q.id, q.status, q.statusReason])).toEqual([
+      ["ex", "skipped", "excluded"],
+      ["dev", "skipped", "skipped: not in dev allowlist"],
+      ["edit", "skipped", "content_changed"],
+      ["ok", "sent", ""],
+    ]);
+  });
+
+  it("Undo puts unsent rows back on the normal schedule", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [night("n1"), night("n2")] });
+    call(rt, "sendNow", { ids: ["n1", "n2"] });
+    run(rt, 2); // n1 sent, n2 scheduled
+    const r = call(rt, "undoSendNow", { ids: ["n1", "n2", "x"] });
+    expect(r.data).toMatchObject({ undone: ["n2"], notPending: ["n1", "x"] });
+    expect(r.data.items[0]).toMatchObject({ id: "n2", status: "queued", scheduledAt: "", sendNowAt: "" });
+    run(rt, 30);
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["n1@tokyo.example"]);
+    expect(call(rt, "listQueue").data.items.map((i: any) => i.sendNowAt)).toEqual(["", ""]);
+    expect(rt.sheet("SendLog")!.data.filter((l) => l[4] === "send_now_undone").length).toBe(1);
+  });
+
+  it("a mark applies only on the day it was made: the next day the row is back on the normal schedule", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [night("n1")] });
+    call(rt, "sendNow", { ids: ["n1"] });
+    call(rt, "pause");
+    rt.now += 14 * HOUR; // Tuesday 00:00 in New York, 14:00 in Tokyo: inside Tokyo's window
+    expect(call(rt, "listQueue").data.items[0].sendNowAt).toBe("");
+    rt.now = Date.UTC(2026, 10, 17, 9, 0); // Tuesday 04:00 NY, 18:00 Tokyo: outside both
+    call(rt, "resume");
+    run(rt, 40);
+    expect(toOthers(rt)).toEqual([]);
+  });
+
+  it("rejects bad requests", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "sendNow", {}).error).toBe("invalid_ids");
+    expect(call(rt, "sendNow", { ids: [] }).error).toBe("invalid_ids");
+    expect(call(rt, "sendNow", { ids: [3] }).error).toBe("invalid_ids");
+    expect(call(rt, "sendNow", { ids: Array.from({ length: 201 }, (_, i) => `i${i}`) }).error).toBe("too_many_ids");
+    expect(call(rt, "undoSendNow", "x").error).toBe("invalid_ids");
   });
 });

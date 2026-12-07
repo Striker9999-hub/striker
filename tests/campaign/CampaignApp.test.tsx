@@ -73,6 +73,99 @@ describe("Campaign page (M7)", () => {
     ask.mockRestore();
   });
 
+  describe("Send now (sender 1.8.0)", () => {
+    const S18 = status({ version: "1.8.0" });
+    /** Monday 7 Dec 2026, 13:00 in London: 22:00 in Tokyo. */
+    const NOW = new Date(Date.UTC(2026, 11, 7, 13, 0, 20));
+    const WAITING = [
+      row({ id: "s", to: "sent@x.co", status: "sent", sentAt: "2026-12-07T02:00:00.000Z" }),
+      row({ id: "a", to: "ana@x.co", recipientTimeZone: "Europe/London" }),
+      row({ id: "t", to: "taro@x.co", recipientTimeZone: "Asia/Tokyo" }),
+      row({ id: "c", to: "cat@x.co", status: "scheduled", scheduledAt: "2026-12-07T13:20:00.000Z" }),
+    ];
+    const open = (items = WAITING, s = S18) => {
+      const t = fakeTransport([{ ok: true, data: s }, { ok: true, data: { added: [] } }, list(items)]);
+      render(<CampaignApp />);
+      return t;
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("isn't offered by an older sender", async () => {
+      open(WAITING, status({ version: "1.7.0" }));
+      await screen.findByRole("button", { name: "Edit: email to ana@x.co" });
+      expect(screen.queryByRole("button", { name: /Send selected now/ })).toBeNull();
+      expect(screen.queryByRole("checkbox")).toBeNull();
+    });
+
+    it("selected emails: confirms with the timing and the recipients at an odd hour; keeping those scheduled sends the rest", async () => {
+      const t = open();
+      const user = userEvent.setup();
+      const send = await screen.findByRole("button", { name: "Send selected now" });
+      expect((send as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByRole("checkbox", { name: "Select the email to sent@x.co" })).toBeNull();
+      await user.click(screen.getByRole("checkbox", { name: "Select the email to ana@x.co" }));
+      await user.click(screen.getByRole("checkbox", { name: "Select the email to taro@x.co" }));
+      await user.click(screen.getByRole("button", { name: "Send selected now (2)" }));
+      const dialog = screen.getByRole("dialog", { name: "Send 2 emails now?" });
+      expect(dialog.textContent).toMatch(/First one in about a minute, then one every 5 minutes \(done around \d\d:\d\d\)\./);
+      expect(within(dialog).getByRole("list", { name: /outside 08:00–20:00/ }).textContent).toBe("taro@x.co: Mon 22:06 their time (Asia/Tokyo)");
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+      t.replies.push({ ok: true, data: { marked: ["a"], overCap: [], notPending: [], items: [] } }, { ok: true, data: S18 }, list(WAITING));
+      await user.click(within(dialog).getByRole("button", { name: "Keep these scheduled instead" }));
+      expect(await screen.findByText("1 email goes out now.")).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "sendNow")?.body).toMatchObject({ payload: { ids: ["a"] } });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect((screen.getByRole("checkbox", { name: "Select the email to ana@x.co" }) as HTMLInputElement).checked).toBe(false);
+    });
+
+    it("Send all now takes every email not sent yet; Cancel and Escape send nothing", async () => {
+      const t = open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Send all now" }));
+      expect(screen.getByRole("dialog", { name: "Send 3 emails now?" })).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(screen.getByRole("button", { name: "Send all now" }));
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(t.calls.some((c) => c.body?.action === "sendNow")).toBe(false);
+      await user.click(screen.getByRole("button", { name: "Send all now" }));
+      t.replies.push({ ok: true, data: { marked: ["a", "t", "c"], overCap: [], notPending: [], items: [] } }, { ok: true, data: S18 }, list(WAITING));
+      await user.click(screen.getByRole("button", { name: "Send 3 now" }));
+      expect(await screen.findByText("3 emails go out now, one every 5 minutes.")).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "sendNow")?.body).toMatchObject({ payload: { ids: ["a", "t", "c"] } });
+    });
+
+    it("says how many stay scheduled when today's limit is nearly reached", async () => {
+      open(WAITING, status({ version: "1.8.0", sentToday: 38, dailyCap: 40 }));
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Send all now" }));
+      const dialog = screen.getByRole("dialog", { name: "Send 2 emails now?" });
+      expect(dialog.textContent).toMatch(/Today's sending limit leaves room for 2: 1 other email stays on the normal schedule\./);
+    });
+
+    it("can't be used while paused", async () => {
+      open(WAITING, status({ version: "1.8.0", paused: true, pauseReason: "user" }));
+      const all = await screen.findByRole("button", { name: "Send all now" });
+      expect((all as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText("Resume sending to use Send now.")).toBeTruthy();
+    });
+
+    it("shows Sending now with Undo, which puts the email back on its schedule", async () => {
+      const marked = [WAITING[0]!, row({ id: "a", to: "ana@x.co", sendNowAt: NOW.toISOString() })];
+      const t = open(marked);
+      const user = userEvent.setup();
+      expect(await screen.findByText("Sending now")).toBeTruthy();
+      t.replies.push({ ok: true, data: { undone: ["a"], notPending: [], items: [] } }, { ok: true, data: S18 }, list([WAITING[0]!, WAITING[1]!]));
+      await user.click(screen.getByRole("button", { name: "Undo Send now: email to ana@x.co" }));
+      expect(await screen.findByText("The email to ana@x.co is back on its normal schedule.")).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "undoSendNow")?.body).toMatchObject({ payload: { ids: ["a"] } });
+    });
+  });
+
   describe("delete (sender 1.6.0)", () => {
     const S16 = status({ version: "1.6.0" });
     const contact = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
@@ -152,7 +245,7 @@ describe("Campaign page (M7)", () => {
       cleanup();
       fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
       render(<CampaignApp />);
-      expect(await screen.findByText("Update your sender to 1.6.0 to delete campaigns.")).toBeTruthy();
+      expect(await screen.findByText("Update your sender to 1.8.0 to delete campaigns and send chosen emails now (Settings → Your sender).")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
     });
   });

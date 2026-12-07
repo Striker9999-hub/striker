@@ -9,7 +9,9 @@ import {
   type QueueItemFull,
   type QueueItemView,
   type RecordOutcomeResult,
+  type SendNowResult,
   type SenderStatus,
+  type UndoSendNowResult,
 } from "../../shared/types";
 import { bouncedRecipients } from "./logic/bounces";
 import { type RowChange, editRow, removeRow, resolveRow, restoreRow, retryRow } from "./logic/manage";
@@ -24,6 +26,7 @@ import { idleReason } from "./logic/plan";
 import { buildQueueRows, countByStatus } from "./logic/queue";
 import { type LogEntry, type QueueRow, isPending } from "./logic/rows";
 import { secretsMatch } from "./logic/secret";
+import { clearSendNow, isSendNow, markSendNow, parseIds, planSendNow } from "./logic/sendNow";
 import { parseSettings, settingsToCells } from "./logic/settings";
 import {
   MAX_TEST_EMAILS_PER_DAY,
@@ -78,6 +81,8 @@ const ACTIONS: readonly ApiAction[] = [
   "recordOutcome",
   "syncBounces",
   "deleteCampaign",
+  "sendNow",
+  "undoSendNow",
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
@@ -184,6 +189,10 @@ export function handleRequest(body: string): ApiResponse {
         return syncBounces(now);
       case "deleteCampaign":
         return deleteCampaign(request.payload, now);
+      case "sendNow":
+        return sendNow(request.payload, now);
+      case "undoSendNow":
+        return undoSendNow(request.payload, now);
       default:
         return { ok: false, error: "unknown_action" };
     }
@@ -258,9 +267,10 @@ function exclude(value: string, source: string, now: Date): number {
 // ---------------------------------------------------------------------------
 // M7: campaign controls and outcomes.
 
-function view(row: QueueRow): QueueItemView {
+function view(row: QueueRow, now = new Date(), timeZone = userTimeZone()): QueueItemView {
   const { body: _body, contentHash: _hash, ...rest } = row;
-  return rest;
+  // 1.8.0: only a Send now that still applies is shown.
+  return { ...rest, sendNowAt: isSendNow(row, now, timeZone) ? row.sendNowAt : "" };
 }
 
 function payloadId(payload: unknown): string | null {
@@ -269,7 +279,9 @@ function payloadId(payload: unknown): string | null {
 }
 
 function listQueue(): ApiResponse<ListQueueResult> {
-  const items = readQueue().map(view);
+  const now = new Date();
+  const timeZone = userTimeZone();
+  const items = readQueue().map((row) => view(row, now, timeZone));
   const outcomes = [...foldOutcomes(readOutcomes()).values()];
   return { ok: true, data: { items, outcomes } };
 }
@@ -280,7 +292,7 @@ function getQueueItem(payload: unknown): ApiResponse<QueueItemFull> {
   const row = readQueue().find((r) => r.id === id);
   if (!row) return { ok: false, error: "not_found" };
   const { contentHash: _hash, ...rest } = row;
-  return { ok: true, data: rest };
+  return { ok: true, data: { ...rest, sendNowAt: view(row).sendNowAt } };
 }
 
 /** NFR09: looks for this email in Gmail Sent since it was approved. */
@@ -304,7 +316,7 @@ function changeRow(payload: unknown, change: (row: QueueRow) => RowChange, now: 
   writeQueueRow(index, result.row);
   appendLog({ timestamp: now.toISOString(), queueId: id, to: result.row.to, status: result.log.status, code: result.log.code });
   console.log(`${result.log.code} ${id}`);
-  return { ok: true, data: view(result.row) };
+  return { ok: true, data: view(result.row, now) };
 }
 
 /** FR27 (M7 §7): records one outcome change; opted out and bounced add exclusions (C10, C11). */
@@ -401,6 +413,54 @@ function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaign
       contacts,
     },
   };
+}
+
+/**
+ * 1.8.0 (FR33): marks waiting rows Send now, up to the room left under
+ * today's cap; the rest stay on the normal schedule. Refused while paused:
+ * resume first. The tick still runs every check before each send.
+ */
+function sendNow(payload: unknown, now: Date): ApiResponse<SendNowResult> {
+  const request = parseIds(payload);
+  if ("error" in request) return { ok: false, error: request.error };
+  if (state.isPaused()) return { ok: false, error: "paused" };
+  const rows = readQueue();
+  const timeZone = userTimeZone();
+  const settings = parseSettings(readSettings());
+  const plan = planSendNow(rows, request.ids, countSendsToday(readLog(), now, timeZone), settings.send.dailySends, now, timeZone);
+  const items: QueueItemView[] = [];
+  for (const index of plan.mark) {
+    const before = rows[index];
+    const row = markSendNow(before, now, timeZone);
+    if (row !== before) {
+      writeQueueRow(index, row);
+      appendLog({ timestamp: now.toISOString(), queueId: row.id, to: row.to, status: row.status, code: "send_now" });
+    }
+    items.push(view(row, now, timeZone));
+  }
+  console.log(`send now: ${plan.mark.length} marked, ${plan.overCap.length} over the cap, ${plan.notPending.length} not waiting`);
+  return { ok: true, data: { marked: plan.mark.map((i) => rows[i].id), overCap: plan.overCap, notPending: plan.notPending, items } };
+}
+
+/** 1.8.0: Undo for emails not sent yet: back to the normal schedule. */
+function undoSendNow(payload: unknown, now: Date): ApiResponse<UndoSendNowResult> {
+  const request = parseIds(payload);
+  if ("error" in request) return { ok: false, error: request.error };
+  const wanted = new Set(request.ids);
+  const rows = readQueue();
+  const undone: string[] = [];
+  const items: QueueItemView[] = [];
+  rows.forEach((before, index) => {
+    if (!wanted.has(before.id) || !isPending(before.status) || !before.sendNowAt) return;
+    const row = clearSendNow(before, now);
+    writeQueueRow(index, row);
+    appendLog({ timestamp: now.toISOString(), queueId: row.id, to: row.to, status: "queued", code: "send_now_undone" });
+    undone.push(row.id);
+    items.push(view(row, now));
+  });
+  const notPending = request.ids.filter((id) => !undone.includes(id));
+  console.log(`send now undone: ${undone.length}`);
+  return { ok: true, data: { undone, notPending, items } };
 }
 
 /**

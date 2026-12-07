@@ -87,6 +87,7 @@ export function buildQueueRows(
       contentHash: contentHash(subject, body, digest, optOutLine),
       fromName: cleanFromName((item as Validated).fromName),
       optOutLine,
+      sendNowAt: "",
     });
     result.added++;
   }

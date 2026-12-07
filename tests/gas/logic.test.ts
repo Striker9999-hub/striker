@@ -44,6 +44,7 @@ function row(over: Partial<QueueRow> = {}): QueueRow {
     contentHash: contentHash(subject, body, digest),
     fromName: "",
     optOutLine: "",
+    sendNowAt: "",
     ...over,
   };
 }

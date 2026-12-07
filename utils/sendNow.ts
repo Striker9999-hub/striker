@@ -1,0 +1,133 @@
+/**
+ * "Send now" in the extension (sender 1.8.0, FR33): what the confirmation
+ * says before the sender is asked. The sender decides for real (cap,
+ * minimum gap, every check); these are the same rules, estimated here so
+ * the dialog can say how many go, when, and who gets one at an odd hour.
+ */
+import { MIN_GAP_MINUTES, isValidTimeZone } from "@/shared/limits";
+import type { QueueItemView, SenderStatus } from "@/shared/types";
+import { isSenderVersionSupported } from "./connection";
+
+export const SEND_NOW_SENDER_VERSION = "1.8.0";
+/** Recipients' local hours that count as polite for a Send now email. */
+export const POLITE_HOURS = { start: 8, end: 20 } as const;
+
+const MINUTE_MS = 60_000;
+const GAP_MS = MIN_GAP_MINUTES * MINUTE_MS;
+
+export function supportsSendNow(status: Pick<SenderStatus, "version"> | null | undefined): boolean {
+  return !!status && isSenderVersionSupported(status.version, SEND_NOW_SENDER_VERSION);
+}
+
+export const isPendingItem = (i: Pick<QueueItemView, "status">) => i.status === "queued" || i.status === "scheduled";
+/** Waiting with Send now (the sender only reports a mark that still applies). */
+export const isSendingNow = (i: Pick<QueueItemView, "status" | "sendNowAt">) => isPendingItem(i) && !!i.sendNowAt;
+
+export interface OffHours {
+  item: QueueItemView;
+  /** When it would go, estimated. */
+  at: Date;
+  /** "Sat 23:15", the recipient's local time then. */
+  local: string;
+  timeZone: string;
+}
+
+export interface SendNowEstimate {
+  /** The emails that go now, in the Sheet's order. */
+  send: QueueItemView[];
+  /** Selected emails that stay on the normal schedule: today's cap has no room. */
+  overCap: number;
+  /** Estimated times of the first and the last email. */
+  first: Date;
+  done: Date;
+  /** Recipients for whom it would be outside 08:00–20:00 or a weekend. */
+  offHours: OffHours[];
+}
+
+function localParts(at: Date, timeZone: string): { day: string; hour: number; text: string } {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return { day: get("weekday"), hour: Number(get("hour")) % 24, text: `${get("weekday")} ${get("hour")}:${get("minute")}` };
+}
+
+/** True when `at` is outside 08:00–20:00 or on a weekend for someone in `timeZone`. */
+export function isOffHours(at: Date, timeZone: string): boolean {
+  const { day, hour } = localParts(at, timeZone);
+  return day === "Sat" || day === "Sun" || hour < POLITE_HOURS.start || hour >= POLITE_HOURS.end;
+}
+
+/** The recipient's zone as the sender resolves it: theirs, else the window's, else the Sheet's. */
+export function recipientZone(item: Pick<QueueItemView, "recipientTimeZone">, status: Pick<SenderStatus, "window" | "sheetTimeZone"> | null): string {
+  if (isValidTimeZone(item.recipientTimeZone)) return item.recipientTimeZone;
+  const fallback = status?.window?.timeZone ?? status?.sheetTimeZone;
+  return isValidTimeZone(fallback) ? fallback : Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * Which selected emails go and when. `all` is every email the sender
+ * listed (for the last send and the marks already made); the room is
+ * today's cap less sends so far less other emails already marked. The
+ * first goes on the next run (about a minute), never sooner than 5 minutes
+ * after the last send; then one every 5 minutes.
+ */
+export function estimateSendNow(
+  selected: ReadonlySet<string>,
+  all: readonly QueueItemView[],
+  status: Pick<SenderStatus, "sentToday" | "dailyCap" | "window" | "sheetTimeZone">,
+  now: Date,
+): SendNowEstimate {
+  const chosen = all.filter((i) => selected.has(i.id) && isPendingItem(i));
+  const markedElsewhere = all.filter((i) => !selected.has(i.id) && isSendingNow(i)).length;
+  const room = Math.max(0, status.dailyCap - status.sentToday - markedElsewhere);
+  const send = chosen.slice(0, room);
+  const lastSent = Math.max(0, ...all.map((i) => Date.parse(i.sentAt)).filter((t) => !Number.isNaN(t)));
+  const nextMinute = Math.ceil((now.getTime() + 1) / MINUTE_MS) * MINUTE_MS;
+  const firstMs = Math.max(nextMinute, Math.ceil((lastSent + GAP_MS) / MINUTE_MS) * MINUTE_MS);
+  const offHours: OffHours[] = [];
+  send.forEach((item, k) => {
+    const at = new Date(firstMs + k * GAP_MS);
+    const timeZone = recipientZone(item, status);
+    if (isOffHours(at, timeZone)) offHours.push({ item, at, local: localParts(at, timeZone).text, timeZone });
+  });
+  return {
+    send,
+    overCap: chosen.length - send.length,
+    first: new Date(firstMs),
+    done: new Date(firstMs + Math.max(0, send.length - 1) * GAP_MS),
+    offHours,
+  };
+}
+
+const clock = (d: Date) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+
+/** "Send 6 emails now?" */
+export function sendNowQuestion(n: number): string {
+  return n === 1 ? "Send 1 email now?" : `Send ${n} emails now?`;
+}
+
+/** "First one in about a minute, then one every 5 minutes (done around 14:30)." */
+export function sendNowTiming(e: Pick<SendNowEstimate, "send" | "first" | "done">, now: Date): string {
+  const minutes = Math.max(1, Math.round((e.first.getTime() - now.getTime()) / MINUTE_MS));
+  const wait = minutes <= 1 ? "in about a minute" : `in about ${minutes} minutes`;
+  if (e.send.length === 1) return `It goes ${wait} (around ${clock(e.first)}).`;
+  return `First one ${wait}, then one every ${MIN_GAP_MINUTES} minutes (done around ${clock(e.done)}).`;
+}
+
+/** Why some stay scheduled, or null. */
+export function overCapText(overCap: number, sending: number): string | null {
+  if (overCap <= 0) return null;
+  const rest = overCap === 1 ? "1 other email stays" : `${overCap} other emails stay`;
+  return sending === 0
+    ? `Today's sending limit has no room left: ${overCap === 1 ? "this email stays" : "these emails stay"} on the normal schedule.`
+    : `Today's sending limit leaves room for ${sending}: ${rest} on the normal schedule.`;
+}
+
+/** What happened, in words. */
+export function sentNowMessage(marked: number, overCap: number, notPending: number): string {
+  const parts: string[] = [];
+  if (marked) parts.push(marked === 1 ? "1 email goes out now." : `${marked} emails go out now, one every ${MIN_GAP_MINUTES} minutes.`);
+  else parts.push("No email was moved to Send now.");
+  if (overCap) parts.push(`${overCap} stay${overCap === 1 ? "s" : ""} on the normal schedule (today's sending limit).`);
+  if (notPending) parts.push(`${notPending} ${notPending === 1 ? "wasn't" : "weren't"} waiting any more.`);
+  return parts.join(" ");
+}
