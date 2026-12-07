@@ -16,7 +16,8 @@ import { hasSiteAccess, removeSiteAccess } from "./siteAccess";
 import { companyText, FETCH_MESSAGES, isPassingFailure, readSite } from "./siteReader";
 import { RESEARCH_PER_REQUEST } from "./geminiUsage";
 
-export type RunStage = "reading" | "summarising" | "done" | "held" | "none" | "failed" | "not_done";
+/** finding / found / template: looking for a company's website (M5.1). */
+export type RunStage = "reading" | "summarising" | "done" | "held" | "none" | "failed" | "not_done" | "finding" | "found" | "template";
 
 export interface RunEvent {
   key: string;

@@ -466,11 +466,12 @@ export type SiteRead =
   | { ok: false; domain: string; kind: FetchFailure; redirectedTo?: string; status?: number; retrievedAt: string };
 
 /**
- * Reads the homepage and up to 5 chosen pages of one company. `startUrl`
+ * Reads the homepage and up to 5 chosen pages of one company (only the
+ * homepage with `homeOnly`). `startUrl`
  * (the list's website) is used when it's on the domain; else
  * https://domain/ and then https://www.domain/.
  */
-export async function readSite(domain: string, startUrl?: string, now = new Date()): Promise<SiteRead> {
+export async function readSite(domain: string, startUrl?: string, now = new Date(), opts: { homeOnly?: boolean } = {}): Promise<SiteRead> {
   const retrievedAt = now.toISOString();
   const starts: string[] = [];
   if (startUrl) {
@@ -511,6 +512,8 @@ export async function readSite(domain: string, startUrl?: string, now = new Date
   const homePage = parsePage(home.html, home.url, now);
   const pages: ReadPage[] = [{ url: home.url, kind: "home", title: homePage.title, text: homePage.text, ...(homePage.publishedAt ? { publishedAt: homePage.publishedAt } : {}) }];
   const skipped: { url: string; reason: FetchFailure }[] = [];
+  // Finding a website (M5.1): the homepage is enough for the identity check.
+  if (opts.homeOnly) return { ok: true, domain, home: homePage, pages, skipped, retrievedAt };
   const picked = pickPages(homePage.links, domain, home.url);
   for (const p of picked.pages) {
     const u = new URL(p.url);

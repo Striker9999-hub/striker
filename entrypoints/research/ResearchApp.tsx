@@ -307,7 +307,7 @@ function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
 
 function statusText(c: ResearchCompany, rec: CompanyResearch | null, event: RunEvent | undefined): string {
   if (event) {
-    const stage = { reading: "Reading the site…", summarising: "Summarising…", done: "Done", held: "Held", none: "Nothing found", failed: "Failed", not_done: "Not done" }[event.stage];
+    const stage = { reading: "Reading the site…", summarising: "Summarising…", done: "Done", held: "Held", none: "Nothing found", failed: "Failed", not_done: "Not done", finding: "Looking for its website…", found: "Website found", template: "Template" }[event.stage];
     return event.message ? `${stage}: ${event.message}` : stage;
   }
   if (!c.domain) return "No website";
