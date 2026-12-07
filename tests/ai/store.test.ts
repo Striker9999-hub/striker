@@ -25,6 +25,13 @@ describe("AI provider store", () => {
     expect((await loadProviders()).map((p) => p.id)).toEqual(["groq"]);
   });
 
+  it("keeps Mistral's training opt-out confirmation", async () => {
+    await saveProvider({ id: "mistral", key: "m", model: "mistral-small-latest", enabled: true });
+    expect((await loadProviders())[0]!.trainingOptOutConfirmed).toBeUndefined();
+    await saveProvider({ id: "mistral", key: "m", model: "mistral-small-latest", enabled: true, trainingOptOutConfirmed: true });
+    expect((await loadProviders())[0]!.trainingOptOutConfirmed).toBe(true);
+  });
+
   it("records failures, successes and model changes", async () => {
     await saveProvider({ id: "groq", key: "k", model: "old", enabled: true });
     await recordFailure("groq", { cls: "outage" }, 1000);

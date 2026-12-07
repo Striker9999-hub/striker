@@ -759,8 +759,7 @@ Until point 5 is measured the entry says "verified: pending test set" and
 - **Free (the default; "Use recommended" uses only these):**
   - Google Gemini (free tier);
   - Groq;
-  - Mistral (its free "Experiment" plan);
-  - Cerebras (its free tier);
+  - Mistral (its free "Experiment" plan; see §17.5 for training);
   - OpenRouter, **free models only, and only from approved labs**:
     Google, Meta, Mistral, Qwen, DeepSeek (the `:free` variants of their
     models; the random `openrouter/free` router is not used, because it
@@ -768,7 +767,7 @@ Until point 5 is measured the entry says "verified: pending test set" and
   - Chrome's built-in AI (on device, step 10).
 - **Paid (opt-in, a separate section in Settings, collapsed by default):**
   OpenAI, Anthropic, Gemini paid (the same Gemini API with billing on the
-  key's project). Each shows **"Set a monthly spending limit at <provider>
+  key's project), Cerebras (moved here 8 Dec 2026, §17.5). Each shows **"Set a monthly spending limit at <provider>
   first"** with a link, when added and on its card, and the estimate
   counts paid calls separately.
 - **No custom provider:** no "Other", no free-form base URL. Every base
@@ -806,8 +805,32 @@ Until point 5 is measured the entry says "verified: pending test set" and
    companies. Record the pass rate and speed in the entry.
 6. **Entry:** add it to `shared/aiProviders.ts` and
    `docs/guide/ai-providers.json` with `checkedOn`, `verified: { by, on }`,
+   `sources` (a provider-page link and date for every limit, price and
+   privacy line), any training opt-out steps,
    models, limits text, privacy line, key steps, concurrency and
    spacing; for OpenRouter models, only approved labs.
 7. **Allow-list:** add the API host to the fixed host list in the code
    (a code change, reviewed like any other).
 8. **Re-check** every 90 days (Settings flags stale entries; §16.5).
+
+### 17.5 Corrections from the providers' own pages (8 Dec 2026, checked by the user)
+
+Each preset now carries `sources`: every limit, price and privacy line on
+a card links to the provider page that states it, with its own "checked
+on" date.
+
+- **Cerebras is paid, not free.** No standing free tier: a one-time $5
+  trial credit that expires after 30 days, and a payment method is
+  required. It moves to the Paid section (spending-limit reminder
+  included). Privacy: inputs and outputs are not retained, and service
+  content is not used for training.
+- **Mistral's free Experiment plan may train on API data by default.**
+  Phone verification is required. Its card says so and gives the opt-out:
+  Admin Console → Privacy → disable training.
+- **Mistral never gets the Writer job unless the user confirms the
+  opt-out.** The Writer is the only job that receives the user's profile
+  (§12). Mistral's card has an "I turned off training" tick
+  (`trainingOptOutConfirmed`); until it is ticked, "Use recommended",
+  the per-job choice in Settings and the fallback router all skip Mistral
+  for the Writer (`canDoJob` in `shared/aiProviders.ts`). Readers and the
+  Checker see only public pages, so Mistral may do them.

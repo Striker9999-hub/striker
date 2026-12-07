@@ -21,11 +21,14 @@ export interface StoredProvider {
   enabled: boolean;
   /** Paid providers: the user confirmed the spending-limit reminder (§16.5). */
   spendingLimitAcknowledged?: true;
+  /** Mistral's free plan: the user confirmed they turned off training (§17.5); allows the Writer job. */
+  trainingOptOutConfirmed?: true;
 }
 
 export interface ProviderSetup extends ProviderConfig {
   enabled: boolean;
   spendingLimitAcknowledged?: true;
+  trainingOptOutConfirmed?: true;
 }
 
 export const aiProvidersItem = storage.defineItem<StoredProvider[]>("local:aiProviders", { fallback: [] });
@@ -44,6 +47,7 @@ export async function loadProviders(): Promise<ProviderSetup[]> {
     if (key === "") continue;
     const setup: ProviderSetup = { id: s.id, key, model: s.model, enabled: s.enabled };
     if (s.spendingLimitAcknowledged) setup.spendingLimitAcknowledged = true;
+    if (s.trainingOptOutConfirmed) setup.trainingOptOutConfirmed = true;
     out.push(setup);
   }
   if (geminiKey.trim() !== "" && !out.some((p) => p.id === "gemini")) out.push({ id: "gemini", key: geminiKey.trim(), model: "auto", enabled: true });
@@ -56,6 +60,7 @@ export async function saveProvider(p: ProviderSetup): Promise<void> {
   const stored = (await aiProvidersItem.getValue()).filter((s) => s.id !== p.id);
   const entry: StoredProvider = { id: p.id, key: usesGeminiKeyItem(p.id) ? "" : p.key.trim(), model: p.model, enabled: p.enabled };
   if (p.spendingLimitAcknowledged) entry.spendingLimitAcknowledged = true;
+  if (p.trainingOptOutConfirmed) entry.trainingOptOutConfirmed = true;
   if (usesGeminiKeyItem(p.id)) await geminiApiKeyItem.setValue(p.key.trim());
   await aiProvidersItem.setValue([...stored, entry]);
 }

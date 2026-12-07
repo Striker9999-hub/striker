@@ -20,6 +20,13 @@ export type PresetId = "gemini" | "groq" | "openrouter" | "mistral" | "cerebras"
 export type AiJob = "reader" | "checker" | "writer";
 export type ProviderTier = "free" | "paid";
 
+/** One claim on a card and the provider's own page that states it. */
+export interface Source {
+  claim: string;
+  url: string;
+  checkedOn: string;
+}
+
 /** Who checked the §17.1 points and when; testSet is point 5 (§15). */
 export interface Verification {
   by: string;
@@ -53,6 +60,15 @@ export interface ProviderPreset {
   privacy: string;
   /** May the free plan use inputs for training or human review? null = not stated. */
   trainsOnFreeInputs: boolean | null;
+  /** Free plans that may train on inputs: how to turn that off (shown on the card). */
+  trainingOptOutSteps?: readonly string[];
+  /**
+   * The Writer gets the user's profile: never give it this provider unless
+   * the user confirmed they turned training off (§17.5).
+   */
+  writerNeedsTrainingOptOut?: true;
+  /** Where the limits, price and privacy lines come from. */
+  sources: readonly Source[];
   /** How to get a key, 3–4 short steps. */
   steps: readonly string[];
   /** Calls at once and minimum spacing, to stay inside per-minute limits (§13). */
@@ -100,6 +116,12 @@ export function isAllowedApiUrl(url: string): boolean {
 }
 
 const DESK_CHECK: Verification = { by: "Claude (docs check)", on: "2026-12-08", testSet: "pending" };
+const USER_CHECK: Verification = { by: "User (providers' own pages)", on: "2026-12-08", testSet: "pending" };
+/** The default sources: the preset's pricing/limits and privacy pages. */
+const pages = (pricingUrl: string, privacyUrl: string, checkedOn = "2026-12-08"): Source[] => [
+  { claim: "Limits and price", url: pricingUrl, checkedOn },
+  { claim: "Privacy", url: privacyUrl, checkedOn },
+];
 
 const UNMEASURED = { quality: { factPassRate: null, rating: null, testedOn: null }, speed: { secondsPerCompany: null } } as const;
 
@@ -122,6 +144,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: false,
     privacy: "On the free tier Google may use your inputs to improve its products, and people may read them.",
     trainsOnFreeInputs: true,
+    sources: pages("https://ai.google.dev/gemini-api/docs/rate-limits", "https://ai.google.dev/gemini-api/terms"),
     steps: GEMINI_STEPS,
     concurrency: 1,
     spacingMs: 12_000,
@@ -145,6 +168,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: false,
     privacy: "Groq says it doesn't train on API inputs.",
     trainsOnFreeInputs: false,
+    sources: pages("https://console.groq.com/docs/rate-limits", "https://groq.com/privacy-policy"),
     steps: ["Sign in at console.groq.com (Google or email).", "Open API Keys and click Create API Key.", "Copy the key and paste it into Striker."],
     concurrency: 3,
     spacingMs: 2_000,
@@ -164,40 +188,24 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     keyUrl: "https://console.mistral.ai/api-keys",
     pricingUrl: "https://docs.mistral.ai/deployment/laplateforme/tier/",
     privacyUrl: "https://mistral.ai/terms#privacy-policy",
-    freeLimit: "Free Experiment plan: rate-limited (about 1 request a second); needs a phone number, no card.",
+    freeLimit: "Free Experiment plan: rate-limited; phone verification required, no card.",
     cardNeeded: false,
-    privacy: "On the free Experiment plan Mistral may use your inputs to train its models; you can opt out in its console.",
+    privacy:
+      "On the free Experiment plan Mistral may use your API data to train its models by default. Turn it off: Admin Console → Privacy → disable training. Striker won't give Mistral your profile (the Writer job) until you confirm you did.",
     trainsOnFreeInputs: true,
-    steps: ["Sign in at console.mistral.ai.", "Choose the free Experiment plan and verify your phone number.", "Open API Keys, create a key and paste it into Striker."],
+    trainingOptOutSteps: ["Open Mistral's Admin Console (admin.mistral.ai).", "Go to Privacy.", "Turn off training on your data.", "Come back and tick \"I turned off training\" on Mistral's card."],
+    writerNeedsTrainingOptOut: true,
+    sources: [
+      { claim: "Free Experiment plan, phone verification", url: "https://docs.mistral.ai/deployment/laplateforme/tier/", checkedOn: "2026-12-08" },
+      { claim: "API data may be used for training on the Experiment plan; opt out in Admin Console → Privacy", url: "https://mistral.ai/terms#privacy-policy", checkedOn: "2026-12-08" },
+    ],
+    steps: ["Sign in at console.mistral.ai.", "Choose the free Experiment plan and verify your phone number.", "Turn off training: Admin Console → Privacy.", "Open API Keys, create a key and paste it into Striker."],
     concurrency: 1,
     spacingMs: 1_500,
     jsonMode: true,
     ...UNMEASURED,
     checkedOn: "2026-12-08",
-    verified: DESK_CHECK,
-  },
-  {
-    id: "cerebras",
-    label: "Cerebras",
-    kind: "openai-compatible",
-    tier: "free",
-    baseUrl: "https://api.cerebras.ai/v1",
-    defaultModel: "gpt-oss-120b",
-    models: ["gpt-oss-120b", "qwen-3-235b-a22b-instruct-2507", "llama3.1-8b"],
-    keyUrl: "https://cloud.cerebras.ai/",
-    pricingUrl: "https://inference-docs.cerebras.ai/support/rate-limits",
-    privacyUrl: "https://www.cerebras.ai/privacy-policy",
-    freeLimit: "Free tier: about 1 million tokens a day and 30 requests a minute; no card.",
-    cardNeeded: false,
-    privacy: "See Cerebras's privacy policy for how API inputs are kept; not stated as used for training.",
-    trainsOnFreeInputs: null,
-    steps: ["Sign in at cloud.cerebras.ai.", "Open API Keys and create a key.", "Copy the key and paste it into Striker."],
-    concurrency: 3,
-    spacingMs: 2_000,
-    jsonMode: true,
-    ...UNMEASURED,
-    checkedOn: "2026-12-08",
-    verified: DESK_CHECK,
+    verified: USER_CHECK,
   },
   {
     id: "openrouter",
@@ -221,6 +229,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: false,
     privacy: "Free models are run by outside hosts that may log inputs; Striker only uses models from Google, Meta, Mistral, Qwen and DeepSeek.",
     trainsOnFreeInputs: null,
+    sources: pages("https://openrouter.ai/docs/api-reference/limits", "https://openrouter.ai/privacy"),
     steps: ["Sign in at openrouter.ai.", "Open Keys and click Create Key.", "Copy the key and paste it into Striker."],
     concurrency: 2,
     spacingMs: 4_000,
@@ -246,6 +255,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: true,
     privacy: "OpenAI says API inputs aren't used for training by default.",
     trainsOnFreeInputs: false,
+    sources: pages("https://openai.com/api/pricing/", "https://openai.com/enterprise-privacy/"),
     steps: ["Sign in at platform.openai.com and add billing.", "Set a monthly spending limit under Limits.", "Create an API key and paste it into Striker."],
     concurrency: 5,
     spacingMs: 500,
@@ -270,6 +280,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: true,
     privacy: "Anthropic says API inputs aren't used for training by default.",
     trainsOnFreeInputs: false,
+    sources: pages("https://www.anthropic.com/pricing#api", "https://www.anthropic.com/legal/privacy"),
     steps: ["Sign in at console.anthropic.com and add billing.", "Set a spending limit under Limits.", "Create an API key and paste it into Striker."],
     concurrency: 5,
     spacingMs: 500,
@@ -294,6 +305,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     cardNeeded: true,
     privacy: "On the paid tier Google says it doesn't use your inputs to improve its products.",
     trainsOnFreeInputs: false,
+    sources: pages("https://ai.google.dev/gemini-api/docs/pricing", "https://ai.google.dev/gemini-api/terms"),
     steps: ["Turn on billing for a Google Cloud project in Google AI Studio.", "Set a budget alert or spending cap for it.", ...GEMINI_STEPS.slice(1)],
     concurrency: 4,
     spacingMs: 500,
@@ -301,6 +313,34 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     ...UNMEASURED,
     checkedOn: "2026-12-08",
     verified: DESK_CHECK,
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    kind: "openai-compatible",
+    tier: "paid",
+    baseUrl: "https://api.cerebras.ai/v1",
+    defaultModel: "gpt-oss-120b",
+    models: ["gpt-oss-120b", "qwen-3-235b-a22b-instruct-2507", "llama3.1-8b"],
+    keyUrl: "https://cloud.cerebras.ai/",
+    pricingUrl: "https://www.cerebras.ai/pricing",
+    privacyUrl: "https://www.cerebras.ai/privacy-policy",
+    billingUrl: "https://cloud.cerebras.ai/",
+    freeLimit: "No standing free tier: a one-time $5 trial credit that expires after 30 days, then paid per token. Payment method required.",
+    cardNeeded: true,
+    privacy: "Cerebras says it doesn't retain your inputs or outputs and doesn't train on them.",
+    trainsOnFreeInputs: false,
+    sources: [
+      { claim: "One-time $5 trial credit, expires after 30 days, payment method required", url: "https://www.cerebras.ai/pricing", checkedOn: "2026-12-08" },
+      { claim: "Inputs and outputs not retained; no training on service content", url: "https://www.cerebras.ai/privacy-policy", checkedOn: "2026-12-08" },
+    ],
+    steps: ["Sign in at cloud.cerebras.ai and add a payment method.", "Set a spending limit.", "Open API Keys, create a key and paste it into Striker."],
+    concurrency: 3,
+    spacingMs: 2_000,
+    jsonMode: true,
+    ...UNMEASURED,
+    checkedOn: "2026-12-08",
+    verified: USER_CHECK,
   },
 ];
 
@@ -316,6 +356,15 @@ export function presetIsStale(p: Pick<ProviderPreset, "checkedOn">, now = new Da
 
 /** Paid providers spend money: Striker reminds the user to set a spending limit (§16.5, §17.2). */
 export const spendsMoney = (p: Pick<ProviderPreset, "tier">) => p.tier === "paid";
+
+/**
+ * May this provider do this job? The Writer gets the user's profile, so a
+ * provider that may train on free inputs needs the user's confirmed
+ * opt-out first (§17.5). Readers and the Checker see only public pages.
+ */
+export function canDoJob(p: Pick<ProviderPreset, "writerNeedsTrainingOptOut">, job: AiJob, setup: { trainingOptOutConfirmed?: boolean }): boolean {
+  return job !== "writer" || !p.writerNeedsTrainingOptOut || setup.trainingOptOutConfirmed === true;
+}
 
 export const FREE_PRESETS = AI_PRESETS.filter((p) => p.tier === "free");
 export const PAID_PRESETS = AI_PRESETS.filter((p) => p.tier === "paid");

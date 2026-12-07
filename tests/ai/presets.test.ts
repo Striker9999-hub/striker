@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   AI_PRESETS,
   ALLOWED_API_HOSTS,
+  canDoJob,
+  presetById,
   FREE_PRESETS,
   isAllowedApiUrl,
   isApprovedOpenRouterModel,
@@ -12,8 +14,8 @@ import {
 
 describe("AI provider presets (§17)", () => {
   it("only verified free and paid providers; no custom provider", () => {
-    expect(FREE_PRESETS.map((p) => p.id)).toEqual(["gemini", "groq", "mistral", "cerebras", "openrouter"]);
-    expect(PAID_PRESETS.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini-paid"]);
+    expect(FREE_PRESETS.map((p) => p.id)).toEqual(["gemini", "groq", "mistral", "openrouter"]);
+    expect(PAID_PRESETS.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini-paid", "cerebras"]);
     expect(AI_PRESETS.some((p) => (p.id as string) === "other")).toBe(false);
     expect(FREE_PRESETS.every((p) => !p.cardNeeded && !spendsMoney(p))).toBe(true);
     expect(PAID_PRESETS.every((p) => spendsMoney(p) && p.billingUrl)).toBe(true);
@@ -29,7 +31,43 @@ describe("AI provider presets (§17)", () => {
       expect(p.checkedOn, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(p.models.length, p.id).toBeGreaterThan(0);
       expect(p.steps.length, p.id).toBeGreaterThanOrEqual(3);
+      expect(p.sources.length, p.id).toBeGreaterThan(0);
+      for (const src of p.sources) {
+        expect(src.url, p.id).toMatch(/^https:\/\//);
+        expect(src.checkedOn, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(src.claim, p.id).not.toBe("");
+      }
     }
+  });
+
+  it("Cerebras is paid: one-time trial credit, card needed, no retention or training (corrected 8 Dec 2026)", () => {
+    const c = presetById("cerebras")!;
+    expect(c.tier).toBe("paid");
+    expect(c.cardNeeded).toBe(true);
+    expect(c.freeLimit).toMatch(/\$5/);
+    expect(c.freeLimit).toMatch(/30 days/);
+    expect(c.trainsOnFreeInputs).toBe(false);
+    expect(c.privacy).toMatch(/doesn't retain/);
+    expect(c.sources.map((s) => s.claim).join(" ")).toMatch(/trial credit/);
+  });
+
+  it("Mistral's card shows the training default and the opt-out steps", () => {
+    const m = presetById("mistral")!;
+    expect(m.trainsOnFreeInputs).toBe(true);
+    expect(m.privacy).toMatch(/Admin Console → Privacy/);
+    expect(m.trainingOptOutSteps!.join(" ")).toMatch(/Privacy/);
+    expect(m.steps.join(" ")).toMatch(/phone/);
+    expect(m.sources.some((s) => /training/.test(s.claim))).toBe(true);
+  });
+
+  it("Mistral never gets the Writer job (your profile) until you confirm the opt-out; readers and checker are fine", () => {
+    const m = presetById("mistral")!;
+    expect(canDoJob(m, "writer", {})).toBe(false);
+    expect(canDoJob(m, "writer", { trainingOptOutConfirmed: false })).toBe(false);
+    expect(canDoJob(m, "writer", { trainingOptOutConfirmed: true })).toBe(true);
+    expect(canDoJob(m, "reader", {})).toBe(true);
+    expect(canDoJob(m, "checker", {})).toBe(true);
+    for (const p of AI_PRESETS.filter((x) => x.id !== "mistral")) expect(canDoJob(p, "writer", {}), p.id).toBe(true);
   });
 
   it("warns (without failing) when an entry wasn't checked in 90 days", () => {
