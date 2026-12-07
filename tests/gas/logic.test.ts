@@ -43,6 +43,7 @@ function row(over: Partial<QueueRow> = {}): QueueRow {
     updatedAt: "2026-11-16T12:00:00.000Z",
     contentHash: contentHash(subject, body, digest),
     fromName: "",
+    optOutLine: "",
     ...over,
   };
 }
@@ -389,10 +390,11 @@ describe("1.5.0 helpers", () => {
     for (const bad of ["larry@x.com", "https://larry.dev", "www.larry.dev", '"Larry"', "<Larry>", "+44 20 7946 0000", "", "x".repeat(61), 5]) expect(cleanFromName(bad)).toBe("");
   });
 
-  it("the old opt-out line is still accepted; new bodies get the new one", async () => {
+  it("the old opt-out lines are still accepted; new bodies get the 1.7.0 default", async () => {
     const { hasOptOutLine, withOptOutLine, OPT_OUT_LINE: NEW, LEGACY_OPT_OUT_LINES } = await import("@/shared/optout");
-    expect(NEW).toBe("If this isn't relevant, just let me know and I won't follow up.");
+    expect(NEW).toBe("If the timing isn't right, just let me know and I'll hold off for now.");
     expect(hasOptOutLine(`Hi\n\n${LEGACY_OPT_OUT_LINES[0]}`)).toBe(true);
+    expect(hasOptOutLine(`Hi\n\n${LEGACY_OPT_OUT_LINES[1]}`)).toBe(true);
     expect(hasOptOutLine(`Hi\n\n  If this isn't relevant,   just let me know and I won't follow up.  `)).toBe(true);
     expect(withOptOutLine("Hi")).toBe(`Hi\n\n${NEW}`);
   });

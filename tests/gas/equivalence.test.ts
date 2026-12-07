@@ -15,7 +15,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parseConnectionCode } from "@/shared/connection";
-import { OPT_OUT_LINE } from "@/shared/optout";
+import { DEFAULT_OPT_OUT_LINE, LEGACY_OPT_OUT_LINES } from "@/shared/optout";
+
+/** Bodies use the 1.5.0 line: the deployed reference (1.5.0) and the rebuilt sender both accept it. */
+const OPT_OUT_LINE = LEGACY_OPT_OUT_LINES[0]!;
 import { buildGas } from "@/scripts/build-gas.mjs";
 import { GasRuntime, type SendBehaviour, TEST_WEBAPP_URL, prng } from "./harness";
 import { INTENDED_FIXES } from "./intended-fixes";
@@ -895,7 +898,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.6.0",
+        version: "1.7.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -975,7 +978,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       expect(r).toEqual({ ok: true, data: { sentAt: new Date(SAT_NOON_NY).toISOString(), to: "m•••@example.com" } });
       expect(rt.sent).toHaveLength(1);
       expect(rt.sent[0]).toMatchObject({ to: "me@example.com", subject: "Striker test email" });
-      expect(rt.sent[0]!.body).toContain(OPT_OUT_LINE);
+      expect(rt.sent[0]!.body).toContain(DEFAULT_OPT_OUT_LINE);
       expect(rt.props.get("NEXT_SEND_AT")).toBe(nextBefore);
       expect(logCodes(rt)).toEqual(["sending:test_email", "sent:test_email"]);
       expect(call(rt, "getStatus").data).toMatchObject({ sentToday: 1 });
@@ -1143,7 +1146,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.6.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.7.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1291,7 +1294,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.6.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.7.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1441,7 +1444,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
       bouncePause(rt);
       expect(alerts(rt)).toHaveLength(1);
       expect(alerts(rt)[0]).toMatchObject({ to: rt.me });
-      expect(alerts(rt)[0]!.body).toContain(OPT_OUT_LINE);
+      expect(alerts(rt)[0]!.body).toContain(DEFAULT_OPT_OUT_LINE);
       expect(alerts(rt)[0]!.body).not.toContain("bounce.example");
       expect(logCodes(rt)).toEqual(expect.arrayContaining(["sending:pause_alert", "sent:pause_alert"]));
       expect(call(rt, "getStatus").data.sentToday).toBe(4);
@@ -1692,5 +1695,112 @@ describe("1.6.0: deleting a campaign", () => {
     expect(call(rt, "syncBounces").data).toEqual({ added: ["a@x.example"] });
     expect(body(rt, "Exclusions").map((l) => l[0])).toEqual(["b@x.example", "a@x.example"]);
     expect(body(rt, "Outcomes").at(-1)!.slice(1)).toEqual(["a@x.example", "", "bounced", "add", "auto"]);
+  });
+});
+
+describe("1.7.0: the user's opt-out line and Not now", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  const MINE = "If now isn't a good time, just reply and I won't write again.";
+  const mine = (id: string, to: string, over: Record<string, unknown> = {}) => item(id, to, { body: body(id).replace(OPT_OUT_LINE, MINE), optOutLine: MINE, ...over });
+
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 51 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    return rt;
+  }
+  function sendAll(rt: GasRuntime, n: number) {
+    for (let i = 0; i < 60 && toOthers(rt).length < n; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    return toOthers(rt);
+  }
+
+  it("queues and sends a body with the user's own line, stored on the row; the deployed sender refused it", () => {
+    const raw = fresh(REFERENCE_RAW);
+    expect(call(raw, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example")] }).data).toMatchObject({ added: 0, rejected: [{ id: "a", reason: "missing_opt_out" }] });
+    const rt = fresh(rebuilt);
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example", { optOutLine: `  ${MINE}  ` })] }).data).toMatchObject({ added: 1 });
+    expect(rt.queueRows()[0]!.optOutLine).toBe(MINE);
+    expect(sendAll(rt, 1)[0]!.body).toContain(MINE);
+  });
+
+  it("built-in lines still work, with or without a custom line; a body with neither is refused", () => {
+    const rt = fresh(rebuilt);
+    const items = [
+      item("old", "old@x.example"), // the 1.5.0 line, no custom line (an older extension)
+      item("def", "def@x.example", { body: body("def").replace(OPT_OUT_LINE, DEFAULT_OPT_OUT_LINE), optOutLine: MINE }),
+      item("none", "none@x.example", { body: body("none").replace(OPT_OUT_LINE, "Thanks."), optOutLine: MINE }),
+      item("bad", "bad@x.example", { optOutLine: "line one\nline two" }),
+      item("fake", "fake@x.example", { body: body("fake").replace(OPT_OUT_LINE, "Best,"), optOutLine: "Best," }),
+    ];
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items }).data).toEqual({
+      added: 3,
+      duplicates: [],
+      rejected: [
+        { id: "none", reason: "missing_opt_out" },
+        { id: "bad", reason: "invalid_opt_out_line" },
+      ],
+    });
+    // "Best," passes the hard rules: it's the user's own line, shown in Profile with a warning.
+    expect(sendAll(rt, 3).map((m) => m.to)).toEqual(["old@x.example", "def@x.example", "fake@x.example"]);
+  });
+
+  it("the row's line is in the content hash: changing it in the Sheet holds the email", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example")] });
+    const q = rt.sheet("Queue")!;
+    const col = q.data[0]!.indexOf("optOutLine");
+    q.data[1]![col] = "Something else entirely.";
+    for (let i = 0; i < 10; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    expect(toOthers(rt)).toEqual([]);
+    expect(rt.queueRows()[0]).toMatchObject({ status: "skipped", statusReason: "content_changed" });
+  });
+
+  it("editing a queued email keeps its own line as accepted", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example")] });
+    expect(call(rt, "editQueued", { id: "a", subject: "New", body: `Hi,\n\nNew text.\n\n${MINE}` }).ok).toBe(true);
+    expect(call(rt, "editQueued", { id: "a", subject: "New", body: "Hi,\n\nNo line." }).error).toBe("missing_opt_out");
+    expect(sendAll(rt, 1)[0]).toMatchObject({ subject: "New" });
+  });
+
+  it("Not now: marks replied too, adds no exclusion, and checkContacts reports when and the latest email", () => {
+    const raw = fresh(REFERENCE_RAW);
+    call(raw, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example")] });
+    expect(call(raw, "recordOutcome", { to: "a@x.example", outcome: "not_now", action: "add" }).error).toBe("invalid_outcome");
+
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example")] });
+    sendAll(rt, 1);
+    const sentAt = rt.queueRows()[0]!.sentAt;
+    rt.now += HOUR;
+    const r = call(rt, "recordOutcome", { to: "a@x.example", outcome: "not_now", action: "add" });
+    const at = new Date(rt.now).toISOString();
+    expect(r.data).toEqual({ outcomes: { to: "a@x.example", outcomes: ["replied", "not_now"], at, notNowAt: at }, excluded: [], skipped: 0 });
+    expect(rt.sheet("Exclusions")!.data.slice(1).filter((x) => x.some((v) => v !== ""))).toEqual([]);
+    expect(call(rt, "checkContacts", { emails: ["a@x.example"] }).data.matches).toEqual([{ email: "a@x.example", prior: "sent", at: sentAt, notNowAt: at, latestAt: sentAt }]);
+    expect(call(rt, "listQueue").data.outcomes).toEqual([{ to: "a@x.example", outcomes: ["replied", "not_now"], at, notNowAt: at }]);
+    // Unmarking Replied removes Not now too; then nothing about it is reported.
+    call(rt, "recordOutcome", { to: "a@x.example", outcome: "replied", action: "remove" });
+    expect(call(rt, "checkContacts", { emails: ["a@x.example"] }).data.matches).toEqual([{ email: "a@x.example", prior: "sent", at: sentAt }]);
+  });
+
+  it("Not now survives deleting the campaign (it carries the cooldown); replies of that address go", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example")] });
+    sendAll(rt, 1);
+    call(rt, "recordOutcome", { to: "a@x.example", outcome: "not_now", action: "add" });
+    call(rt, "deleteCampaign", { campaignId: "c1" });
+    const m = call(rt, "checkContacts", { emails: ["a@x.example"] }).data.matches;
+    expect(m).toEqual([{ email: "a@x.example", prior: "sent", at: expect.any(String), notNowAt: expect.any(String), latestAt: expect.any(String) }]);
+    expect(rt.sheet("Outcomes")!.data.slice(1).map((x) => x[3])).toEqual(["not_now"]);
   });
 });

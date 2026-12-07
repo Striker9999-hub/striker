@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { Chip, Icon, ProgressBar } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
@@ -948,6 +949,32 @@ function PreferencesSection({ defaultName, onSaved }: { defaultName: string; onS
       <label htmlFor={`${id}-signature`}>Signature (plain text, up to 6 lines, at most 1 link)</label>
       <textarea id={`${id}-signature`} rows={4} value={form.signature} aria-describedby={describedBy("signature")} onChange={(e) => set({ signature: e.target.value })} />
       {err("signature")}
+      <label htmlFor={`${id}-optout`}>Opt-out line (on its own line after your signature, in every email)</label>
+      <input
+        id={`${id}-optout`}
+        type="text"
+        value={form.optOutLine}
+        aria-describedby={[describedBy("optOutLine"), `${id}-optout-help`].filter(Boolean).join(" ")}
+        onChange={(e) => {
+          set({ optOutLine: e.target.value });
+          // A stale "Write an opt-out line" would hide the live warning below.
+          setErrors(({ optOutLine: _gone, ...rest }) => rest);
+        }}
+      />
+      <p className="muted" id={`${id}-optout-help`}>
+        It must tell the reader that a reply stops further emails. It can't be removed.{" "}
+        {form.optOutLine.trim() !== DEFAULT_OPT_OUT_LINE && (
+          <button type="button" className="link" onClick={() => set({ optOutLine: DEFAULT_OPT_OUT_LINE })}>
+            Use the default
+          </button>
+        )}
+      </p>
+      {err("optOutLine")}
+      {!errors.optOutLine && optOutLineWarning(form.optOutLine) && (
+        <p className="warning" role="note">
+          {optOutLineWarning(form.optOutLine)}
+        </p>
+      )}
       <button
         type="button"
         className="primary"

@@ -69,7 +69,7 @@ describe("campaign helpers (M7)", () => {
       { to: "b@x.co", outcomes: ["bounced"], at: "" },
       { to: "c@x.co", outcomes: ["opted_out"], at: "" },
     ]);
-    expect(stats(items, m)).toEqual({ sent: 2, replied: 1, positive: 1, interview: 1, opted_out: 0, bounced: 1 });
+    expect(stats(items, m)).toEqual({ sent: 2, replied: 1, positive: 1, interview: 1, not_now: 0, opted_out: 0, bounced: 1 });
     expect(percent(1, 2)).toBe("50%");
     expect(percent(0, 0)).toBe("–");
   });

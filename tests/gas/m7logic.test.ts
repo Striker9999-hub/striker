@@ -10,7 +10,8 @@ const e = (to: string, outcome: string, action: string, timestamp = "2026-12-07T
 describe("outcomes (M7 §7)", () => {
   it("implies lower levels on add and removes dependents on remove (C8)", () => {
     expect(expandChange("interview", "add")).toEqual(["interview", "positive", "replied"]);
-    expect(expandChange("replied", "remove")).toEqual(["replied", "positive", "interview"]);
+    expect(expandChange("replied", "remove")).toEqual(["replied", "positive", "not_now", "interview"]);
+    expect(expandChange("not_now", "add")).toEqual(["not_now", "replied"]);
     expect(expandChange("opted_out", "add")).toEqual(["opted_out"]);
   });
 

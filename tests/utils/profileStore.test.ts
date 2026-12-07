@@ -36,6 +36,7 @@ const PREFS = {
   remote: "any" as const,
   availability: { kind: "now" as const },
   signature: "Jane Doe",
+  optOutLine: "If the timing isn't right, just let me know and I'll hold off for now.",
 };
 const SAMPLE = { text: "Hi Anna,\nI build things.\nBest,\nJane", greeting: "Hi {first_name},", closing: "Best,", callToAction: "", tone: "friendly" as const };
 

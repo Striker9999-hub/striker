@@ -33,13 +33,13 @@ export function restoreRow(row: QueueRow, exclusions: readonly string[], now: Da
  */
 export function editRow(row: QueueRow, payload: { subject?: unknown; body?: unknown }, now: Date, digest: Digest): RowChange {
   if (!isPending(row.status)) return { error: "not_pending" };
-  const problem = contentProblem({ subject: payload.subject, body: payload.body });
+  const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine: row.optOutLine });
   if (problem) return problem.message ? { error: problem.code, message: problem.message } : { error: problem.code };
   const subject = (payload.subject as string).trim();
   const body = payload.body as string;
   const nowIso = now.toISOString();
   return {
-    row: { ...row, subject, body, contentHash: contentHash(subject, body, digest), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+    row: { ...row, subject, body, contentHash: contentHash(subject, body, digest, row.optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
     log: { status: "queued", code: "edited" },
   };
 }

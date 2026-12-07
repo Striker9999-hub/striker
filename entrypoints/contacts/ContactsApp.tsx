@@ -1,4 +1,5 @@
 import { Chip, EmptyState, Icon, type ChipTone } from "@/components/ui";
+import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
@@ -616,10 +617,12 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
   const [companies, setCompanies] = useState<Map<string, { label: string; size: number }>>(new Map());
   const [shown, setShown] = useState(PAGE);
   const [check, setCheck] = useState<Check | null>(null);
+  const [notNowDays, setNotNowDays] = useState<number>(NOT_NOW_DAYS.default);
   const ctx = useZoneContext();
 
   useEffect(() => {
     void (async () => {
+      setNotNowDays(await loadNotNowDays());
       const lists = await loadLists();
       setList(lists.find((l) => l.id === listId) ?? null);
       const own = await loadContacts(listId);
@@ -695,7 +698,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
         <tbody>
           {contacts.slice(0, shown).map((c) => {
             const notes = [
-              ...sheetNotes(c.sheet),
+              ...sheetNotes(c.sheet, notNowDays),
               ...c.warnings.map((w) => (w === "location_unclear" ? locationNote(c) : warningMessage(w))),
               ...c.info.map((i) => infoMessage(i, c)),
               ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),

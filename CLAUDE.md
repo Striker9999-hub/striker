@@ -64,7 +64,9 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
 - Safety limits (40/day hard max, ≥5-minute random gap, Mon–Fri 09:00–17:00)
   come only from `shared/limits.ts` and every input goes through
   `clampSendSettings`. No setting may raise the cap, shorten the gap, widen the
-  window, skip review, or remove the opt-out line (NFR05, NFR17).
+  window, skip review, or remove the opt-out line (NFR05, NFR17). The user
+  may reword the opt-out line in Profile (sender 1.7.0), never empty it;
+  the sender accepts only that row's stored line or a built-in one.
 - Extension permissions stay `storage` + `sidePanel`; site access is requested
   per site at runtime (FR11) through `optional_host_permissions`
   (`utils/siteAccess.ts`), never as `host_permissions`.

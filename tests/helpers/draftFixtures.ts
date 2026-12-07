@@ -62,6 +62,7 @@ export async function seedDrafting(opts: { template?: boolean; key?: boolean } =
     remote: "hybrid",
     availability: { kind: "now" },
     signature: "Jane Doe\nhttps://jane.dev",
+    optOutLine: "If the timing isn't right, just let me know and I'll hold off for now.",
     portfolioUrl: "https://jane.dev",
   });
   if (opts.template !== false) {

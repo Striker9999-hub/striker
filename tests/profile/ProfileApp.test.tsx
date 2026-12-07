@@ -289,4 +289,28 @@ describe("preferences", () => {
     expect(await loadPreferences()).toMatchObject({ yourName: "Jane Doe", portfolioUrl: "https://jane.dev", signature: "Jane Doe\nhttps://jane.dev" });
     expect(screen.getByText("Preferences saved")).toBeTruthy(); // checklist item
   });
+
+  it("the opt-out line: the default, never empty, a gentle warning, saved trimmed (sender 1.7.0)", async () => {
+    const user = userEvent.setup();
+    render(<ProfileApp />);
+    const line = (await screen.findByLabelText(/Opt-out line/)) as HTMLInputElement;
+    expect(line.value).toBe("If the timing isn't right, just let me know and I'll hold off for now.");
+    await user.type(screen.getByLabelText("Your name"), "Jane Doe");
+    await user.type(screen.getByLabelText(/Target roles/), "Product Manager");
+    await user.selectOptions(screen.getByLabelText("Seniority"), "senior");
+    await user.type(screen.getByLabelText(/Where you can work/), "Germany");
+    await user.type(screen.getByLabelText(/Signature/), "Jane Doe");
+    await user.clear(line);
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    expect(await screen.findByText("Write an opt-out line.")).toBeTruthy();
+    await user.type(line, "Have a great week!");
+    expect(screen.getByRole("note").textContent).toMatch(/may not tell the reader that a reply stops further emails/);
+    await user.click(screen.getByRole("button", { name: "Use the default" }));
+    expect(screen.queryByRole("note")).toBeNull();
+    await user.clear(line);
+    await user.type(line, "  If now isn't a good time, just reply and I won't write again. ");
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    await screen.findByText("Preferences saved.");
+    expect((await loadPreferences())?.optOutLine).toBe("If now isn't a good time, just reply and I won't write again.");
+  });
 });

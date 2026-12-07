@@ -265,11 +265,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const str = (v: unknown, max = 5_000) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 
 /** Removes what Striker adds itself, in case Gemini wrote it anyway. */
-export function cleanMiddle(body: string, prefs: Pick<Preferences, "yourName" | "signature">): string {
+export function cleanMiddle(body: string, prefs: Pick<Preferences, "yourName" | "signature"> & { optOutLine?: string }): string {
   let lines = body.split("\n");
   while (lines.length && !lines[0]!.trim()) lines.shift();
   if (lines.length && looksLikeGreeting(lines[0]!)) lines.shift();
-  lines = lines.filter((l) => !isOptOutLine(l));
+  lines = lines.filter((l) => !isOptOutLine(l, prefs.optOutLine));
   const sigFirst = prefs.signature.split("\n")[0]?.trim();
   while (lines.length) {
     const last = lines.at(-1)!.trim();

@@ -1,5 +1,5 @@
 import { isValidTimeZone } from "../../../shared/limits";
-import { hasOptOutLine } from "../../../shared/optout";
+import { cleanOptOutLine, hasOptOutLine, optOutLineProblem } from "../../../shared/optout";
 import { cleanFromName } from "../../../shared/fromName";
 import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
 import { type AddToQueueResult, QUEUE_STATUSES, type QueueStatus, STATUS_REASONS } from "../../../shared/types";
@@ -67,6 +67,7 @@ export function buildQueueRows(
     const to = normalizeEmail((item as Validated).to);
     const subject = (item as Validated).subject.trim();
     const body = (item as Validated).body;
+    const optOutLine = cleanOptOutLine(item.optOutLine);
     const excluded = isExcluded(to, exclusions);
     rows.push({
       id,
@@ -83,8 +84,9 @@ export function buildQueueRows(
       scheduledAt: "",
       sentAt: "",
       updatedAt: nowIso,
-      contentHash: contentHash(subject, body, digest),
+      contentHash: contentHash(subject, body, digest, optOutLine),
       fromName: cleanFromName((item as Validated).fromName),
+      optOutLine,
     });
     result.added++;
   }
@@ -111,7 +113,11 @@ function itemProblem(item: Record<string, unknown>): ItemProblem | null {
   return contentProblem(item);
 }
 
-/** Subject and body checks, shared by addToQueue and editQueued (M7 §5). */
+/**
+ * Subject and body checks, shared by addToQueue and editQueued (M7 §5).
+ * 1.7.0: `optOutLine` (the user's own line), when given, must be a usable
+ * line; the body needs it or a built-in line on a line of its own.
+ */
 export function contentProblem(item: Record<string, unknown>): ItemProblem | null {
   const code = (c: string): ItemProblem => ({ code: c });
   if (typeof item.subject !== "string" || item.subject.trim() === "" || /[\r\n]/.test(item.subject)) {
@@ -125,7 +131,9 @@ export function contentProblem(item: Record<string, unknown>): ItemProblem | nul
   if (subjectMsg) return { code: "unsafe_subject_start", message: subjectMsg };
   const bodyMsg = bodyProblem(item.body);
   if (bodyMsg) return { code: "unsafe_body_line_start", message: bodyMsg };
-  if (!hasOptOutLine(item.body)) return code("missing_opt_out");
+  const custom = item.optOutLine;
+  if (custom !== undefined && custom !== "" && optOutLineProblem(custom) !== null) return code("invalid_opt_out_line");
+  if (!hasOptOutLine(item.body, typeof custom === "string" ? custom : "")) return code("missing_opt_out");
   return null;
 }
 

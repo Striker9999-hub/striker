@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { appUrl } from "@/utils/appNav";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadNotNowDays } from "@/utils/notNow";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
 import { clampSendSettings } from "@/shared/limits";
@@ -107,6 +108,19 @@ describe("OptionsApp", () => {
     await screen.findByText("Saved: 1000 requests a day.");
     expect(await loadBudget()).toBe(1000);
     expect(screen.getByText(/Used today: 0 \(research 0, drafting 0, resume 0\)/)).toBeTruthy();
+  });
+
+  it("saves the Not now cooldown, clamped to 30–365 days (sender 1.7.0)", async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const box = (await screen.findByLabelText(/Days before contacting again/)) as HTMLInputElement;
+    expect(box.value).toBe("90");
+    await user.clear(box);
+    await user.type(box, "7");
+    await user.click(within(box.closest("section")!).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved: 30 days.");
+    expect(box.value).toBe("30");
+    expect(await loadNotNowDays()).toBe(30);
   });
 
   it("shows Saturday and Sunday as disabled with the FR29 note", async () => {

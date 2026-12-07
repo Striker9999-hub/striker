@@ -196,6 +196,7 @@ describe("Campaign page (M7)", () => {
         remote: "hybrid",
         availability: { kind: "now" },
         signature: "Jane Doe",
+        optOutLine: "If the timing isn't right, just let me know and I'll hold off for now.",
       });
       await browser.storage.local.set({
         "draftBatch:c1": {
@@ -278,10 +279,20 @@ describe("Campaign page (M7)", () => {
       const annRow = (await screen.findByText("ann@acme.co")).closest("tr")!;
       expect(within(annRow).getByText("Replied")).toBeTruthy();
       expect(within(annRow).getByText("Positive")).toBeTruthy();
-      expect(screen.getByText("Replies 1 (50%) · Positive 1 (50%) · Interviews 0 (0%) · Opt-outs 0 (0%) · Bounces 0 (0%)")).toBeTruthy();
+      expect(screen.getByText("Replies 1 (50%) · Positive 1 (50%) · Interviews 0 (0%) · Not now 0 (0%) · Opt-outs 0 (0%) · Bounces 0 (0%)")).toBeTruthy();
       const total = screen.getByRole("table", { name: "Results: All campaigns" });
-      expect(within(total).getAllByRole("cell").map((c) => c.textContent)).toEqual(["2", "1 (50%)", "1 (50%)", "0 (0%)", "0 (0%)", "0 (0%)"]);
+      expect(within(total).getAllByRole("cell").map((c) => c.textContent)).toEqual(["2", "1 (50%)", "1 (50%)", "0 (0%)", "0 (0%)", "0 (0%)", "0 (0%)"]);
       expect(screen.getByText(/Striker doesn't read your inbox/)).toBeTruthy();
+    });
+
+    it("shows Not now with the date they can be contacted again (sender 1.7.0)", async () => {
+      await browser.storage.local.set({ notNowCooldownDays: 30 });
+      const at = "2026-12-07T09:00:00.000Z";
+      fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(SENT, [{ to: "ann@acme.co", outcomes: ["replied", "not_now"], at, notNowAt: at }])]);
+      render(<CampaignApp />);
+      const annRow = (await screen.findByText("ann@acme.co")).closest("tr")!;
+      expect(within(annRow).getByText("Not now — can contact again on 6 Jan 2027")).toBeTruthy();
+      expect(within(annRow).getByText("Replied")).toBeTruthy();
     });
 
     it("marks an interview, and opts out after confirming, with the domain only when ticked", async () => {

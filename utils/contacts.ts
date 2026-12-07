@@ -28,6 +28,10 @@ export interface SheetInfo {
   prior?: PriorStatus;
   /** ISO time of that Queue row (sentAt, else updatedAt). */
   at?: string;
+  /** Sender 1.7.0: when "Not now" was marked (see utils/notNow.ts). */
+  notNowAt?: string;
+  /** Sender 1.7.0: the latest time anything was queued or sent to them (with notNowAt). */
+  latestAt?: string;
 }
 
 export interface Contact extends ValidContact {
@@ -142,6 +146,8 @@ function parseContact(v: unknown): Contact | null {
     if (v.sheet.excluded === true) s.excluded = true;
     if (PRIORS.includes(v.sheet.prior as PriorStatus)) s.prior = v.sheet.prior as PriorStatus;
     if (isString(v.sheet.at)) s.at = v.sheet.at;
+    if (isString(v.sheet.notNowAt)) s.notNowAt = v.sheet.notNowAt;
+    if (isString(v.sheet.latestAt)) s.latestAt = v.sheet.latestAt;
     c.sheet = s;
   }
   if (c.sheet?.excluded) c.selected = false;
@@ -257,7 +263,7 @@ export function mergeSheetResults(
     if (!checked.has(c.email)) return c;
     const info = matches.get(c.email);
     const next: Contact = { ...c };
-    if (info && (info.excluded || info.prior)) next.sheet = { ...info };
+    if (info && (info.excluded || info.prior || info.notNowAt)) next.sheet = { ...info };
     else delete next.sheet;
     const wasFlagged = Boolean(c.sheet?.excluded || c.sheet?.prior);
     if (next.sheet?.excluded) next.selected = false;
@@ -338,7 +344,10 @@ export async function markExcluded(value: string): Promise<number> {
  * every list with the same rules as a Sheet check. Returns how many
  * contacts changed.
  */
-export async function applySheetResults(checked: readonly string[], matches: readonly { email: string; excluded?: true; prior?: string; at?: string }[]): Promise<number> {
+export async function applySheetResults(
+  checked: readonly string[],
+  matches: readonly { email: string; excluded?: true; prior?: string; at?: string; notNowAt?: string; latestAt?: string }[],
+): Promise<number> {
   const norm = (e: string) => e.trim().toLowerCase();
   const asked = new Set(checked.map(norm));
   const found = new Map<string, SheetInfo>();
@@ -347,6 +356,8 @@ export async function applySheetResults(checked: readonly string[], matches: rea
     if (m.excluded === true) info.excluded = true;
     if (PRIORS.includes(m.prior as PriorStatus)) info.prior = m.prior as PriorStatus;
     if (typeof m.at === "string") info.at = m.at;
+    if (typeof m.notNowAt === "string") info.notNowAt = m.notNowAt;
+    if (typeof m.latestAt === "string") info.latestAt = m.latestAt;
     found.set(norm(m.email), info);
   }
   let count = 0;

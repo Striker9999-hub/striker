@@ -20,6 +20,7 @@ export function isOutcome(v: unknown): v is Outcome {
 /** C8: Interview ⇒ Positive ⇒ Replied. */
 const IMPLIES: Partial<Record<Outcome, Outcome[]>> = {
   positive: ["replied"],
+  not_now: ["replied"], // 1.7.0: a "not now" answer is a reply
   interview: ["positive", "replied"],
 };
 
@@ -32,19 +33,20 @@ export function expandChange(outcome: Outcome, action: "add" | "remove"): Outcom
 
 /** Current outcomes per normalised address: the last action per outcome wins. */
 export function foldOutcomes(entries: readonly OutcomeEntry[]): Map<string, ContactOutcomes> {
-  const state = new Map<string, { set: Map<Outcome, boolean>; at: string }>();
+  const state = new Map<string, { set: Map<Outcome, boolean>; at: string; notNowAt: string }>();
   for (const e of entries) {
     if (!isOutcome(e.outcome) || (e.action !== "add" && e.action !== "remove") || !isValidEmail(e.to)) continue;
     const to = normalizeEmail(e.to);
-    const s = state.get(to) ?? { set: new Map(), at: "" };
+    const s = state.get(to) ?? { set: new Map(), at: "", notNowAt: "" };
     s.set.set(e.outcome, e.action === "add");
+    if (e.outcome === "not_now") s.notNowAt = e.action === "add" ? e.timestamp : "";
     if (e.timestamp > s.at) s.at = e.timestamp;
     state.set(to, s);
   }
   const out = new Map<string, ContactOutcomes>();
   for (const [to, s] of state) {
     const outcomes = OUTCOMES.filter((o) => s.set.get(o));
-    if (outcomes.length) out.set(to, { to, outcomes, at: s.at });
+    if (outcomes.length) out.set(to, { to, outcomes, at: s.at, ...(s.set.get("not_now") && s.notNowAt ? { notNowAt: s.notNowAt } : {}) });
   }
   return out;
 }

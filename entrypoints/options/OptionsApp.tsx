@@ -1,4 +1,5 @@
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
+import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   DEFAULT_WINDOW_END,
@@ -63,6 +64,7 @@ export function OptionsApp() {
       <ConnectionSection conn={conn} />
       <SendingSection conn={conn} />
       <PauseAlertSection conn={conn} />
+      <NotNowSection />
       <h2 className="group-h">AI and drafting</h2>
       <GeminiKeySection />
       <GeminiBudgetSection />
@@ -71,6 +73,55 @@ export function OptionsApp() {
       <h2 className="group-h">Your data</h2>
       <DeleteSection />
     </main>
+  );
+}
+
+/** "Not now" cooldown (sender 1.7.0): days before such a contact may get a new email. */
+export function NotNowSection() {
+  const id = useId();
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => {
+    void loadNotNowDays().then((d) => setValue(String(d)));
+  }, []);
+  if (value === null) return null;
+  return (
+    <section aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Not now</h2>
+      <p className="muted">
+        When you mark a reply Not now, Striker sends that person no follow-up and treats them as already contacted. After this many days you can
+        email them again (once, if nothing went to them since). Opted out is different: it's permanent.
+      </p>
+      <label htmlFor={`${id}-d`}>
+        Days before contacting again ({NOT_NOW_DAYS.min}–{NOT_NOW_DAYS.max})
+      </label>
+      <input
+        id={`${id}-d`}
+        type="number"
+        min={NOT_NOW_DAYS.min}
+        max={NOT_NOW_DAYS.max}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setSaved(null);
+        }}
+      />
+      <button
+        type="button"
+        onClick={async () => {
+          const d = await saveNotNowDays(value);
+          setValue(String(d));
+          setSaved(`Saved: ${d} days.`);
+        }}
+      >
+        Save
+      </button>
+      {saved && (
+        <p role="status" className="status">
+          {saved}
+        </p>
+      )}
+    </section>
   );
 }
 

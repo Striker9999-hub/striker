@@ -43,6 +43,8 @@ export interface QueueItemInput {
   recipientTimeZone?: string;
   /** Since 1.5.0: From display name (the signature's first line); older senders ignore it. */
   fromName?: string;
+  /** Since 1.7.0: the user's opt-out line in this body; older senders ignore it (then a built-in line is needed). */
+  optOutLine?: string;
 }
 
 export interface AddToQueuePayload {
@@ -167,6 +169,10 @@ export interface ContactMatch {
   prior?: PriorContact;
   /** sentAt of the latest sent row, else updatedAt of the row reported. */
   at?: string;
+  /** 1.7.0: when "Not now" was marked for this address (present while set). */
+  notNowAt?: string;
+  /** 1.7.0: the latest time any email to this address was queued, sent or may have gone out. */
+  latestAt?: string;
 }
 
 export interface CheckContactsResult {
@@ -197,6 +203,8 @@ export interface QueueItemView {
   scheduledAt: string;
   sentAt: string;
   updatedAt: string;
+  /** 1.7.0: the opt-out line this email was approved with ("" = a built-in line). */
+  optOutLine?: string;
 }
 
 /** getQueueItem: one row with its body. */
@@ -204,8 +212,13 @@ export interface QueueItemFull extends QueueItemView {
   body: string;
 }
 
-/** FR27 outcomes, lowest first; "bounced" is recorded by the sender or the user (M7 §8). */
-export const OUTCOMES = ["replied", "positive", "interview", "opted_out", "bounced"] as const;
+/**
+ * FR27 outcomes, lowest first; "bounced" is recorded by the sender or the
+ * user (M7 §8). 1.7.0: "not_now" (implies replied) stops follow-ups but adds
+ * no exclusion; the contact may be emailed again after a cooldown the
+ * extension sets. "opted_out" stays the permanent do-not-contact.
+ */
+export const OUTCOMES = ["replied", "positive", "interview", "not_now", "opted_out", "bounced"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
 /** Current outcomes of one address (last action per outcome wins). */
@@ -215,6 +228,8 @@ export interface ContactOutcomes {
   outcomes: Outcome[];
   /** Time of the latest change. */
   at: string;
+  /** 1.7.0: when "not_now" was marked (present while it is set). */
+  notNowAt?: string;
 }
 
 export interface ListQueueResult {

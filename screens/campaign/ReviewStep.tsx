@@ -28,11 +28,13 @@ import { loadConfirmedProfile, loadPreferences, loadReadiness, loadTemplate } fr
 import { loadGeminiKey } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
 import { plural } from "./campaignData";
+import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 
 interface Data {
   batch: DraftBatch | null;
   sender: string;
   signature: string;
+  optOutLine: string;
   knownTerms: string[];
   template: EmailTemplate | null;
   canAi: boolean;
@@ -46,6 +48,7 @@ async function load(): Promise<Data> {
     batch,
     sender: prefs?.yourName ?? "You",
     signature: prefs?.signature ?? "",
+    optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,
     knownTerms: (profile?.skills ?? []).map((k) => k.name),
     template,
     key,
@@ -83,7 +86,7 @@ export function ReviewStep() {
   const batch = data?.batch ?? null;
   const posOf = (d: Draft) => data?.positions.get(`${d.listId}:${d.contactId}`) ?? Number.MAX_SAFE_INTEGER;
   const drafts = batch ? [...batch.drafts].sort((a, b) => posOf(a) - posOf(b)) : [];
-  const flags = batch && data ? batchFlags(batch, data.signature, data.knownTerms) : new Map<string, EmailFlag[]>();
+  const flags = batch && data ? batchFlags(batch, data.signature, data.knownTerms, data.optOutLine) : new Map<string, EmailFlag[]>();
   const toReview = (d: Draft) => d.state === "drafted" && !isApproved(d);
   const firstOpen = drafts.find(toReview) ?? drafts[0];
   const current = drafts.find((d) => d.id === at) ?? firstOpen;
@@ -232,6 +235,7 @@ export function ReviewStep() {
               flags={curFlags}
               sender={data.sender}
               signature={data.signature}
+              optOutLine={data.optOutLine}
               template={data.template}
               disabled={busy}
               canRegenerate={data.canAi}

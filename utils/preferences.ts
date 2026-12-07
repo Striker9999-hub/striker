@@ -5,6 +5,8 @@
  * Pure.
  */
 
+import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, optOutLineProblem } from "@/shared/optout";
+
 export const SENIORITIES = [
   ["entry", "Entry level"],
   ["mid", "Mid level"],
@@ -45,6 +47,8 @@ export interface Preferences {
   portfolioUrl?: string;
   resumeUrl?: string;
   signature: string;
+  /** Sender 1.7.0: the line added after the signature of every email (FR18, NFR16). Never empty. */
+  optOutLine: string;
   savedAt: string;
 }
 
@@ -186,6 +190,7 @@ export interface PreferencesForm {
   portfolioUrl: string;
   resumeUrl: string;
   signature: string;
+  optOutLine: string;
 }
 
 export type PreferencesResult =
@@ -260,6 +265,10 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   const sigProblems = signatureProblems(signature, yourName);
   if (sigProblems.length) errors.signature = sigProblems.join(" ");
 
+  const optOutProblem = optOutLineProblem(form.optOutLine);
+  if (optOutProblem) errors.optOutLine = optOutProblem;
+  const optOutLine = cleanOptOutLine(form.optOutLine);
+
   if (Object.keys(errors).length) return { ok: false, errors };
   const preferences: Omit<Preferences, "savedAt"> = {
     yourName,
@@ -271,6 +280,7 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
     remote: remote!,
     availability: availability!,
     signature,
+    optOutLine,
   };
   if (portfolioUrl) preferences.portfolioUrl = portfolioUrl;
   if (resumeUrl) preferences.resumeUrl = resumeUrl;
@@ -293,6 +303,8 @@ export function toForm(p: Preferences | null, defaults: { yourName?: string } = 
     portfolioUrl: p?.portfolioUrl ?? "",
     resumeUrl: p?.resumeUrl ?? "",
     signature: p?.signature ?? (defaults.yourName ? defaults.yourName : ""),
+    // Preferences saved before 1.7.0 have none: they get the default line.
+    optOutLine: p?.optOutLine || DEFAULT_OPT_OUT_LINE,
   };
 }
 

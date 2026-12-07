@@ -2,6 +2,7 @@
  * Builds the import preview (M4 design §4, §5, §7). Pure: the page renders
  * it, utils/contacts.ts stores the result.
  */
+import { NOT_NOW_DAYS, notNowText } from "./notNow";
 import { type Mapping, applyMapping } from "./columnMapping";
 import {
   type CompanyGroupable,
@@ -129,14 +130,16 @@ export function formatShortDate(iso: string | undefined): string {
   return Number.isNaN(d.getTime()) ? "" : dateFmt.format(d);
 }
 
-/** Sheet facts as the user reads them (§5.1, §5.2). */
-export function sheetNotes(sheet: SheetInfo | undefined): string[] {
+/** Sheet facts as the user reads them (§5.1, §5.2); "Not now" with its date (sender 1.7.0). */
+export function sheetNotes(sheet: SheetInfo | undefined, notNowDays: number = NOT_NOW_DAYS.default, now = new Date()): string[] {
   if (!sheet) return [];
   const notes: string[] = [];
   if (sheet.excluded) notes.push("On your do-not-contact list.");
   if (sheet.prior === "sent") notes.push(sheet.at ? `Already emailed on ${formatShortDate(sheet.at)}.` : "Already emailed.");
   if (sheet.prior === "queued") notes.push("Already queued in your Sheet.");
   if (sheet.prior === "uncertain") notes.push("An earlier email may have gone out: check Gmail Sent.");
+  const notNow = notNowText(sheet, notNowDays, now);
+  if (notNow) notes.push(`${notNow}.`);
   return notes;
 }
 

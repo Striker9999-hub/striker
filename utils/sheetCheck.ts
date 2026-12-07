@@ -48,7 +48,9 @@ export async function checkAgainstSheet(
       if (m.excluded === true) info.excluded = true;
       if (m.prior === "sent" || m.prior === "queued" || m.prior === "uncertain") info.prior = m.prior;
       if (typeof m.at === "string") info.at = m.at;
-      if (info.excluded || info.prior) out.matches.set(m.email, info);
+      if (typeof m.notNowAt === "string") info.notNowAt = m.notNowAt;
+      if (typeof m.latestAt === "string") info.latestAt = m.latestAt;
+      if (info.excluded || info.prior || info.notNowAt) out.matches.set(m.email, info);
     }
     onProgress?.(out.checked.size, unique.length);
   }

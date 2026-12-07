@@ -124,7 +124,7 @@ export function handleRequest(body: string): ApiResponse {
   // Read-only like getStatus, so no lock (M4 design §5.4).
   if (action === "checkContacts") {
     try {
-      const checked = checkContacts(request.payload, readQueue(), readExclusions(), readContacted());
+      const checked = checkContacts(request.payload, readQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
       if ("error" in checked) return { ok: false, error: checked.error };
       console.log(`checked contacts: ${checked.result.matches.length} matches`);
       return { ok: true, data: checked.result };
@@ -386,7 +386,7 @@ function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaign
   });
   deleteRowsWhere(TABS.outcomes, (e) => outcomeLineGoes(e as unknown as OutcomeEntry, plan.orphans));
 
-  const contacts = contactMatches(plan.addresses, readQueue(), readExclusions(), readContacted());
+  const contacts = contactMatches(plan.addresses, readQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
   console.log(`campaign deleted: ${removedRows} rows, ${removedLogLines} log lines, ${keptLogLines} kept, forget=${forget}`);
   return {
     ok: true,

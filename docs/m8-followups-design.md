@@ -109,8 +109,10 @@ All of these must hold:
 - The first email's status is `sent`.
 - It isn't a follow-up itself.
 - No follow-up was ever queued for this address (never twice, F8).
-- No `replied` (auto or marked), `bounced`, `opted_out` or unreviewed
-  `auto_reply` (F6).
+- No `replied` (auto or marked), `not_now`, `bounced`, `opted_out` or
+  unreviewed `auto_reply` (F6). "Not now" (sender 1.7.0) stops follow-ups
+  and warm notes without an exclusion; the contact may get a new first
+  email after its cooldown (FR27).
 - Not on the do-not-contact list (address or @domain).
 - At least **3 days** since the first email was sent (setting, F9: 3 to
   14, default 3; it can't go below 3).

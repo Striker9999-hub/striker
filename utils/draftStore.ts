@@ -237,11 +237,16 @@ export async function deleteCampaignBatches(campaignId: string): Promise<number>
 
 /** Contact ids in batches already queued in the Sheet: never drafted again. */
 export async function queuedContactIds(): Promise<Set<string>> {
-  const out = new Set<string>();
+  return new Set((await queuedContactTimes()).keys());
+}
+
+/** Contact id → the latest time a batch with them was queued (for "Not now"). */
+export async function queuedContactTimes(): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
   for (const [id, s] of Object.entries(await loadBatchIndex())) {
     if (!s.queuedAt) continue;
     const b = await loadBatch(id);
-    for (const d of b?.drafts ?? []) if (d.state === "queued") out.add(d.contactId);
+    for (const d of b?.drafts ?? []) if (d.state === "queued" && s.queuedAt > (out.get(d.contactId) ?? "")) out.set(d.contactId, s.queuedAt);
   }
   return out;
 }

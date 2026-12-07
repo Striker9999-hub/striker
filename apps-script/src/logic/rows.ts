@@ -18,6 +18,7 @@ export const QUEUE_COLUMNS = [
   "updatedAt",
   "contentHash", // FR19: hash of the approved subject + body
   "fromName", // 1.5.0: From display name (the signature's first line); "" = the account's name
+  "optOutLine", // 1.7.0: the user's opt-out line for this email ("" = only the built-in lines); in the content hash
 ] as const;
 
 export const LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"] as const;

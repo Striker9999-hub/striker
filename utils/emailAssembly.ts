@@ -6,7 +6,7 @@
  * user reviews and edits it. The signature and the fixed opt-out line are
  * added by finalBody, so neither can be edited away (NFR17).
  */
-import { hasOptOutLine, OPT_OUT_LINE } from "@/shared/optout";
+import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, hasOptOutLine } from "@/shared/optout";
 import { bodyProblem } from "@/shared/textSafety";
 import { linksInText, PREFERENCE_LIMITS, SHORTENER_IN_TEXT } from "./preferences";
 import { checkSubject, SENDER_MAX_BODY, type SubjectFlag } from "./subjectChecks";
@@ -42,12 +42,18 @@ export function cleanText(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** The body as queued: text, a blank line, the signature, then the opt-out line. */
-export function finalBody(text: string, signature: string): string {
+/**
+ * The body as queued: text, a blank line, the signature, then the opt-out
+ * line on its own line (the user's, sender 1.7.0; else the default). It's
+ * added unless that exact line is already there.
+ */
+export function finalBody(text: string, signature: string, optOutLine: string = DEFAULT_OPT_OUT_LINE): string {
   const sig = cleanText(signature);
   const main = cleanText(text);
   const withSig = sig ? `${main}\n\n${sig}` : main;
-  return hasOptOutLine(withSig) ? withSig : `${withSig}\n\n${OPT_OUT_LINE}`;
+  const line = cleanOptOutLine(optOutLine) || DEFAULT_OPT_OUT_LINE;
+  const present = withSig.split("\n").some((l) => l.replace(/\s+/g, " ").trim() === line);
+  return present ? withSig : `${withSig}\n\n${line}`;
 }
 
 export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical";
@@ -72,6 +78,8 @@ export interface DraftParts {
   contact: ContactFields;
   /** The contact's company name and website: written bare, they aren't links (linksInText). */
   companyNames?: readonly (string | null | undefined)[];
+  /** The user's opt-out line (Profile); the default when absent. */
+  optOutLine?: string;
 }
 
 /**
@@ -91,7 +99,7 @@ export function checkDraft(d: DraftParts, knownTerms: readonly string[] = []): E
   const left = [...raw.fields.map((f) => `{${f}}`), ...raw.unknown];
   if (left.length) block("placeholder", `Placeholders left unfilled: ${left.join(", ")}. Replace them before approving.`);
 
-  const body = finalBody(text, d.signature);
+  const body = finalBody(text, d.signature, d.optOutLine);
   const links = linksInText(body, [...(d.companyNames ?? []), d.contact.company]);
   if (links.length > PREFERENCE_LIMITS.emailLinks) block("too_many_links", `${links.length} links; at most ${PREFERENCE_LIMITS.emailLinks} per email, counting your signature.`);
   if (linksInText(d.signature).length > PREFERENCE_LIMITS.signatureLinks) block("signature_links", `At most ${PREFERENCE_LIMITS.signatureLinks} link in the signature.`);
@@ -100,7 +108,7 @@ export function checkDraft(d: DraftParts, knownTerms: readonly string[] = []): E
   const unsafe = bodyProblem(body);
   if (unsafe) block("unsafe_line", unsafe);
   if (body.length > SENDER_MAX_BODY) block("too_long", `The email is longer than ${SENDER_MAX_BODY.toLocaleString("en-US")} characters, which your sender refuses.`);
-  if (!hasOptOutLine(body)) block("missing_opt_out", "The opt-out line is missing.");
+  if (!hasOptOutLine(body, d.optOutLine)) block("missing_opt_out", "The opt-out line is missing.");
 
   const first = (d.contact.firstName ?? "").trim();
   const greeting = text.split("\n")[0] ?? "";

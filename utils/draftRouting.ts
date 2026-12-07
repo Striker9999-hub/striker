@@ -11,15 +11,18 @@
  *   that company (D4), or turned on "Always use my template for companies
  *   that aren't researched".
  * - Excluded, already contacted (per the Sheet) or already queued by
- *   Striker: left out.
+ *   Striker: left out. "Not now" (sender 1.7.0) counts as contacted until
+ *   its cooldown passes; then the contact may get one new email, if nothing
+ *   was queued or sent to them since (utils/notNow.ts).
  */
 import type { Contact, ContactList } from "./contacts";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "./researchDomains";
 import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
+import { NOT_NOW_DAYS, notNowState } from "./notNow";
 
 export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen";
-export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued";
+export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now";
 
 export type Route =
   | { kind: "ai"; staleSince?: string }
@@ -41,6 +44,7 @@ export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {
   excluded: "On your do-not-contact list",
   contacted: "Already contacted (per your Sheet)",
   queued: "Already queued by Striker",
+  not_now: "Not now: waiting for the cooldown",
 };
 
 export interface RoutedContact {
@@ -109,6 +113,10 @@ export function routeContacts(input: {
   now: Date;
   /** Setting: every company that isn't researched gets the template. */
   templateUnresearched?: boolean;
+  /** "Not now" cooldown in days (setting, 30–365). */
+  notNowDays?: number;
+  /** Contact id → this browser's latest queue time (for "Not now"). */
+  queuedAt?: ReadonlyMap<string, string>;
 }): RoutedCompany[] {
   const selected = input.contacts.filter((x) => x.contact.selected);
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
@@ -118,7 +126,11 @@ export function routeContacts(input: {
     const contacts = company.contacts.map((ref): RoutedContact => {
       const c = byId.get(ref.contactId)!;
       let route = base;
+      const queuedAt = input.queuedAt?.get(c.id);
+      const notNow = notNowState(c.sheet && { ...c.sheet, ...(queuedAt ? { queuedAt } : {}) }, input.notNowDays ?? NOT_NOW_DAYS.default, input.now);
       if (c.sheet?.excluded) route = { kind: "left_out", reason: "excluded" };
+      else if (notNow?.state === "cooling") route = { kind: "left_out", reason: "not_now" };
+      else if (notNow?.state === "available") route = base;
       else if (c.sheet?.prior) route = { kind: "left_out", reason: "contacted" };
       else if (input.queued.has(c.id)) route = { kind: "left_out", reason: "queued" };
       return { listId: ref.listId, contactId: ref.contactId, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route };

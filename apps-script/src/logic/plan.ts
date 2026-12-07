@@ -46,7 +46,7 @@ export function skipReason(
   if (!contentMatches(row, digest)) return STATUS_REASONS.contentChanged;
   if (isExcluded(row.to, exclusions)) return STATUS_REASONS.excluded;
   if (!isAllowedRecipient(row.to, settings.devMode, settings.allowlist)) return STATUS_REASONS.notInDevAllowlist;
-  if (!hasOptOutLine(row.body)) return STATUS_REASONS.missingOptOut;
+  if (!hasOptOutLine(row.body, row.optOutLine)) return STATUS_REASONS.missingOptOut;
   return null;
 }
 

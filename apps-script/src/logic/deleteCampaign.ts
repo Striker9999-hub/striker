@@ -17,7 +17,8 @@ import type { ContactedEntry, LogEntry, QueueRow } from "./rows";
  *   last 7 days: the daily cap and the bounce pause count them (Gmail
  *   bounces are searched 7 days back). They hold no content.
  * - Outcomes lines for replies, positive answers and interviews are removed
- *   for addresses with no Queue row left. Opt-out and bounce lines stay.
+ *   for addresses with no Queue row left. Opt-out, bounce and (1.7.0)
+ *   "not now" lines stay: "not now" carries its cooldown.
  */
 
 /** Send lines younger than this stay in SendLog (cap and bounce checks). */

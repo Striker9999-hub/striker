@@ -431,8 +431,21 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   test runs only from a sender in a separate Google test account
   (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
-- **Sender 1.6.0 (built 8 Dec 2026, not yet deployed): delete a campaign
-  (FR32).** New action `deleteCampaign {campaignId, forgetContacts?}`:
+- **Sender 1.7.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0):
+  editable opt-out line and "Not now".** Profile has an "Opt-out line" field
+  under the signature (default "If the timing isn't right, just let me know
+  and I'll hold off for now."; never empty; a gentle warning when it doesn't
+  seem to say a reply stops further emails). Each queued email carries it
+  (`optOutLine`, a new Queue column in the content hash); the sender accepts
+  that line or a built-in one (the new default, the 1.5.0 line, the "no
+  thanks" line). New outcome `not_now` (implies replied, no exclusion);
+  checkContacts reports `notNowAt` and `latestAt`, and the extension applies
+  the cooldown (Settings, default 90 days, 30–365): "Not now — can contact
+  again on <date>", then one new email if nothing went to them since.
+  Behaviour tests: "1.7.0: the user's opt-out line and Not now".
+
+- **Sender 1.6.0 (built 8 Dec 2026, never deployed on its own; part of
+  1.7.0): delete a campaign (FR32).** New action `deleteCampaign {campaignId, forgetContacts?}`:
   cancels what still waits, then removes the campaign's Queue rows, its
   SendLog lines (except send lines of the last 7 days, for the cap and the
   bounce pause) and reply-type Outcomes lines of addresses with no row left.

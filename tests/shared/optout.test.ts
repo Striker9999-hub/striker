@@ -22,3 +22,43 @@ describe("withOptOutLine", () => {
     expect(withOptOutLine("")).toBe(OPT_OUT_LINE);
   });
 });
+
+describe("the user's own line (sender 1.7.0)", () => {
+  const MINE = "If now isn't a good time, just reply and I won't write again.";
+  it("is accepted next to the built-in lines, whitespace-insensitive", async () => {
+    const { hasOptOutLine, isOptOutLine, LEGACY_OPT_OUT_LINES, DEFAULT_OPT_OUT_LINE } = await import("@/shared/optout");
+    expect(hasOptOutLine(`Hi\n\n${MINE}`)).toBe(false);
+    expect(hasOptOutLine(`Hi\n\n  ${MINE.replace(/ /g, "  ")} `, MINE)).toBe(true);
+    for (const l of [DEFAULT_OPT_OUT_LINE, ...LEGACY_OPT_OUT_LINES]) expect(isOptOutLine(l, MINE)).toBe(true);
+    // An empty or unusable custom line never makes an ordinary line count.
+    expect(isOptOutLine("", "")).toBe(false);
+    expect(isOptOutLine("Best,", "  ")).toBe(false);
+    expect(isOptOutLine("12345", "12345")).toBe(false);
+  });
+
+  it("can't be empty, several lines, too long or without words", async () => {
+    const { optOutLineProblem, cleanOptOutLine } = await import("@/shared/optout");
+    expect(optOutLineProblem(MINE)).toBeNull();
+    expect(optOutLineProblem("   ")).toMatch(/Write an opt-out line/);
+    expect(optOutLineProblem(undefined)).toMatch(/Write an opt-out line/);
+    expect(optOutLineProblem("Line one\nline two")).toMatch(/one line/);
+    expect(optOutLineProblem("x".repeat(201))).toMatch(/under 200/);
+    expect(optOutLineProblem("!!! ???")).toMatch(/in words/);
+    expect(cleanOptOutLine("  Reply   stop  ")).toBe("Reply stop");
+    expect(cleanOptOutLine("")).toBe("");
+  });
+
+  it("warns, gently, when it doesn't seem to say a reply stops further emails", async () => {
+    const { optOutLineWarning, DEFAULT_OPT_OUT_LINE, LEGACY_OPT_OUT_LINES } = await import("@/shared/optout");
+    for (const l of [DEFAULT_OPT_OUT_LINE, ...LEGACY_OPT_OUT_LINES, MINE, "Just tell me to stop and I will."]) expect(optOutLineWarning(l)).toBeNull();
+    expect(optOutLineWarning("Have a great week!")).toMatch(/may not tell the reader/);
+    expect(optOutLineWarning("Let me know what you think.")).toMatch(/may not tell the reader/);
+    expect(optOutLineWarning("")).toBeNull(); // the hard rule speaks instead
+  });
+
+  it("withOptOutLine appends the custom line, else the default", async () => {
+    const { withOptOutLine, DEFAULT_OPT_OUT_LINE } = await import("@/shared/optout");
+    expect(withOptOutLine("Hi", MINE)).toBe(`Hi\n\n${MINE}`);
+    expect(withOptOutLine("Hi", "")).toBe(`Hi\n\n${DEFAULT_OPT_OUT_LINE}`);
+  });
+});

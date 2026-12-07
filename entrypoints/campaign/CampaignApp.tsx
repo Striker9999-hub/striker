@@ -24,6 +24,7 @@ import {
   deletedMessage,
   groupCampaigns,
   itemActions,
+  notNowDates,
   itemTime,
   pendingCount,
   progressText,
@@ -43,6 +44,7 @@ import { DeleteDialog } from "@/components/DeleteDialog";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
 import { loadPreferences } from "@/utils/profileStore";
+import { loadNotNowDays, notNowText } from "@/utils/notNow";
 import type { SenderError } from "@/utils/sender";
 
 /** An open panel under one email's row. */
@@ -55,6 +57,8 @@ export interface PageData {
   items: QueueItemView[];
   outcomes: ContactOutcomes[];
   known: Known;
+  /** "Not now" cooldown in days (setting). */
+  notNowDays: number;
 }
 
 export function formatWhen(iso: string): string {
@@ -112,7 +116,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       setError(r.error);
       return;
     }
-    setData({ items: r.data.items, outcomes: r.data.outcomes, known: await loadKnown(r.data.items) });
+    setData({ items: r.data.items, outcomes: r.data.outcomes, known: await loadKnown(r.data.items), notNowDays: await loadNotNowDays() });
   }, []);
 
   const refresh = useCallback(
@@ -192,7 +196,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onSaved={async (subject, body) => {
             close();
             const prefs = await loadPreferences();
-            await updateLocalDraft(item.campaignId, item.id, subject, body, prefs?.signature ?? "");
+            await updateLocalDraft(item.campaignId, item.id, subject, body, prefs?.signature ?? "", item.optOutLine);
             setMessage(`Saved. The edited email to ${item.to} replaces the approved one.`);
             await refresh();
           }}
@@ -251,6 +255,16 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       if (r.ok) setMessage(deletedMessage(r.data));
       return r.ok ? { ok: true } : r;
     }, "");
+
+  const notNowAt = notNowDates(data?.outcomes ?? []);
+  /** The newest approval of any email to an address: a later email ends its "Not now" wait. */
+  const latestApproval = (to: string) =>
+    (data?.items ?? []).filter((i) => i.to.trim().toLowerCase() === to).reduce((m, i) => (i.approvedAt > m ? i.approvedAt : m), "");
+  const notNowLabel = (address: string) => {
+    const to = address.trim().toLowerCase();
+    const at = notNowAt.get(to);
+    return at ? notNowText({ notNowAt: at, latestAt: latestApproval(to) }, data?.notNowDays ?? 90, new Date()) : null;
+  };
 
   const grouped = data ? groupCampaigns(data.items) : [];
   const campaigns = only === undefined ? grouped : grouped.filter((c, i) => (only === "latest" ? i === 0 : c.id === only));
@@ -324,6 +338,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           busy={acting}
           onItem={onItem}
           onCancel={() => onCancel(c)}
+          notNowLabel={notNowLabel}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
           renderPanel={renderPanel}
         />
@@ -391,6 +406,8 @@ function CampaignSection(props: {
   onCancel: () => void;
   /** Present when the sender can delete campaigns (1.6.0). */
   onDelete?: () => void;
+  /** "Not now — can contact again on …" for an address, or null. */
+  notNowLabel: (to: string) => string | null;
   renderPanel: (item: QueueItemView) => React.ReactNode;
 }) {
   const { campaign: c, known } = props;
@@ -459,7 +476,7 @@ function CampaignSection(props: {
                   {time && <span className="muted"> {time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
                   {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
                     <span key={o} className="tag">
-                      {OUTCOME_LABELS[o]}
+                      {(o === "not_now" && props.notNowLabel(item.to)) || OUTCOME_LABELS[o]}
                     </span>
                   ))}
                 </td>
@@ -503,8 +520,11 @@ function EditPanel(props: { item: QueueItemView; firstName: string; companyNames
   }, [item.id]);
 
   // The body already holds the signature and opt-out line; checkDraft would add a missing opt-out line, so check it here.
-  const flags: EmailFlag[] = body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName }, companyNames: props.companyNames });
-  if (body !== null && body.trim() && !hasOptOutLine(body)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
+  // Sender 1.7.0: the email's own opt-out line (the one it was approved with) counts, as do the built-in ones.
+  const line = item.optOutLine ?? "";
+  const flags: EmailFlag[] =
+    body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName }, companyNames: props.companyNames, ...(line ? { optOutLine: line } : {}) });
+  if (body !== null && body.trim() && !hasOptOutLine(body, line)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
   const blocking = flags.filter((f) => f.severity === "block");
 
   const save = async () => {
@@ -657,7 +677,11 @@ function OutcomesPanel(props: {
           </label>
         ))}
       </fieldset>
-      <p className="muted">Interview also marks Positive and Replied; Positive also marks Replied.</p>
+      <p className="muted">Interview also marks Positive and Replied; Positive and Not now also mark Replied.</p>
+      <p className="muted">
+        Not now stops follow-ups but doesn't add them to your do-not-contact list: you can email them again after the cooldown in Settings. Opted out
+        is permanent.
+      </p>
       {optOut && (
         <div role="alertdialog" aria-label="Confirm opt-out">
           <p>
@@ -695,6 +719,7 @@ const STAT_COLUMNS: [keyof Stats, string][] = [
   ["replied", "Replies"],
   ["positive", "Positive"],
   ["interview", "Interviews"],
+  ["not_now", "Not now"],
   ["opted_out", "Opt-outs"],
   ["bounced", "Bounces"],
 ];

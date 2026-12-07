@@ -12,20 +12,20 @@ import { IDENTICAL_SUBJECT, identicalSubjects } from "./subjectChecks";
 /** Drafts that would be queued on approval. */
 export const toSend = (b: DraftBatch) => b.drafts.filter((d) => d.state === "drafted");
 
-export function draftFlags(d: Draft, signature: string, knownTerms: readonly string[] = []): EmailFlag[] {
+export function draftFlags(d: Draft, signature: string, knownTerms: readonly string[] = [], optOutLine?: string): EmailFlag[] {
   const companyNames = companyNamesOf(d);
-  const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields, companyNames }, knownTerms);
+  const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields, companyNames, ...(optOutLine ? { optOutLine } : {}) }, knownTerms);
   if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai, companyNames }));
   return flags;
 }
 
-export function batchFlags(b: DraftBatch, signature: string, knownTerms: readonly string[] = []): Map<string, EmailFlag[]> {
+export function batchFlags(b: DraftBatch, signature: string, knownTerms: readonly string[] = [], optOutLine?: string): Map<string, EmailFlag[]> {
   const out = new Map<string, EmailFlag[]>();
   const sending = toSend(b);
   const sameSubject = identicalSubjects(sending.map((d) => d.subject));
   const sameBody = identicalBodies(sending.map((d) => d.text));
   sending.forEach((d, i) => {
-    const flags = draftFlags(d, signature, knownTerms);
+    const flags = draftFlags(d, signature, knownTerms, optOutLine);
     if (sameSubject.has(i)) flags.push({ ...IDENTICAL_SUBJECT, where: "subject" });
     if (sameBody.has(i)) flags.push(IDENTICAL_BODY);
     flags.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "block" ? -1 : 1));

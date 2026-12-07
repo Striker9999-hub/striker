@@ -5,6 +5,8 @@
  * and reports ids it already has as duplicates, so queueing again after a
  * failure never adds an email twice.
  */
+import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
+import { loadPreferences } from "./profileStore";
 import type { SendSettings } from "@/shared/limits";
 import { loadSender } from "./connection";
 import { loadContacts, recipientTimeZone } from "./contacts";
@@ -88,7 +90,9 @@ export async function approveAndQueue(
   const sending = opts.onlyApproved ? toSend(batch).filter(isApproved) : toSend(batch);
   if (sending.length === 0) return { ok: false, error: { kind: "nothing", message: opts.onlyApproved ? "No approved emails to queue." : "No drafted emails to approve." } };
   const ids = new Set(sending.map((d) => d.id));
-  if (blockedDrafts(batchFlags(batch, signature, knownTerms)).some((id) => ids.has(id))) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
+  // Sender 1.7.0: the user's opt-out line from Profile, sent with each email.
+  const optOutLine = (await loadPreferences())?.optOutLine || DEFAULT_OPT_OUT_LINE;
+  if (blockedDrafts(batchFlags(batch, signature, knownTerms, optOutLine)).some((id) => ids.has(id))) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
   const sender = await loadSender();
   if (!sender) return { ok: false, error: { kind: "no_sender", message: "Connect your sender in Settings first." } };
 
@@ -107,7 +111,8 @@ export async function approveAndQueue(
       campaignId: batch.campaignId,
       to: d.email,
       subject: d.subject,
-      body: finalBody(d.text, signature),
+      body: finalBody(d.text, signature, optOutLine),
+      optOutLine,
       ...(zone ? { recipientTimeZone: zone } : {}),
       ...(fromName ? { fromName } : {}),
     };

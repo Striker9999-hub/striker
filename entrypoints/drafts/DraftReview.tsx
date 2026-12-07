@@ -38,6 +38,8 @@ export function DraftReview(props: {
   flags: EmailFlag[];
   sender: string;
   signature: string;
+  /** The user's opt-out line (Profile); the default when absent. */
+  optOutLine?: string;
   template: EmailTemplate | null;
   disabled: boolean;
   canRegenerate: boolean;
@@ -125,7 +127,7 @@ export function DraftReview(props: {
           </pre>
           <details>
             <summary>Full email as it will be sent</summary>
-            <pre className="preview">{finalBody(d.text, props.signature)}</pre>
+            <pre className="preview">{finalBody(d.text, props.signature, props.optOutLine)}</pre>
           </details>
         </>
       )}

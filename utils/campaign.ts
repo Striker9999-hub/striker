@@ -189,6 +189,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   replied: "Replied",
   positive: "Positive",
   interview: "Interview",
+  not_now: "Not now",
   opted_out: "Opted out",
   bounced: "Bounced",
 };
@@ -197,11 +198,17 @@ export function outcomeMap(list: readonly ContactOutcomes[]): Map<string, Set<Ou
   return new Map(list.map((o) => [o.to.trim().toLowerCase(), new Set(o.outcomes)]));
 }
 
+/** Address → when "Not now" was marked (sender 1.7.0). */
+export function notNowDates(list: readonly ContactOutcomes[]): Map<string, string> {
+  return new Map(list.filter((o) => o.notNowAt).map((o) => [o.to.trim().toLowerCase(), o.notNowAt!]));
+}
+
 export interface Stats {
   sent: number;
   replied: number;
   positive: number;
   interview: number;
+  not_now: number;
   opted_out: number;
   bounced: number;
 }
@@ -212,7 +219,7 @@ export interface Stats {
  */
 export function stats(items: readonly QueueItemView[], outcomes: Map<string, Set<Outcome>>): Stats {
   const sentTo = new Set(items.filter((i) => i.status === "sent").map((i) => i.to.trim().toLowerCase()));
-  const s: Stats = { sent: sentTo.size, replied: 0, positive: 0, interview: 0, opted_out: 0, bounced: 0 };
+  const s: Stats = { sent: sentTo.size, replied: 0, positive: 0, interview: 0, not_now: 0, opted_out: 0, bounced: 0 };
   for (const to of sentTo) for (const o of outcomes.get(to) ?? []) s[o]++;
   return s;
 }
@@ -231,19 +238,19 @@ export function percent(n: number, of: number): string {
  * are still there as added. Null when the user changed them, so the local
  * copy keeps its old text rather than a guess.
  */
-export function draftTextOf(body: string, signature: string): string | null {
+export function draftTextOf(body: string, signature: string, optOutLine?: string): string | null {
   const clean = cleanText(body);
-  const tail = cleanText(finalBody("x", signature)).slice(1);
+  const tail = cleanText(finalBody("x", signature, optOutLine)).slice(1);
   if (!clean.endsWith(tail)) return null;
   const text = clean.slice(0, clean.length - tail.length).trim();
   return text || null;
 }
 
 /** Keeps this browser's batch copy in step with an edit made from the Campaign page. */
-export async function updateLocalDraft(campaignId: string, id: string, subject: string, body: string, signature: string): Promise<void> {
+export async function updateLocalDraft(campaignId: string, id: string, subject: string, body: string, signature: string, optOutLine?: string): Promise<void> {
   const batch = await loadBatch(campaignId);
   if (!batch) return;
-  const text = draftTextOf(body, signature);
+  const text = draftTextOf(body, signature, optOutLine || undefined);
   const drafts = batch.drafts.map((d) => (d.id === id ? { ...d, subject, ...(text !== null ? { text } : {}), edited: true } : d));
   await saveBatch({ ...batch, drafts });
 }

@@ -86,6 +86,20 @@ describe("approveAndQueue (D2, D13)", () => {
     expect((await loadBatch(b.id))!.approvedAt).toBeUndefined();
   });
 
+  it("uses the opt-out line from Profile, on its own line after the signature (sender 1.7.0)", async () => {
+    const b = await seedBatch();
+    const MINE = "If now isn't a good time, just reply and I won't write again.";
+    const { savePreferences } = await import("@/utils/profileStore");
+    await savePreferences({ yourName: "Jane Doe", targetRoles: ["PM"], seniority: "senior", opportunityType: "both", locations: ["DE"], openToRelocation: false, remote: "any", availability: { kind: "now" }, signature: SIG, optOutLine: MINE });
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: { added: 2, duplicates: [], rejected: [] } }]);
+    expect(await approveAndQueue(b.id, SIG, [], NOW)).toMatchObject({ ok: true, added: 2 });
+    const items = (t.calls[0]!.body as { payload: { items: Record<string, string>[] } }).payload.items;
+    expect(items[0]).toMatchObject({ body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${MINE}`, optOutLine: MINE });
+    expect(items[0]!.body).not.toContain(OPT_OUT_LINE);
+  });
+
   it("records approval, queues each email with signature, opt-out and time zone, and closes the batch", async () => {
     const b = await seedBatch();
     fakeTransport([{ ok: true, data: status() }]);
@@ -103,6 +117,7 @@ describe("approveAndQueue (D2, D13)", () => {
       to: "ann@acme.example",
       subject: "Hello Acme",
       body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`,
+      optOutLine: OPT_OUT_LINE, // sender 1.7.0: the Profile line (the default here)
       recipientTimeZone: "Europe/Berlin",
       fromName: "Jane Doe", // sender 1.5.0: the signature's first line
     });

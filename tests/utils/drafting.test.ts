@@ -47,6 +47,7 @@ const PREFS: Preferences = {
   availability: { kind: "now" },
   portfolioUrl: "https://jane.dev",
   signature: "Jane Doe\nhttps://jane.dev",
+  optOutLine: "If the timing isn't right, just let me know and I'll hold off for now.",
   savedAt: "",
 };
 const SAMPLE: SampleEmail = { text: "Hi Rahul, … secret sample facts about Contoso …", greeting: "Hi {first_name},", closing: "Best regards,", callToAction: "Would you be open to a short chat?", tone: "friendly", exampleSubject: "Your routing talk", savedAt: "" };

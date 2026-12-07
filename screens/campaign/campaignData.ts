@@ -1,7 +1,8 @@
 /** Everything the campaign steps read, in one load (M9 §4). Read-only: no logic of its own. */
 import { loadAllContacts, type Contact, type ContactList } from "@/utils/contacts";
 import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
-import { loadCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactIds, type DraftBatch } from "@/utils/draftStore";
+import { loadCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
+import { loadNotNowDays } from "@/utils/notNow";
 import { loadBudget, loadUsage, type Usage } from "@/utils/geminiUsage";
 import { loadReadiness, loadTemplate, type Readiness } from "@/utils/profileStore";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "@/utils/researchDomains";
@@ -41,7 +42,7 @@ export function toGroupable({ list, contact }: { list: ContactList; contact: Con
 }
 
 export async function loadCampaignData(now = new Date()): Promise<CampaignData> {
-  const [all, overrides, key, usage, budget, finds, useExact, readiness, template, settings, queued, useTemplate, templateUnresearched, batch] = await Promise.all([
+  const [all, overrides, key, usage, budget, finds, useExact, readiness, template, settings, queuedAt, useTemplate, templateUnresearched, batch, notNowDays] = await Promise.all([
     loadAllContacts(),
     loadOverrides(),
     loadGeminiKey(),
@@ -52,16 +53,18 @@ export async function loadCampaignData(now = new Date()): Promise<CampaignData> 
     loadReadiness(),
     loadTemplate(),
     loadSendSettings(),
-    queuedContactIds(),
+    queuedContactTimes(),
     loadUseTemplate(),
     loadTemplateUnresearched(),
     loadCurrentBatch(),
+    loadNotNowDays(),
   ]);
+  const queued = new Set(queuedAt.keys());
   const selected = all.filter((x) => x.contact.selected);
   const companies = groupCompanies(selected.map(toGroupable), overrides);
   const records: Record<string, CompanyResearch | null> = {};
   await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
-  const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now, templateUnresearched });
+  const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
   const kept = await companiesWithKeptPages(companies);
   const locations = new Map(selected.map((x) => [`${x.list.id}:${x.contact.id}`, x.contact.location]));
   const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];

@@ -27,6 +27,7 @@ const FORM: PreferencesForm = {
   portfolioUrl: "jane.dev/work?utm_source=cv&tab=1",
   resumeUrl: "",
   signature: "Jane Doe\nProduct Manager · https://jane.dev\n",
+  optOutLine: "  If the timing isn't right,  just let me know and I'll hold off for now. ",
 };
 
 describe("cleanLink", () => {
@@ -84,6 +85,7 @@ describe("validatePreferences", () => {
         availability: { kind: "notice", weeks: 4 },
         portfolioUrl: "https://jane.dev/work?tab=1",
         signature: "Jane Doe\nProduct Manager · https://jane.dev",
+        optOutLine: "If the timing isn't right, just let me know and I'll hold off for now.",
       },
       notes: ["Portfolio link: removed tracking (utm_source)."],
     });

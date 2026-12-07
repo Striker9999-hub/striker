@@ -149,3 +149,33 @@ describe("draft batches", () => {
     expect(await loadUseTemplate()).toEqual(new Set());
   });
 });
+
+describe("Not now in routing (sender 1.7.0)", () => {
+  const AT = "2026-09-01T10:00:00.000Z"; // 96 days before NOW
+  const records = { "ready.example": rec("ready.example", "ready") };
+  const make = () => [
+    contact("a@ready.example", { company: "Ready", sheet: { prior: "sent", at: "2026-08-20T00:00:00Z", notNowAt: AT, latestAt: "2026-08-20T00:00:00Z" } }),
+    contact("b@ready.example", { company: "Ready", sheet: { prior: "sent", notNowAt: AT, latestAt: "2026-10-01T00:00:00Z" } }), // emailed again since
+    contact("c@ready.example", { company: "Ready", sheet: { prior: "sent", notNowAt: AT } }), // queued here since (below)
+    contact("d@ready.example", { company: "Ready", sheet: { excluded: true, prior: "sent", notNowAt: AT } }),
+  ];
+  const route = (days: number) => {
+    const contacts = make();
+    const queuedAt = new Map([[contacts[2]!.contact.id, "2026-11-01T00:00:00Z"]]);
+    return Object.fromEntries(
+      routeContacts({ contacts, overrides: {}, records, queued: new Set(queuedAt.keys()), queuedAt, useTemplate: new Set(), now: NOW, notNowDays: days }).flatMap((c) =>
+        c.contacts.map((x) => [x.email, x.route]),
+      ),
+    );
+  };
+
+  it("waits for the cooldown, then offers one new email; an email since, or an exclusion, wins", () => {
+    expect(route(120)).toEqual({
+      "a@ready.example": { kind: "left_out", reason: "not_now" },
+      "b@ready.example": { kind: "left_out", reason: "contacted" },
+      "c@ready.example": { kind: "left_out", reason: "contacted" },
+      "d@ready.example": { kind: "left_out", reason: "excluded" },
+    });
+    expect(route(90)["a@ready.example"]).toEqual({ kind: "ai" });
+  });
+});

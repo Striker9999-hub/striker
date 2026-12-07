@@ -4,6 +4,7 @@
  * approval, now at the step boundary). Then progress, replies and the
  * emails with their actions.
  */
+import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 import { useEffect, useState } from "react";
 import { Chip, EmptyState, Icon } from "@/components/ui";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
@@ -25,6 +26,7 @@ interface Data {
   batch: DraftBatch | null;
   settings: SendSettings;
   signature: string;
+  optOutLine: string;
   knownTerms: string[];
 }
 
@@ -42,7 +44,7 @@ export function SendStep({ id }: { id: string }) {
   useEffect(() => {
     if (id !== "current") return;
     void Promise.all([loadCurrentBatch(), loadSendSettings(), loadPreferences(), loadConfirmedProfile()]).then(([batch, settings, prefs, profile]) =>
-      setData({ batch, settings, signature: prefs?.signature ?? "", knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
+      setData({ batch, settings, signature: prefs?.signature ?? "", optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE, knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
     );
     void checkSender().then((r) => setStatus(r?.ok ? r.data : null));
   }, [id]);
@@ -58,7 +60,7 @@ export function SendStep({ id }: { id: string }) {
     return <EmptyState title="No approved emails yet." text="Approve emails in Review; only approved ones are queued." action={<a className="btn primary" href={`#${ROUTES.current("review")}`}>Go to Review</a>} />;
   }
   const ids = new Set(approved.map((d) => d.id));
-  const blocked = [...batchFlags(batch, data.signature, data.knownTerms).entries()].some(([did, f]) => ids.has(did) && f.some((x) => x.severity === "block"));
+  const blocked = [...batchFlags(batch, data.signature, data.knownTerms, data.optOutLine).entries()].some(([did, f]) => ids.has(did) && f.some((x) => x.severity === "block"));
   const settings = status?.settings ?? data.settings;
   const schedule = sendSchedule(approved.length, settings, new Date(), status ? { sentToday: status.sentToday, alreadyQueued: (status.counts.queued ?? 0) + (status.counts.scheduled ?? 0) } : {});
 

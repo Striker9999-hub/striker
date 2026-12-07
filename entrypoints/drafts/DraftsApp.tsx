@@ -14,7 +14,7 @@ import {
   loadCurrentBatch,
   loadUseTemplate,
   newBatch,
-  queuedContactIds,
+  queuedContactTimes,
   saveBatch,
   setCurrentBatch,
   setUseTemplate,
@@ -40,6 +40,8 @@ import { DraftReview } from "./DraftReview";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { DeleteDialog } from "@/components/DeleteDialog";
+import { loadNotNowDays } from "@/utils/notNow";
+import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 
 interface Data {
   key: string;
@@ -56,6 +58,7 @@ interface Data {
   /** For review: who the emails come from, the signature added to each, acronyms fine in capitals. */
   sender: string;
   signature: string;
+  optOutLine: string;
   knownTerms: string[];
   /** Setting: unresearched companies always get the template. */
   templateUnresearched: boolean;
@@ -85,7 +88,7 @@ export function DraftsApp() {
 
   const refresh = useCallback(async () => {
     const [prefs, profile] = await Promise.all([loadPreferences(), loadConfirmedProfile()]);
-    const [key, readiness, template, usage, budget, settings, all, overrides, queued, useTemplate, batch, templateUnresearched] = await Promise.all([
+    const [key, readiness, template, usage, budget, settings, all, overrides, queuedAt, useTemplate, batch, templateUnresearched, notNowDays] = await Promise.all([
       loadGeminiKey(),
       loadReadiness(),
       loadTemplate(),
@@ -94,17 +97,19 @@ export function DraftsApp() {
       loadSendSettings(),
       loadAllContacts(),
       loadOverrides(),
-      queuedContactIds(),
+      queuedContactTimes(),
       loadUseTemplate(),
       loadCurrentBatch(),
       loadTemplateUnresearched(),
+      loadNotNowDays(),
     ]);
+    const queued = new Set(queuedAt.keys());
     const now = new Date();
     const records: Record<string, CompanyResearch | null> = {};
-    const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, useTemplate, now, templateUnresearched });
+    const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
     await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
     for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
-    const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now, templateUnresearched });
+    const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
     setData({
       key,
       readiness,
@@ -119,6 +124,7 @@ export function DraftsApp() {
       hasContacts: all.some((x) => x.contact.selected),
       sender: prefs?.yourName ?? "You",
       signature: prefs?.signature ?? "",
+      optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,
       knownTerms: (profile?.skills ?? []).map((k) => k.name),
       templateUnresearched,
       positions: contactPositions(all),
@@ -421,7 +427,7 @@ function BatchSection(props: {
     { name: (ds) => ds[0]!.company.name, status: (ds) => Math.min(...ds.map((d) => STATE_RANK[d.state])), position: (ds) => posOf(ds[0]!) },
   );
   const canAi = !!data.key && data.readiness.ready;
-  const flags = batchFlags(batch, data.signature, data.knownTerms);
+  const flags = batchFlags(batch, data.signature, data.knownTerms, data.optOutLine);
   const [deleting, setDeleting] = useState(false);
   /** AI drafts ticked for the bulk "Use template instead". */
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -517,6 +523,7 @@ function BatchSection(props: {
                   flags={flags.get(d.id) ?? []}
                   sender={data.sender}
                   signature={data.signature}
+                  optOutLine={data.optOutLine}
                   template={data.template}
                   disabled={!!running}
                   selected={switchable(d) ? selected.has(d.id) : undefined}
