@@ -131,7 +131,7 @@ export function contactName(c: Pick<GroupableContact, "firstName" | "lastName" |
   return (c.fullName?.trim() || [c.firstName, c.lastName].filter(Boolean).join(" ")).trim();
 }
 
-/** Groups contacts into companies, applying the user's website overrides. */
+/** Groups contacts into companies, applying the user's website overrides. Keeps the input order (first contact). */
 export function groupCompanies(contacts: readonly GroupableContact[], overrides: WebsiteOverrides = {}): ResearchCompany[] {
   const byKey = new Map<string, { found: CompanyDomain; members: GroupableContact[] }>();
   for (const c of contacts) {
@@ -183,7 +183,8 @@ export function groupCompanies(contacts: readonly GroupableContact[], overrides:
     if (!prev) merged.set(k, c);
     else merged.set(k, { ...prev, mismatch: prev.mismatch || c.mismatch, contacts: [...prev.contacts, ...c.contacts] });
   }
-  return [...merged.values()].sort((a, b) => b.contacts.length - a.contacts.length || a.name.localeCompare(b.name));
+  // CSV order: a company sits where its first contact is (contacts come in list, then row order).
+  return [...merged.values()];
 }
 
 /**

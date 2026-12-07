@@ -162,7 +162,8 @@ export async function loadContacts(listId: string): Promise<Contact[]> {
 export async function loadAllContacts(): Promise<{ list: ContactList; contact: Contact }[]> {
   const out: { list: ContactList; contact: Contact }[] = [];
   for (const list of await loadLists()) {
-    for (const contact of await loadContacts(list.id)) out.push({ list, contact });
+    // Row order of the imported file (lists in import order).
+    for (const contact of [...(await loadContacts(list.id))].sort((a, b) => a.row - b.row)) out.push({ list, contact });
   }
   return out;
 }

@@ -351,6 +351,14 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
       drafts". Thin, None, Failed and no website still default to the
       template.
 
+- [x] CSV order (7 Dec 2026): the Research, Drafts and Campaign pages list
+      companies and contacts in the order of the imported CSVs (lists in
+      import order, then row order; a company where its first contact is),
+      with an "Order" control: CSV order (default), company name, status.
+      New batches are created in CSV order; the Campaign page orders rows by
+      each contact's position, and emails it can't match keep the Sheet's
+      order, last.
+
 Planning notes kept from before the design:
 
 - **Template mode (FR30)**, planned, not built: the user writes one

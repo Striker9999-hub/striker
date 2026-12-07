@@ -36,6 +36,8 @@ import { loadOverrides, loadResearch, openResearchPage, STATUS_LABELS, type Comp
 import { loadGeminiKey, loadSendSettings } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
 import { DraftReview } from "./DraftReview";
+import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
+import { ListOrderSelect } from "@/components/ListOrderSelect";
 
 interface Data {
   key: string;
@@ -55,9 +57,16 @@ interface Data {
   knownTerms: string[];
   /** Setting: unresearched companies always get the template. */
   templateUnresearched: boolean;
+  /** "listId:contactId" → position in the imported CSVs (list order, then row order). */
+  positions: Map<string, number>;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "Status" order for companies before drafting: a choice to make first, then template, then AI. */
+const ROUTE_RANK = { left_out: 0, template: 1, ai: 2 } as const;
+/** "Status" order in review: not drafted yet or failed first, then drafted, then queued or out. */
+const STATE_RANK: Record<Draft["state"], number> = { failed: 0, needs_template: 0, pending: 0, drafted: 1, queued: 2, skipped: 2, research_later: 2 };
 type Included = RoutedContact & { route: Exclude<RoutedContact["route"], { kind: "left_out" }> };
 
 export function DraftsApp() {
@@ -110,6 +119,7 @@ export function DraftsApp() {
       signature: prefs?.signature ?? "",
       knownTerms: (profile?.skills ?? []).map((k) => k.name),
       templateUnresearched,
+      positions: contactPositions(all),
     });
   }, []);
 
@@ -255,6 +265,11 @@ function NewBatch({ data, onCreate, onChanged, message }: { data: Data; onCreate
   const unresearched = data.routed.filter((rc) => rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched")).map((rc) => rc.company.key);
   /** The companies the bulk button switched, for Undo (until a batch is created). */
   const [bulk, setBulk] = useState<string[] | null>(null);
+  const [order, setOrder] = useState<ListOrder>("csv");
+  const shown = orderItems(data.routed, order, {
+    name: (rc) => rc.company.name,
+    status: (rc) => Math.min(...rc.contacts.map((c) => ROUTE_RANK[c.route.kind])),
+  });
 
   return (
     <>
@@ -297,8 +312,9 @@ function NewBatch({ data, onCreate, onChanged, message }: { data: Data; onCreate
             </button>
           </p>
         )}
+        <ListOrderSelect value={order} onChange={setOrder} />
         <ul className="lists">
-          {data.routed.map((rc) => {
+          {shown.map((rc) => {
             const notResearched = rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched");
             const chosenTemplate = rc.contacts.some((c) => c.route.kind === "template" && c.route.reason === "not_researched");
             const rec = rc.record && rc.record.domain === rc.company.domain ? rc.record : null;
@@ -394,6 +410,14 @@ function BatchSection(props: {
   for (const d of batch.drafts) counts.set(d.state, (counts.get(d.state) ?? 0) + 1);
   const byCompany = new Map<string, Draft[]>();
   for (const d of batch.drafts) byCompany.set(d.company.key, [...(byCompany.get(d.company.key) ?? []), d]);
+  const [order, setOrder] = useState<ListOrder>("csv");
+  const posOf = (d: Draft) => data.positions.get(`${d.listId}:${d.contactId}`) ?? Number.MAX_SAFE_INTEGER;
+  // CSV order: contacts by their row, companies by their first contact (batches made earlier may hold another order).
+  const groups = orderItems(
+    [...byCompany.values()].map((ds) => [...ds].sort((a, b) => posOf(a) - posOf(b))),
+    order,
+    { name: (ds) => ds[0]!.company.name, status: (ds) => Math.min(...ds.map((d) => STATE_RANK[d.state])), position: (ds) => posOf(ds[0]!) },
+  );
   const canAi = !!data.key && data.readiness.ready;
   const flags = batchFlags(batch, data.signature, data.knownTerms);
   /** AI drafts ticked for the bulk "Use template instead". */
@@ -475,8 +499,9 @@ function BatchSection(props: {
             </button>
           </div>
         )}
-        {[...byCompany.entries()].map(([key, drafts]) => (
-          <div key={key} className="company-group">
+        <ListOrderSelect value={order} onChange={setOrder} />
+        {groups.map((drafts) => (
+          <div key={drafts[0]!.company.key} className="company-group">
             <h3>{drafts[0]!.company.name}</h3>
             <ul className="lists">
               {drafts.map((d) => (

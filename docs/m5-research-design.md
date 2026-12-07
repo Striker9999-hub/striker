@@ -49,6 +49,10 @@ Not in M5: drafting (M6), the match explanation (FR17), job-board sites
   suffix list (R10).
 - A contact with neither gets "No company website": the user can type one
   for that company, or leave the contact without research (thin, §8).
+- Companies are listed in CSV order: lists in import order, then row
+  order, each company where its first contact is (7 Dec 2026; before that
+  by number of contacts, then name). The Research page can also order by
+  company name or status.
 - 40 contacts at 25 companies means 25 researches, not 40. Contacts added
   later at an already-researched company reuse it.
 

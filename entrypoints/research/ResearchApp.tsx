@@ -29,6 +29,8 @@ import { loadGeminiKey } from "@/utils/settings";
 import { requestsLine } from "@/utils/requestsLine";
 import { openDraftsPage } from "@/utils/draftStore";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
+import { orderItems, type ListOrder } from "@/utils/listOrder";
+import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { FIND_RESULT_TEXT, notSearched, type CandidateOutcome } from "@/utils/findWebsite";
 import {
   awaitingConfirmation,
@@ -91,6 +93,14 @@ function wantsResearch(c: ResearchCompany, rec: CompanyResearch | null, find: We
 
 const canTick = (c: ResearchCompany, rec: CompanyResearch | null) => (c.domain ? !(rec?.status === "held" && !rec.userConfirmed) : findable(c));
 
+/** "Status" order: what needs you first (held, failed), then to do, then thin or template, then ready. */
+function researchRank(c: ResearchCompany, rec: CompanyResearch | null, find: WebsiteFind | undefined): number {
+  if (!c.domain) return findable(c) && (!find || awaitingConfirmation(find)) ? 1 : 2;
+  if ((rec?.status === "held" && !rec.userConfirmed) || rec?.status === "failed") return 0;
+  if (!rec || !rec.researchedAt || rec.status === "held" || isStale(rec)) return 1;
+  return rec.status === "ready" ? 3 : 2;
+}
+
 const findTarget = (c: ResearchCompany, locations: Map<string, string | undefined>): FindTarget => ({
   company: { key: c.key, name: c.name },
   locations: c.contacts.map((x) => locations.get(`${x.listId}:${x.contactId}`)),
@@ -105,6 +115,7 @@ function runButtonLabel(research: number, find: number): string {
 export function ResearchApp() {
   const [data, setData] = useState<Data | null>(null);
   const [listFilter, setListFilter] = useState("all");
+  const [order, setOrder] = useState<ListOrder>("csv");
   /** The user's own ticks and unticks; everything else follows wantsResearch. */
   const [manual, setManual] = useState<Map<string, boolean>>(new Map());
   /** The estimate and the ticks it was made for (shown only while they still match). */
@@ -143,6 +154,12 @@ export function ResearchApp() {
     const contacts = listFilter === "all" ? data.contacts : data.contacts.filter((x) => x.list.id === listFilter);
     return groupCompanies(contacts.map(toGroupable), data.overrides);
   }, [data, listFilter]);
+
+  /** As shown: CSV order by default (companies come grouped in CSV order). */
+  const shown = useMemo(
+    () => orderItems(companies, order, { name: (c) => c.name, status: (c) => researchRank(c, currentRecord(c, data?.records[c.key]), data?.finds[c.key]) }),
+    [companies, order, data],
+  );
 
   const isTicked = useCallback(
     (c: ResearchCompany) => {
@@ -313,8 +330,9 @@ export function ResearchApp() {
                 </select>
               </label>
             )}
+            <ListOrderSelect value={order} onChange={setOrder} />
             <ul className="lists research">
-              {companies.map((c) => (
+              {shown.map((c) => (
                 <CompanyRow
                   key={c.key}
                   company={c}

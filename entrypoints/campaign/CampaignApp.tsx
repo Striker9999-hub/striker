@@ -32,6 +32,9 @@ import {
   updateLocalDraft,
 } from "@/utils/campaign";
 import { type Draft, loadBatch } from "@/utils/draftStore";
+import { loadAllContacts } from "@/utils/contacts";
+import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
+import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
 import { loadPreferences } from "@/utils/profileStore";
@@ -41,7 +44,7 @@ import type { SenderError } from "@/utils/sender";
 type Panel = { id: string; kind: "edit" | "resolve" | "outcomes" } | null;
 
 /** What the page knows about each queued email from this browser's batches. */
-type Known = Record<string, Pick<Draft, "fields" | "company">>;
+type Known = Record<string, Pick<Draft, "fields" | "company"> & { position?: number }>;
 
 export interface PageData {
   items: QueueItemView[];
@@ -57,12 +60,19 @@ export function formatWhen(iso: string): string {
 
 async function loadKnown(items: readonly QueueItemView[]): Promise<Known> {
   const known: Known = {};
+  const positions = contactPositions(await loadAllContacts());
   for (const id of new Set(items.map((i) => i.campaignId))) {
     const batch = await loadBatch(id);
-    for (const d of batch?.drafts ?? []) known[d.id] = { fields: d.fields, company: d.company };
+    for (const d of batch?.drafts ?? []) {
+      const position = positions.get(`${d.listId}:${d.contactId}`);
+      known[d.id] = { fields: d.fields, company: d.company, ...(position !== undefined ? { position } : {}) };
+    }
   }
   return known;
 }
+
+/** "Status" order: emails to check first (uncertain, failed), then waiting, then sent, then skipped. */
+const QUEUE_RANK: Record<string, number> = { uncertain: 0, failed: 0, sending: 1, scheduled: 1, queued: 1, sent: 2, skipped: 3 };
 
 export function CampaignApp() {
   const [status, setStatus] = useState<SenderStatus | null>(null);
@@ -71,6 +81,7 @@ export function CampaignApp() {
   const [acting, setActing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
+  const [order, setOrder] = useState<ListOrder>("csv");
 
   const showStatus = (s: SenderStatus) => {
     setStatus(s);
@@ -261,8 +272,19 @@ export function CampaignApp() {
       )}
 
       {data && campaigns.length === 0 && <p>No emails queued yet. Approve a batch on the Drafts page to start a campaign.</p>}
+      {campaigns.length > 0 && <ListOrderSelect value={order} onChange={setOrder} />}
       {campaigns.map((c) => (
-        <CampaignSection key={c.id} campaign={c} known={data!.known} outcomes={outcomes} busy={acting} onItem={onItem} onCancel={() => onCancel(c)} renderPanel={renderPanel} />
+        <CampaignSection
+          key={c.id}
+          campaign={c}
+          known={data!.known}
+          order={order}
+          outcomes={outcomes}
+          busy={acting}
+          onItem={onItem}
+          onCancel={() => onCancel(c)}
+          renderPanel={renderPanel}
+        />
       ))}
       {data && campaigns.length > 0 && (
         <section aria-labelledby="results-h">
@@ -290,6 +312,7 @@ const ACTION_LABELS: Record<ItemAction, string> = {
 function CampaignSection(props: {
   campaign: Campaign;
   known: Known;
+  order: ListOrder;
   outcomes: Map<string, Set<Outcome>>;
   busy: boolean;
   onItem: (item: QueueItemView, a: ItemAction) => void;
@@ -299,6 +322,12 @@ function CampaignSection(props: {
   const { campaign: c, known } = props;
   const headingId = `c-${c.id}`;
   const pending = pendingCount(c);
+  // CSV order by default: each email where its contact is in the imported list; unknown ones keep the Sheet's order, last.
+  const items = orderItems(c.items, props.order, {
+    name: (i) => known[i.id]?.company.name ?? "",
+    status: (i) => QUEUE_RANK[i.status] ?? 1,
+    position: (i) => known[i.id]?.position ?? Number.MAX_SAFE_INTEGER,
+  });
   return (
     <section aria-labelledby={headingId}>
       <h2 id={headingId}>Campaign of {formatWhen(c.approvedAt) || c.id}</h2>
@@ -325,7 +354,7 @@ function CampaignSection(props: {
           </tr>
         </thead>
         <tbody>
-          {c.items.map((item) => {
+          {items.map((item) => {
             const k = known[item.id];
             const name = k ? [k.fields.firstName, k.fields.lastName].filter(Boolean).join(" ") : "";
             const time = itemTime(item);

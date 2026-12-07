@@ -61,20 +61,20 @@ describe("groupCompanies", () => {
     c({ email: "gus@delta.com", company: "Delta", website: "deltagroup.com" }),
   ];
 
-  it("groups by domain, then by company name, then alone", () => {
+  it("groups by domain, then by company name, then alone, in CSV order (first contact)", () => {
     const g = groupCompanies(contacts);
     expect(g.map((x) => [x.key, x.domain, x.contacts.length])).toEqual([
       ["acme.com", "acme.com", 2],
-      ["name:gamma", null, 2],
       ["beta.io", "beta.io", 1],
-      ["deltagroup.com", "deltagroup.com", 1],
+      ["name:gamma", null, 2],
       ["email:fi@yahoo.com", null, 1],
+      ["deltagroup.com", "deltagroup.com", 1],
     ]);
     const acme = g[0]!;
     expect(acme.name).toBe("Acme");
     expect(acme.source).toBe("email");
     expect(acme.contacts[0]).toEqual({ listId: "L1", contactId: "ann@acme.com", email: "ann@acme.com", name: "Ann Lee", title: "CTO" });
-    expect(g[1]!.problem).toBe("no_website");
+    expect(g[2]!.problem).toBe("no_website");
   });
 
   it("flags a website / email mismatch", () => {
