@@ -28,7 +28,7 @@ const RESULT_WORDS: Record<string, string> = { timeout: "timed out", too_long: "
 
 /**
  * "Gemini requests this run: 3 (1 batch, 2 after a timeout split a batch).
- * Model: gemini-2.5-flash-lite. Times: 3 min 30 s (timed out); 48 s; 41 s."
+ * Model: gemini-3.5-flash-lite. Times: 3 min 30 s (timed out); 48 s; 41 s."
  */
 export function requestsLine(r: { requests: RequestCounts; timings: readonly RequestTiming[] }, kind: "research" | "drafting" = "research"): string | null {
   const total = Object.values(r.requests).reduce((a, b) => a + (b ?? 0), 0);

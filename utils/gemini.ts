@@ -87,8 +87,13 @@ export async function testGeminiKey(key: string): Promise<KeyTestResult> {
 // ---------------------------------------------------------------------------
 // Structured generation (M4 profile extraction; drafting in M6).
 
-/** Used when the key's model list can't be read. */
-export const FALLBACK_GEMINI_MODEL = "models/gemini-2.5-flash";
+/**
+ * Used only when the key's model list can't be read. gemini-3.5-flash-lite
+ * is the free model Google names as gemini-2.5-flash's replacement (2.5
+ * Flash was shut down on 1 Dec 2026 and its calls are routed there), so it
+ * is known to exist; the model list normally picks a newer Flash.
+ */
+export const FALLBACK_GEMINI_MODEL = "models/gemini-3.5-flash-lite";
 
 export type GenerateKind = KeyTestKind | "safety" | "bad_reply" | "too_long" | "daily_limit";
 export type GenerateResult = { ok: true; json: unknown; model: string } | { ok: false; kind: GenerateKind; message: string; model?: string };

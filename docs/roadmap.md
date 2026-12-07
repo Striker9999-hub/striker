@@ -546,7 +546,11 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   Also: provider cards with companies a day and "checked on" dates, kept
   in one data file. Puter.js was considered and skipped. The Gemini
   fallback model `gemini-2.5-flash` (shut down 1 Dec 2026, now routed to
-  `gemini-3.5-flash-lite`) is to be switched. Questions in §9.
+  `gemini-3.5-flash-lite`) was switched to `gemini-3.5-flash-lite` on
+  8 Dec 2026 (Q1); the model list keeps picking the newest stable Flash
+  (3.8 Flash today). Added a **Connect AI** screen (§11), shared with the
+  M11 wizard: Sign in with OpenRouter, Get a Gemini key, AI on this
+  computer, and "I have a key". Questions in §9.
 
 - **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
   must-fix polish **done 8 Dec 2026** as the concise, systematic UI

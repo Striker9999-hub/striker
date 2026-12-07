@@ -140,6 +140,27 @@ describe("pickFlashModel", () => {
     expect(pickFlashModel([])).toBeNull();
   });
 
+  it("with the models Google lists in Dec 2026, picks 3.8 Flash for drafting and 3.5 Flash-Lite for research", () => {
+    const gen = ["generateContent"];
+    const today = [
+      "models/gemini-3.8-flash",
+      "models/gemini-3.6-flash",
+      "models/gemini-3-flash-preview",
+      "models/gemini-3.5-flash-lite",
+      "models/gemini-3.1-flash-lite",
+      "models/gemini-2.5-flash-lite",
+      "models/gemini-4-hydrogen",
+      "models/gemini-flash-latest",
+    ].map((name) => ({ name, supportedGenerationMethods: gen }));
+    expect(pickFlashModel(today)).toBe("models/gemini-3.8-flash");
+    expect(pickFlashModel(today, "flash-lite")).toBe("models/gemini-3.5-flash-lite");
+  });
+
+  it("never falls back to a model Google has shut down", () => {
+    expect(FALLBACK_GEMINI_MODEL).toBe("models/gemini-3.5-flash-lite");
+    expect(FALLBACK_GEMINI_MODEL).not.toMatch(/gemini-(1\.|2\.0|2\.5-(flash|pro)$)/);
+  });
+
   it("picks the newest stable flash-lite model for research, or none", () => {
     const gen = ["generateContent"];
     const models = [

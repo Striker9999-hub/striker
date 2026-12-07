@@ -1,7 +1,8 @@
 # AI providers: design
 
-Status: **proposed 8 Dec 2026, design only, not built.** Planned before
-M11 (roadmap). Questions in §9, build order in §10.
+Status: **proposed 8 Dec 2026, design only, not built** (except the
+fallback model fix in §0). Planned before M11 (roadmap). The Connect AI
+screen is in §11, questions in §9, build order in §10.
 
 **Goal:** Striker never depends on one AI provider's free plan. If Gemini's
 free tier shrinks, changes models or stops, Striker keeps drafting:
@@ -25,19 +26,30 @@ free tier shrinks, changes models or stops, Striker keeps drafting:
   the replacement ([Gemini deprecations](https://aistudio.google.com/docs/deprecations),
   [release notes](https://ai.google.dev/gemini-api/docs/changelog)). The
   calls still work, but they get a lighter model than intended, silently.
-- **What to switch to:**
-  - Set the fallback to **`models/gemini-3.5-flash-lite`**, the official
-    replacement, so the fallback says what actually runs.
-  - Optionally add a newer Flash (third-party write-ups name
-    **gemini-3.8-flash** for more quality; not confirmed on Google's own
-    page, so check the key's model list first).
-  - The normal path, the model list, already picks the newest stable Flash
-    your key offers.
-  - It's a one-line change; it is built with the provider work (§10 step
-    1), or sooner if you want it now (Q1).
-- **Free-tier limits** of the 3.x models weren't confirmed in this check.
-  Striker already learns the real daily limit from errors (the "learned
-  limit" in Settings).
+- **Switched (8 Dec 2026, Q1 = yes):** the fallback is now
+  **`models/gemini-3.5-flash-lite`**. It's Google's named replacement and
+  is on the free tier, so it's known to exist. A newer Flash was not used
+  as the fallback because its ID is only confirmed by third-party pages,
+  and a wrong fixed ID would fail outright.
+- **The primary model is current.** The model list picks the newest stable
+  Flash the key offers. Google's Dec 2026 list, per the pricing guides
+  below, includes 3.8 Flash and 3.6 Flash (stable), 3 Flash Preview,
+  3.5 and 3.1 Flash-Lite, and Gemini 4 Hydrogen. With that list, Striker
+  uses:
+  - **gemini-3.8-flash** for drafting and resume reading;
+  - **gemini-3.5-flash-lite** for research.
+
+  Previews, `-latest` aliases and the differently named Gemini 4 models are
+  skipped. A test pins this with today's names.
+- **Keys:** AI Studio has issued `AQ.` "auth" keys by default since about
+  May 2026, as well as the older `AIza` keys. Striker's format check and
+  header already accept both.
+- **Free-tier limits** of the 3.x models weren't confirmed on Google's own
+  pages in this check. Striker already learns the real daily limit from
+  errors (the "learned limit" in Settings).
+- Sources: [Gemini API pricing guide, Dec 2026](https://costgoat.com/pricing/gemini-api);
+  [free-tier overview](https://agentdeals.dev/vendor/google-gemini-api);
+  [the `AQ.` key format](https://dev.to/fujikophd/gemini-api-keys-starting-with-aq-are-not-broken-ai-studios-new-key-format-explained-5blg).
 
 ## 1. Four layers
 
@@ -327,9 +339,7 @@ reports in plain words:
 
 ## 9. Questions for you
 
-1. **Gemini fallback ID:** switch `FALLBACK_GEMINI_MODEL` to
-   `gemini-3.5-flash-lite` now (one-line change), or with the provider
-   work?
+1. ~~Gemini fallback ID~~: **answered 8 Dec 2026, switched now** (§0).
 2. **One AI job per company** (research and drafting merged; the rest of
    each email from your template): OK? Drafts become more alike across
    contacts at the same company, but stay personal per company.
@@ -360,3 +370,149 @@ reports in plain words:
 6. **Chrome's built-in model** as the on-device step, with the hardware
    check and plain "not available" reasons.
 7. Anthropic preset and local servers, if Q4 and Q5 say so.
+8. **Connect AI screen** (§11), shared by Settings and the M11 wizard.
+
+## 11. The "Connect AI" screen
+
+One screen for connecting any AI. It's used in **Settings → AI** and as
+the AI step of the M11 setup wizard (`docs/m11-polish-design.md` §2, step
+5); both render the same component. It can always be skipped: the template
+works with no AI.
+
+### 11.1 Layout
+
+Following `docs/design-system.md`:
+- **Title:** "Connect AI".
+- **Hint:** "Choose one. You can add more later."
+- **Three big option cards**, then a quiet link, **"I have a key"**.
+
+The first card is the primary action (one per screen). Each card shows:
+- one line of what it is;
+- the cost ("Free" / "Free, limited" / "Paid");
+- the privacy line from the provider card (§5);
+- one button.
+
+| Card | Button | One line |
+| --- | --- | --- |
+| **Sign in with OpenRouter** (primary) | Sign in | "One click. Free models included; no key to copy." |
+| **Get a Gemini key** | Get a key | "Free from Google. Takes about a minute." |
+| **Use AI on this computer** | Use it | "No key, nothing leaves your computer. Slower." Shown only when supported (§11.4). |
+
+When a provider connects, its card turns into a status card: "Connected ·
+model · Test again · Disconnect". The screen then offers **Continue** (in
+the wizard) or adds the provider to the fallback chain (in Settings, §3.3).
+
+### 11.2 Sign in with OpenRouter (primary)
+
+- One click: OAuth with PKCE, as in §3.2. The browser opens OpenRouter's
+  consent page, and the key comes back to Striker with no copying.
+- **Asks first:** the optional `identity` permission, at that click
+  (Q3 below).
+- **Spike S2 still decides the redirect.** If OpenRouter doesn't accept
+  the `chromiumapp.org` callback, the fallback is OpenRouter's own key
+  page plus the paste flow of §11.3.
+- **After sign-in:** Test connection runs at once, and the card says which
+  free model will be used.
+
+### 11.3 Get a Gemini key
+
+1. **Get a key** opens `https://aistudio.google.com/apikey` in a new tab.
+   Three screenshots show Create API key → choose the default project →
+   Copy.
+2. Back on the Striker tab, the card shows two things:
+   - a key box (paste with Ctrl+V);
+   - a button, **Paste from clipboard**.
+
+   The clipboard is read **only when that button is clicked**, never on
+   its own and never in the background. The text is used only as the key
+   candidate and isn't kept if it doesn't look like a key.
+3. **Format check** (`geminiKeyWarning`, already built). It accepts
+   `AIza…` (39 characters) and `AQ.…` keys and flags:
+   - spaces;
+   - odd characters;
+   - wrong length;
+   - text that doesn't look like a key.
+
+   A warning never blocks saving.
+4. **Test:** one tiny request (the existing Test key) before saving, with
+   the existing plain messages. Then the free-tier privacy notice, shown
+   once, with "I understand".
+
+**Reading the clipboard:**
+- In an extension page, `navigator.clipboard.readText()` may need the
+  `clipboardRead` permission. Spike S3 checks this.
+- If Chrome refuses without it, the button asks for `clipboardRead` as an
+  *optional* permission at that click, or is simply hidden. The paste box
+  always works with no permission.
+- Proposal: hide the button rather than add a permission, if S3 shows it
+  needs one.
+
+**Why Striker doesn't create the Gemini key automatically:** it would be
+possible in principle, but:
+- **Broad Google sign-in.** Striker would need Google OAuth with Cloud
+  scopes (create a project, turn on the Gemini API, create a key, or since
+  2026 a service account for an auth key). Those are sensitive scopes:
+  Google's app verification and possibly a security assessment, plus the
+  `identity` permission and a Google OAuth client registered to Striker.
+- **Too much power.** That access would let Striker change the user's
+  Google Cloud projects. That's far more than one key needs, against the
+  least-permission promise (NFR12) and the Web Store's
+  minimum-permissions rule (NFR18).
+- **Terms.** The user still has to accept Google's Gemini API terms
+  themselves in AI Studio the first time, so it wouldn't save the visit.
+- **Fragile.** Google changed key types this year (`AIza` → `AQ.`
+  auth keys); an automatic flow would break whenever the console changes,
+  while "open the page, copy, paste" keeps working.
+
+So Striker opens the right page, waits, reads the clipboard only when the
+user clicks, checks the format and tests the key. That's about a minute,
+with no new access to the user's Google account.
+
+### 11.4 Use AI on this computer
+
+- Chrome's built-in model (§4). The card appears only if Chrome has the
+  Prompt API (`LanguageModel` exists) and `availability()` isn't
+  `"unavailable"`.
+  - **`"downloadable"`:** the button says "Download (about 22 GB free
+    space needed; Chrome downloads it once)", and the download starts only
+    on that click.
+  - **`"downloading"`:** progress is shown.
+  - **`"available"`:** "Ready".
+- **Not supported:** the card isn't shown in the wizard. In Settings it
+  shows greyed out with the plain reason ("This computer doesn't meet
+  Chrome's requirements for on-device AI"), so people know it exists.
+- No key and no permission. The card says it's slower and best at short
+  lines, and is used as a backup in the chain.
+
+### 11.5 "I have a key"
+
+- A link under the cards opens a small form:
+  - **Provider:** OpenAI, Anthropic, Groq, Mistral, or **Other
+    (OpenAI-compatible)** (presets from §3.1 and `shared/aiProviders.ts`);
+  - **Key**;
+  - for Other: a base URL and a model;
+  - a **Model** box prefilled from the preset.
+- **Test** runs §3.5's Test connection and answers in plain words
+  (connected · model · time, key not accepted, no access to this model,
+  limit reached, couldn't reach, blocked by the site).
+- **Save** is enabled after a successful test, or after "Save anyway" once
+  a test failed for a network reason.
+- Each preset links to its key page and says "Paid" where it is. Keys stay
+  in `chrome.storage.local` like the Gemini key (§3.1).
+
+### 11.6 In the M11 wizard
+
+- Wizard step 5 ("AI key") becomes **Connect AI**, using this component.
+- It stays skippable (M11 decision 4): "Skip: use my template for now".
+- **The step's check:** at least one provider passed Test, or the user
+  skipped.
+- The privacy notice of whichever provider was chosen shows before
+  Continue.
+
+### 11.7 Build
+
+This comes after the provider interface (§10 steps 1 and 3):
+- the Gemini card and "I have a key" first;
+- OpenRouter after spike S2;
+- the on-device card with §10 step 6;
+- spike S3 (reading the clipboard) before the Paste button.
