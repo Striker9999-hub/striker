@@ -11,6 +11,7 @@
  * review shows the evidence even if research is refreshed later. Each
  * write saves the batch and the index together (NFR08).
  */
+import { storage } from "wxt/utils/storage";
 import type { EmailFlag } from "./emailAssembly";
 import type { Route, RoutedContact, TemplateReason } from "./draftRouting";
 import type { FactKind, FactLabel } from "./researchSummary";
@@ -244,6 +245,24 @@ export async function setUseTemplate(companyKey: string, on: boolean): Promise<S
   return keys;
 }
 
+/** "Use template for all N unresearched companies" (or its Undo): one write. */
+export async function setUseTemplateMany(companyKeys: readonly string[], on: boolean): Promise<Set<string>> {
+  const keys = await loadUseTemplate();
+  for (const k of companyKeys) {
+    if (on) keys.add(k);
+    else keys.delete(k);
+  }
+  await browser.storage.local.set({ [USE_TEMPLATE_KEY]: [...keys] });
+  return keys;
+}
+
+/** Setting, off by default: companies that aren't researched get the template without asking. */
+export const templateUnresearchedItem = storage.defineItem<boolean>("local:alwaysTemplateUnresearched", { fallback: false });
+
+export async function loadTemplateUnresearched(): Promise<boolean> {
+  return (await templateUnresearchedItem.getValue()) === true;
+}
+
 /** A template draft for one contact, or the reason it can't be made. */
 export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "text" | "edited">, template: EmailTemplate | null, reason: TemplateReason): Draft {
   const d: Draft = { ...base, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
@@ -308,6 +327,15 @@ export function skipDraft(d: Draft): Draft {
 /** "Retry research later": out of this batch; research the company again on the Research page. */
 export function researchLater(d: Draft): Draft {
   return { ...d, state: "research_later", note: "Left for later: research this company again on the Research page, then draft it in a new batch." };
+}
+
+/** Bulk "Use template instead" for the chosen AI drafts, in one save. Queued and left-out drafts are untouched. */
+export async function switchManyToTemplate(batchId: string, draftIds: readonly string[], template: EmailTemplate | null, now = new Date()): Promise<DraftBatch | null> {
+  const b = await loadBatch(batchId);
+  if (!b) return null;
+  const ids = new Set(draftIds);
+  const canSwitch = (d: Draft) => ids.has(d.id) && d.mode === "ai" && d.state !== "queued" && d.state !== "skipped" && d.state !== "research_later";
+  return saveBatch({ ...b, drafts: b.drafts.map((d) => (canSwitch(d) ? switchToTemplate(d, template) : d)) }, now);
 }
 
 /** Back into the batch after Skip or Research later. */

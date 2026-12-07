@@ -42,6 +42,9 @@ export function DraftReview(props: {
   canRegenerate: boolean;
   onBatch: (b: DraftBatch) => void;
   onRegenerate: (id: string) => void;
+  /** AI drafts that can switch to the template: ticked for the bulk action (undefined: no checkbox). */
+  selected?: boolean | undefined;
+  onSelect?: (on: boolean) => void;
 }) {
   const d = props.draft;
   const id = useId();
@@ -61,6 +64,15 @@ export function DraftReview(props: {
   return (
     <li aria-label={`Draft for ${name}`} className={out ? "muted" : undefined}>
       <div className="company-head">
+        {props.selected !== undefined && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${name}`}
+            checked={props.selected}
+            disabled={props.disabled}
+            onChange={(e) => props.onSelect?.(e.target.checked)}
+          />
+        )}{" "}
         <strong>{name}</strong> <span className="muted">{d.email}</span>
         {d.fields.title && <span className="muted"> · {d.fields.title}</span>} <span className="tag">{draftLabel(d)}</span>{" "}
         <span className="tag">{DRAFT_STATE_LABELS[d.state]}</span>

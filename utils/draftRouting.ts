@@ -8,7 +8,8 @@
  *   record keeps only the user's own notes, so nothing from the doubtful
  *   site reaches the email (NFR02). Resolving the hold gives AI drafts.
  * - Not researched yet: left out, unless the user chose "Use template" for
- *   that company (D4).
+ *   that company (D4), or turned on "Always use my template for companies
+ *   that aren't researched".
  * - Excluded, already contacted (per the Sheet) or already queued by
  *   Striker: left out.
  */
@@ -77,11 +78,11 @@ function toGroupable({ list, contact }: { list: ContactList; contact: Contact })
 }
 
 /** The route for a company's contacts from its research. */
-export function companyRoute(company: ResearchCompany, rec: CompanyResearch | null, useTemplate: ReadonlySet<string>, now: Date): Route {
+export function companyRoute(company: ResearchCompany, rec: CompanyResearch | null, useTemplate: ReadonlySet<string>, now: Date, templateUnresearched = false): Route {
   if (!company.domain) return { kind: "template", reason: "no_website" };
   const current = rec && rec.domain === company.domain ? rec : null;
   if (current?.status === "held") return { kind: "template", reason: "held" };
-  if (!current || !current.researchedAt) return useTemplate.has(company.key) ? { kind: "template", reason: "not_researched" } : { kind: "left_out", reason: "not_researched" };
+  if (!current || !current.researchedAt) return templateUnresearched || useTemplate.has(company.key) ? { kind: "template", reason: "not_researched" } : { kind: "left_out", reason: "not_researched" };
   switch (current.status) {
     case "ready":
       return isStale(current, now) ? { kind: "ai", staleSince: current.researchedAt } : { kind: "ai" };
@@ -106,12 +107,14 @@ export function routeContacts(input: {
   queued: ReadonlySet<string>;
   useTemplate: ReadonlySet<string>;
   now: Date;
+  /** Setting: every company that isn't researched gets the template. */
+  templateUnresearched?: boolean;
 }): RoutedCompany[] {
   const selected = input.contacts.filter((x) => x.contact.selected);
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
   return groupCompanies(selected.map(toGroupable), input.overrides).map((company) => {
     const record = input.records[company.key] ?? null;
-    const base = companyRoute(company, record, input.useTemplate, input.now);
+    const base = companyRoute(company, record, input.useTemplate, input.now, input.templateUnresearched);
     const contacts = company.contacts.map((ref): RoutedContact => {
       const c = byId.get(ref.contactId)!;
       let route = base;

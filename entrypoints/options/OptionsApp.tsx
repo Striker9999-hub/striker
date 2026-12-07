@@ -17,6 +17,7 @@ import { openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
+import { templateUnresearchedItem } from "@/utils/draftStore";
 import {
   deleteAllLocalData,
   geminiKeyWarning,
@@ -73,10 +74,50 @@ export function OptionsApp() {
       <GeminiKeySection />
       <GeminiBudgetSection />
       <FindWebsiteSection />
+      <DraftingSection />
       <SendingSection conn={conn} />
       <PauseAlertSection conn={conn} />
       <DeleteSection />
     </main>
+  );
+}
+
+/** Unresearched companies get the template without asking (off by default). */
+export function DraftingSection() {
+  const id = useId();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void templateUnresearchedItem.getValue().then((v) => setOn(v === true));
+  }, []);
+  if (on === null) return null;
+  return (
+    <section aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Drafting</h2>
+      <p className="muted">
+        Companies whose research failed, was thin or found nothing, and companies without a website, always get your template. Companies you haven't
+        researched yet are left out of a batch until you research them or choose your template.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={async (e) => {
+            const v = e.target.checked;
+            await templateUnresearchedItem.setValue(v);
+            setOn(v);
+            setNote(v ? "Companies that aren't researched will get your template." : "Companies that aren't researched will be left out until you choose.");
+          }}
+        />{" "}
+        Always use my template for companies that aren't researched
+      </label>
+      <p className="muted">You still review and approve every email before it's sent.</p>
+      {note && (
+        <p role="status" className="status">
+          {note}
+        </p>
+      )}
+    </section>
   );
 }
 

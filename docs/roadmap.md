@@ -344,6 +344,13 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
       is told not to claim familiarity, and review warns when a draft does
       (NFR03).
 
+- [x] Fewer clicks (7 Dec 2026): "Use template for all N unresearched
+      companies" with Undo until a batch is created; Settings → Drafting
+      "Always use my template for companies that aren't researched" (off);
+      in review, tick AI drafts and "Use template instead for N selected
+      drafts". Thin, None, Failed and no website still default to the
+      template.
+
 Planning notes kept from before the design:
 
 - **Template mode (FR30)**, planned, not built: the user writes one

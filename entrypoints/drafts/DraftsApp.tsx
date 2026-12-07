@@ -17,6 +17,9 @@ import {
   saveBatch,
   setCurrentBatch,
   setUseTemplate,
+  setUseTemplateMany,
+  loadTemplateUnresearched,
+  switchManyToTemplate,
   type Draft,
   type DraftBatch,
 } from "@/utils/draftStore";
@@ -50,6 +53,8 @@ interface Data {
   sender: string;
   signature: string;
   knownTerms: string[];
+  /** Setting: unresearched companies always get the template. */
+  templateUnresearched: boolean;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -69,7 +74,7 @@ export function DraftsApp() {
 
   const refresh = useCallback(async () => {
     const [prefs, profile] = await Promise.all([loadPreferences(), loadConfirmedProfile()]);
-    const [key, readiness, template, usage, budget, settings, all, overrides, queued, useTemplate, batch] = await Promise.all([
+    const [key, readiness, template, usage, budget, settings, all, overrides, queued, useTemplate, batch, templateUnresearched] = await Promise.all([
       loadGeminiKey(),
       loadReadiness(),
       loadTemplate(),
@@ -81,13 +86,14 @@ export function DraftsApp() {
       queuedContactIds(),
       loadUseTemplate(),
       loadCurrentBatch(),
+      loadTemplateUnresearched(),
     ]);
     const now = new Date();
     const records: Record<string, CompanyResearch | null> = {};
-    const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, useTemplate, now });
+    const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, useTemplate, now, templateUnresearched });
     await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
     for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
-    const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now });
+    const routed = routeContacts({ contacts: all, overrides, records, queued, useTemplate, now, templateUnresearched });
     setData({
       key,
       readiness,
@@ -103,6 +109,7 @@ export function DraftsApp() {
       sender: prefs?.yourName ?? "You",
       signature: prefs?.signature ?? "",
       knownTerms: (profile?.skills ?? []).map((k) => k.name),
+      templateUnresearched,
     });
   }, []);
 
@@ -245,11 +252,51 @@ function NewBatch({ data, onCreate, onChanged, message }: { data: Data; onCreate
   const requests = draftingRequests(ai);
   const left = data.usage.exhausted ? 0 : Math.max(0, data.budget - data.usage.requests);
   const leftOut = data.routed.flatMap((c) => c.contacts).filter((c) => c.route.kind === "left_out");
+  const unresearched = data.routed.filter((rc) => rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched")).map((rc) => rc.company.key);
+  /** The companies the bulk button switched, for Undo (until a batch is created). */
+  const [bulk, setBulk] = useState<string[] | null>(null);
 
   return (
     <>
       <section aria-labelledby="companies-h">
         <h2 id="companies-h">Companies</h2>
+        {data.templateUnresearched && (
+          <p className="muted">
+            Companies that aren't researched get your template (Settings → Drafting).
+          </p>
+        )}
+        {unresearched.length > 0 && (
+          <div className="row">
+            <button
+              type="button"
+              onClick={() =>
+                void setUseTemplateMany(unresearched, true).then(async () => {
+                  setBulk(unresearched);
+                  await onChanged();
+                })
+              }
+            >
+              Use template for all {plural(unresearched.length, "unresearched company", "unresearched companies")}
+            </button>
+          </div>
+        )}
+        {bulk && bulk.length > 0 && unresearched.length === 0 && (
+          <p role="status" className="status">
+            {plural(bulk.length, "company", "companies")} will get your template.{" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                void setUseTemplateMany(bulk, false).then(async () => {
+                  setBulk(null);
+                  await onChanged();
+                })
+              }
+            >
+              Undo
+            </button>
+          </p>
+        )}
         <ul className="lists">
           {data.routed.map((rc) => {
             const notResearched = rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched");
@@ -349,6 +396,11 @@ function BatchSection(props: {
   for (const d of batch.drafts) byCompany.set(d.company.key, [...(byCompany.get(d.company.key) ?? []), d]);
   const canAi = !!data.key && data.readiness.ready;
   const flags = batchFlags(batch, data.signature, data.knownTerms);
+  /** AI drafts ticked for the bulk "Use template instead". */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const switchable = (d: Draft) => d.mode === "ai" && d.state !== "queued" && d.state !== "skipped" && d.state !== "research_later";
+  const chosen = batch.drafts.filter((d) => switchable(d) && selected.has(d.id));
+  const allSwitchable = batch.drafts.filter(switchable);
 
   return (
     <>
@@ -394,6 +446,35 @@ function BatchSection(props: {
       </section>
       <section aria-labelledby="review-h">
         <h2 id="review-h">Review</h2>
+        {allSwitchable.length > 0 && (
+          <div className="row" role="group" aria-label="Selected AI drafts">
+            <label className="inline">
+              <input
+                type="checkbox"
+                checked={chosen.length === allSwitchable.length}
+                disabled={!!running}
+                onChange={(e) => setSelected(e.target.checked ? new Set(allSwitchable.map((d) => d.id)) : new Set())}
+              />{" "}
+              Select all AI drafts
+            </label>
+            <button
+              type="button"
+              disabled={!!running || chosen.length === 0}
+              onClick={() =>
+                void switchManyToTemplate(
+                  batch.id,
+                  chosen.map((d) => d.id),
+                  data.template,
+                ).then((b) => {
+                  setSelected(new Set());
+                  if (b) props.onBatch(b);
+                })
+              }
+            >
+              Use template instead for {plural(chosen.length, "selected draft")}
+            </button>
+          </div>
+        )}
         {[...byCompany.entries()].map(([key, drafts]) => (
           <div key={key} className="company-group">
             <h3>{drafts[0]!.company.name}</h3>
@@ -408,6 +489,15 @@ function BatchSection(props: {
                   signature={data.signature}
                   template={data.template}
                   disabled={!!running}
+                  selected={switchable(d) ? selected.has(d.id) : undefined}
+                  onSelect={(on) =>
+                    setSelected((s) => {
+                      const n = new Set(s);
+                      if (on) n.add(d.id);
+                      else n.delete(d.id);
+                      return n;
+                    })
+                  }
                   canRegenerate={canAi}
                   onBatch={props.onBatch}
                   onRegenerate={(id) => props.onRun("drafts", [id])}

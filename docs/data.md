@@ -32,6 +32,7 @@ to other devices.
 | `geminiUsage`, `geminiBudget` | Today's count of Gemini requests (research, drafting, resume) and your daily budget | Estimates and stopping at the budget. Counts only, no text. |
 | `draftBatch:<id>` | One batch of drafts: per contact the email address, first and last name, company and job title from your list, whether it's an AI or template draft and why, its state, the subject and text (greeting to closing), whether you edited it, the personal line, and for AI drafts the facts and profile items it could use, the connections and match explanation, and the terms you accepted. After approval: when you approved it and what your Sheet answered | Review and approval (M6). The signature and opt-out line are added when queued. |
 | `draftBatches`, `draftCurrent`, `draftUseTemplate` | Per batch: dates and counts by state; which batch is open; companies you sent to the template although not researched | The Drafts page and side panel. |
+| `alwaysTemplateUnresearched` | "Always use my template for companies that aren't researched" (on or off; off unless you turn it on) | Settings → Drafting. |
 | `importMappings` | Which column held which field, per set of CSV headers | Re-importing the same export needs no clicks. Holds header names only, no contact data. |
 
 Not stored: rejected CSV rows (you can download them right after the import),
