@@ -1,9 +1,21 @@
 import { maskEmail } from "../../shared/connection";
 import { type SendSettingsInput, clampSendSettings } from "../../shared/limits";
-import { STATUS_REASONS, type ApiAction, type ApiResponse, type SenderStatus } from "../../shared/types";
+import {
+  STATUS_REASONS,
+  type ApiAction,
+  type ApiResponse,
+  type ListQueueResult,
+  type QueueItemFull,
+  type QueueItemView,
+  type RecordOutcomeResult,
+  type SenderStatus,
+} from "../../shared/types";
+import { bouncedRecipients } from "./logic/bounces";
+import { type RowChange, editRow, removeRow, resolveRow, restoreRow, retryRow } from "./logic/manage";
+import { changeEntries, foldOutcomes, isOutcome } from "./logic/outcomes";
 import { capReached, countSendsToday } from "./logic/cap";
 import { checkContacts } from "./logic/contactCheck";
-import { isValidEmail } from "../../shared/email";
+import { isValidEmail, normalizeEmail } from "../../shared/email";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
 import { idleReason } from "./logic/plan";
@@ -21,13 +33,15 @@ import {
 } from "./logic/testEmail";
 import { sha256Hex } from "./digest";
 import { needsAuthorization } from "./auth";
-import { ownerEmail, sendPlainText } from "./sender";
+import { foundInSent, ownerEmail, recentBounces, sendPlainText } from "./sender";
 import {
   appendExclusion,
   appendLog,
+  appendOutcomes,
   appendQueueRows,
   readExclusions,
   readLog,
+  readOutcomes,
   readQueue,
   readSettings,
   userTimeZone,
@@ -47,7 +61,24 @@ const ACTIONS: readonly ApiAction[] = [
   "pushSettings",
   "sendTestEmail",
   "checkContacts",
+  "listQueue",
+  "getQueueItem",
+  "removeQueued",
+  "restoreQueued",
+  "editQueued",
+  "retryFailed",
+  "checkSent",
+  "resolveUncertain",
+  "recordOutcome",
+  "syncBounces",
 ];
+
+/** Answered without the lock: they write nothing (M7 §10). */
+const READ_ONLY: Partial<Record<ApiAction, (payload: unknown) => ApiResponse>> = {
+  listQueue: () => listQueue(),
+  getQueueItem: (payload) => getQueueItem(payload),
+  checkSent: (payload) => checkSent(payload),
+};
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -93,6 +124,16 @@ export function handleRequest(body: string): ApiResponse {
     }
   }
 
+  const read = READ_ONLY[action];
+  if (read) {
+    try {
+      return read(request.payload);
+    } catch {
+      console.log(`request failed: ${action}`);
+      return { ok: false, error: "internal_error" };
+    }
+  }
+
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10_000)) return { ok: false, error: "busy" };
   try {
@@ -113,6 +154,26 @@ export function handleRequest(body: string): ApiResponse {
         return pushSettings(request.payload);
       case "sendTestEmail":
         return sendTestEmail(now);
+      case "removeQueued":
+        return changeRow(request.payload, (row) => removeRow(row, now), now);
+      case "restoreQueued":
+        return changeRow(request.payload, (row) => restoreRow(row, readExclusions(), now), now);
+      case "editQueued": {
+        const p = isRecord(request.payload) ? request.payload : {};
+        return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body }, now, sha256Hex), now);
+      }
+      case "retryFailed":
+        return changeRow(request.payload, (row) => retryRow(row, now), now);
+      case "resolveUncertain": {
+        const as = isRecord(request.payload) ? request.payload.as : undefined;
+        return changeRow(request.payload, (row) => resolveRow(row, as, now), now);
+      }
+      case "recordOutcome":
+        return recordOutcome(request.payload, now);
+      case "syncBounces":
+        return syncBounces(now);
+      default:
+        return { ok: false, error: "unknown_action" };
     }
   } catch {
     console.log(`request failed: ${action}`);
@@ -171,11 +232,117 @@ function cancel(payload: unknown, now: Date): ApiResponse {
 function addExclusion(payload: unknown, now: Date): ApiResponse {
   const value = normalizeExclusion(isRecord(payload) ? payload.value : undefined);
   if (value === null) return { ok: false, error: "invalid_exclusion" };
+  return { ok: true, data: { value, skipped: exclude(value, "extension", now) } };
+}
+
+/** Adds a normalised exclusion once and skips the pending rows it matches. */
+function exclude(value: string, source: string, now: Date): number {
   if (!readExclusions().some((e) => normalizeExclusion(e) === value)) {
-    appendExclusion(value, "extension", now.toISOString());
+    appendExclusion(value, source, now.toISOString());
   }
-  const skipped = skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
-  return { ok: true, data: { value, skipped } };
+  return skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
+}
+
+// ---------------------------------------------------------------------------
+// M7: campaign controls and outcomes.
+
+function view(row: QueueRow): QueueItemView {
+  const { body: _body, contentHash: _hash, ...rest } = row;
+  return rest;
+}
+
+function payloadId(payload: unknown): string | null {
+  const id = isRecord(payload) ? payload.id : undefined;
+  return typeof id === "string" && id.trim() !== "" && id.length <= 100 ? id.trim() : null;
+}
+
+function listQueue(): ApiResponse<ListQueueResult> {
+  const items = readQueue().map(view);
+  const outcomes = [...foldOutcomes(readOutcomes()).values()];
+  return { ok: true, data: { items, outcomes } };
+}
+
+function getQueueItem(payload: unknown): ApiResponse<QueueItemFull> {
+  const id = payloadId(payload);
+  if (id === null) return { ok: false, error: "invalid_id" };
+  const row = readQueue().find((r) => r.id === id);
+  if (!row) return { ok: false, error: "not_found" };
+  const { contentHash: _hash, ...rest } = row;
+  return { ok: true, data: rest };
+}
+
+/** NFR09: looks for this email in Gmail Sent since it was approved. */
+function checkSent(payload: unknown): ApiResponse {
+  const id = payloadId(payload);
+  if (id === null) return { ok: false, error: "invalid_id" };
+  const row = readQueue().find((r) => r.id === id);
+  if (!row) return { ok: false, error: "not_found" };
+  return { ok: true, data: { found: foundInSent(row.to, row.subject, Date.parse(row.approvedAt) || 0) } };
+}
+
+/** Applies one user change to one row, read under the lock (M7 §4–§6). */
+function changeRow(payload: unknown, change: (row: QueueRow) => RowChange, now: Date): ApiResponse<QueueItemView> {
+  const id = payloadId(payload);
+  if (id === null) return { ok: false, error: "invalid_id" };
+  const rows = readQueue();
+  const index = rows.findIndex((r) => r.id === id);
+  if (index < 0) return { ok: false, error: "not_found" };
+  const result = change(rows[index]);
+  if ("error" in result) return result.message ? { ok: false, error: `${result.error}: ${result.message}` } : { ok: false, error: result.error };
+  writeQueueRow(index, result.row);
+  appendLog({ timestamp: now.toISOString(), queueId: id, to: result.row.to, status: result.log.status, code: result.log.code });
+  console.log(`${result.log.code} ${id}`);
+  return { ok: true, data: view(result.row) };
+}
+
+/** FR27 (M7 §7): records one outcome change; opted out and bounced add exclusions (C10, C11). */
+function recordOutcome(payload: unknown, now: Date): ApiResponse<RecordOutcomeResult> {
+  if (!isRecord(payload)) return { ok: false, error: "invalid_payload" };
+  const { outcome, action } = payload;
+  if (!isValidEmail(payload.to)) return { ok: false, error: "invalid_recipient" };
+  if (!isOutcome(outcome)) return { ok: false, error: "invalid_outcome" };
+  if (action !== "add" && action !== "remove") return { ok: false, error: "invalid_action" };
+  const to = normalizeEmail(payload.to);
+  const rows = readQueue().filter((r) => normalizeEmail(r.to) === to);
+  if (rows.length === 0) return { ok: false, error: "not_found" };
+  const campaignId = typeof payload.campaignId === "string" && payload.campaignId.length <= 100 ? payload.campaignId : rows[rows.length - 1].campaignId;
+  const current = foldOutcomes(readOutcomes()).get(to)?.outcomes ?? [];
+  const nowIso = now.toISOString();
+  const entries = changeEntries(current, to, outcome, action, campaignId, "user", nowIso);
+  if (entries.length) appendOutcomes(entries);
+  const excluded: string[] = [];
+  let skipped = 0;
+  if (action === "add" && (outcome === "opted_out" || outcome === "bounced")) {
+    excluded.push(to);
+    skipped += exclude(to, outcome === "opted_out" ? "opt-out" : "bounce", now);
+    if (outcome === "opted_out" && payload.blockDomain === true) {
+      const domain = normalizeExclusion(to.slice(to.lastIndexOf("@")));
+      if (domain !== null) {
+        excluded.push(domain);
+        skipped += exclude(domain, "opt-out", now);
+      }
+    }
+  }
+  console.log(`outcome ${action} ${outcome}: ${entries.length} entries`);
+  const outcomes = foldOutcomes(readOutcomes()).get(to) ?? { to, outcomes: [], at: nowIso };
+  return { ok: true, data: { outcomes, excluded, skipped } };
+}
+
+/** M7 §8: sent recipients named in a recent bounce are recorded once as bounced and excluded (C10). */
+function syncBounces(now: Date): ApiResponse {
+  const rows = readQueue();
+  const lastSent = new Map<string, QueueRow>();
+  for (const r of rows) if (r.status === "sent") lastSent.set(normalizeEmail(r.to), r);
+  const known = foldOutcomes(readOutcomes());
+  const candidates = [...lastSent.keys()].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
+  const added = candidates.length ? bouncedRecipients(candidates, recentBounces(), 0) : [];
+  const nowIso = now.toISOString();
+  for (const to of added) {
+    appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to)!.campaignId, "auto", nowIso));
+    exclude(to, "bounce", now);
+  }
+  console.log(`bounces synced: ${added.length} new`);
+  return { ok: true, data: { added } };
 }
 
 /**
@@ -185,8 +352,11 @@ function addExclusion(payload: unknown, now: Date): ApiResponse {
  */
 function pushSettings(payload: unknown): ApiResponse {
   if (!isRecord(payload)) return { ok: false, error: "invalid_settings" };
-  writeSettings(settingsToCells(clampSendSettings(payload as SendSettingsInput)));
-  return { ok: true, data: { settings: parseSettings(readSettings()).send } };
+  const cells: Record<string, string> = settingsToCells(clampSendSettings(payload as SendSettingsInput));
+  if (typeof payload.alertEmail === "boolean") cells.ALERT_EMAIL = payload.alertEmail ? "TRUE" : "FALSE";
+  writeSettings(cells);
+  const after = parseSettings(readSettings());
+  return { ok: true, data: { settings: after.send, alertEmail: after.alertEmail } };
 }
 
 /**
@@ -263,5 +433,6 @@ export function getStatus(now: Date): SenderStatus {
     allowlistCount: settings.allowlist.size,
     needsAuthorization: needsAuthorization(),
     lastTestEmailAt: lastTestEmailAt(log),
+    alertEmail: settings.alertEmail,
   };
 }

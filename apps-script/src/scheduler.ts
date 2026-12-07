@@ -1,4 +1,5 @@
-import { STATUS_REASONS } from "../../shared/types";
+import { type PauseReason, STATUS_REASONS } from "../../shared/types";
+import { alertPause } from "./alert";
 import { bounceThresholdReached, countBouncedRecipients, recentSentRecipients } from "./logic/bounces";
 import { classifyError, outcomeForError } from "./logic/errors";
 import { computeNextSendAt } from "./logic/gap";
@@ -78,21 +79,26 @@ function runTick(now: Date): void {
   if (bounceThresholdReached(bounced)) {
     pause("bounces");
     console.log(`auto-paused: bounces=${bounced}`);
+    alertPause("bounces", settings, now);
     return;
   }
 
-  sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+  const paused = sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+  if (paused) alertPause(paused, settings, now);
 }
 
-function sendOne(rows: QueueRow[], index: number, gapRange: readonly [number, number], now: Date): void {
+/** Sends one row; returns the pause reason when the error paused the sender. */
+function sendOne(rows: QueueRow[], index: number, gapRange: readonly [number, number], now: Date): PauseReason | null {
   let row = rows[index];
   const attempts = Number(row.attempts) + 1 || 1;
+  const retried = attempts > 1 || row.statusReason === STATUS_REASONS.retryRequested;
 
-  // NFR09: a retry first checks whether an earlier attempt actually went out.
-  if (attempts > 1 && foundInSent(row.to, row.subject, Date.parse(row.approvedAt))) {
+  // NFR09: a retry (automatic, or asked for by the user, M7 §4) first checks
+  // whether an earlier attempt actually went out.
+  if (retried && foundInSent(row.to, row.subject, Date.parse(row.approvedAt))) {
     row = update(rows, index, { status: "sent", statusReason: "", sentAt: now.toISOString() }, now);
     log(row, "sent", "found_in_sent", now);
-    return;
+    return null;
   }
 
   row = update(rows, index, { status: "sending", attempts: String(attempts), scheduledAt: "" }, now);
@@ -110,11 +116,15 @@ function sendOne(rows: QueueRow[], index: number, gapRange: readonly [number, nu
     row = update(rows, index, { status: outcome.status, statusReason: outcome.reason }, now);
     log(row, outcome.status, cls, now);
     console.log(`send error ${row.id}: ${cls}`);
-    if (outcome.pause) pause(outcome.pause);
+    if (outcome.pause) {
+      pause(outcome.pause);
+      return outcome.pause;
+    }
   } finally {
     setNextSendAt(computeNextSendAt(now.getTime(), gapRange));
     SpreadsheetApp.flush();
   }
+  return null;
 }
 
 /** NFR09: interrupted sends become "sent" if found in Gmail Sent, else "uncertain". */

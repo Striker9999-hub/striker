@@ -24,6 +24,9 @@ export const STATUS_REASONS = {
   stuckSending: "interrupted while sending; not found in Sent",
   contentChanged: "content_changed", // subject/body no longer match what was approved
   sheetsError: "sheets_error_value", // subject/body is a Sheets error such as #ERROR!
+  removedByUser: "removed by user", // M7: Remove on the Campaign page
+  resolvedNotSent: "resolved: not sent", // M7: an uncertain row the user marked not sent
+  retryRequested: "retry requested", // M7: a failed row queued again; Gmail Sent is checked first
 } as const;
 
 export type StatusReason = (typeof STATUS_REASONS)[keyof typeof STATUS_REASONS];
@@ -56,7 +59,18 @@ export type ApiAction =
   | "addExclusion"
   | "pushSettings"
   | "sendTestEmail"
-  | "checkContacts";
+  | "checkContacts"
+  // M7 (sender 1.4.0)
+  | "listQueue"
+  | "getQueueItem"
+  | "removeQueued"
+  | "restoreQueued"
+  | "editQueued"
+  | "retryFailed"
+  | "checkSent"
+  | "resolveUncertain"
+  | "recordOutcome"
+  | "syncBounces";
 
 export interface ApiRequest {
   secret: string;
@@ -112,6 +126,8 @@ export interface SenderStatus {
   needsAuthorization?: boolean;
   /** Latest test email Gmail accepted (SendLog "sent"), or null (since 1.2.0; missing before). */
   lastTestEmailAt?: string | null;
+  /** ALERT_EMAIL: email the owner when the sender pauses itself (since 1.4.0; missing before). */
+  alertEmail?: boolean;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */
@@ -153,4 +169,73 @@ export interface CheckContactsResult {
 export interface AddExclusionResult {
   value: string;
   skipped: number;
+}
+
+// ---------------------------------------------------------------------------
+// M7: campaign controls and outcomes (sender 1.4.0).
+
+/** A Queue row without its body, as listQueue returns it. */
+export interface QueueItemView {
+  id: string;
+  campaignId: string;
+  batchId: string;
+  approvedAt: string;
+  to: string;
+  recipientTimeZone: string;
+  subject: string;
+  status: QueueStatus | string;
+  statusReason: string;
+  attempts: string;
+  scheduledAt: string;
+  sentAt: string;
+  updatedAt: string;
+}
+
+/** getQueueItem: one row with its body. */
+export interface QueueItemFull extends QueueItemView {
+  body: string;
+}
+
+/** FR27 outcomes, lowest first; "bounced" is recorded by the sender or the user (M7 §8). */
+export const OUTCOMES = ["replied", "positive", "interview", "opted_out", "bounced"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** Current outcomes of one address (last action per outcome wins). */
+export interface ContactOutcomes {
+  /** Normalised address. */
+  to: string;
+  outcomes: Outcome[];
+  /** Time of the latest change. */
+  at: string;
+}
+
+export interface ListQueueResult {
+  items: QueueItemView[];
+  outcomes: ContactOutcomes[];
+}
+
+export interface RecordOutcomePayload {
+  to: string;
+  outcome: Outcome;
+  action: "add" | "remove";
+  campaignId?: string;
+  /** opted_out only: also add "@domain" to the do-not-contact list (C11). */
+  blockDomain?: boolean;
+}
+
+export interface RecordOutcomeResult {
+  outcomes: ContactOutcomes;
+  /** Exclusions added (address, and "@domain" when asked). */
+  excluded: string[];
+  /** Pending rows skipped because of those exclusions. */
+  skipped: number;
+}
+
+export interface CheckSentResult {
+  found: boolean;
+}
+
+export interface SyncBouncesResult {
+  /** Addresses newly recorded as bounced. */
+  added: string[];
 }

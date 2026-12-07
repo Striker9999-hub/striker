@@ -697,7 +697,8 @@ describe("M2.1 fixes (deployed since @4, kept as regression tests)", () => {
         rt.now += MIN;
         rt.call("strikerTick");
       }
-      return { paused: rt.props.get("PAUSE_REASON") ?? "", sent: rt.sent.length };
+      // Since 1.4.0 the owner also gets a pause alert (M7 C12); count campaign emails only.
+      return { paused: rt.props.get("PAUSE_REASON") ?? "", sent: rt.sent.filter((m) => m.to !== rt.me).length };
     }
 
     const suffixed = (to: string) => `Delivery to ${to}.au failed: domain not found`;
@@ -894,7 +895,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.3.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.3.0",
+        version: "1.4.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -931,6 +932,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.3.0; kept as regression tests)", (
             gapRangeMinutes: [5, 9],
             sendWindow: { days: [2, 5], start: "09:00", end: "12:30", fallbackTimeZone: "Asia/Tokyo" },
           },
+          alertEmail: true, // since 1.4.0 (M7 C12)
         },
       });
       expect(setting(rt, "DAILY_SENDS")).toBe("12"); // the first row with the key
@@ -1141,7 +1143,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.3.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.4.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1260,5 +1262,234 @@ describe("1.3.0: checkContacts (deployed 5 Dec 2026, kept as regression tests)",
     expect(withoutLogs()).toBe(before);
     // Logs hold only counts, never an address.
     expect(rt.logs.slice(logCount)).toEqual(["checked contacts: 2 matches"]);
+  });
+});
+
+describe("1.4.0: campaign controls and outcomes (M7, not yet deployed)", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const logCodes = (rt: GasRuntime) => rt.sheet("SendLog")!.data.slice(1).map((r) => `${r[3]}:${r[4]}`);
+  const status = (rt: GasRuntime, id: string) => rt.queueRows().find((r) => r.id === id)!;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+
+  /** Mon 10:00 New York, DEV_MODE off, the given items queued. */
+  function ready(code: string, items = [item("a", "a@x.example"), item("b", "b@x.example", { campaignId: "c2" })]): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 21 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items }).ok).toBe(true);
+    return rt;
+  }
+
+  function tickUntil(rt: GasRuntime, done: () => boolean, max = 30) {
+    for (let i = 0; i < max && !done(); i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+  }
+
+  it("the deployed 1.3.0 doesn't know the new actions; 1.4.0 reports its version and ALERT_EMAIL", () => {
+    const old = ready(REFERENCE_RAW);
+    for (const a of ["listQueue", "getQueueItem", "removeQueued", "restoreQueued", "editQueued", "retryFailed", "checkSent", "resolveUncertain", "recordOutcome", "syncBounces"]) {
+      expect(call(old, a, { id: "a" })).toEqual({ ok: false, error: "unknown_action" });
+    }
+    const rt = ready(rebuilt);
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.4.0", alertEmail: true });
+    expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
+    expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
+  });
+
+  it("listQueue returns rows without bodies, without the lock; getQueueItem returns one body", () => {
+    const rt = ready(rebuilt);
+    rt.lockAvailable = false;
+    const list = call(rt, "listQueue").data;
+    expect(list.outcomes).toEqual([]);
+    expect(list.items.map((i: any) => [i.id, i.campaignId, i.to, i.status])).toEqual([
+      ["a", "c1", "a@x.example", "queued"],
+      ["b", "c2", "b@x.example", "queued"],
+    ]);
+    expect(list.items[0]).not.toHaveProperty("body");
+    expect(list.items[0]).not.toHaveProperty("contentHash");
+    expect(call(rt, "getQueueItem", { id: "a" }).data).toMatchObject({ id: "a", body: body("a") });
+    expect(call(rt, "getQueueItem", { id: "zz" })).toEqual({ ok: false, error: "not_found" });
+    expect(call(rt, "getQueueItem", {})).toEqual({ ok: false, error: "invalid_id" });
+    expect(call(rt, "removeQueued", { id: "a" })).toEqual({ ok: false, error: "busy" }); // changes need the lock
+  });
+
+  it("Remove skips a queued email; Restore brings it back unless excluded; a sent one can't be removed", () => {
+    const rt = ready(rebuilt);
+    expect(call(rt, "removeQueued", { id: "a" }).data).toMatchObject({ status: "skipped", statusReason: "removed by user" });
+    tickUntil(rt, () => toOthers(rt).length >= 1);
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["b@x.example"]);
+    expect(call(rt, "removeQueued", { id: "b" })).toEqual({ ok: false, error: "not_pending" });
+    expect(call(rt, "restoreQueued", { id: "b" })).toEqual({ ok: false, error: "not_restorable" });
+    expect(call(rt, "restoreQueued", { id: "a" }).data).toMatchObject({ status: "queued", statusReason: "" });
+    tickUntil(rt, () => toOthers(rt).length >= 2);
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["b@x.example", "a@x.example"]);
+    expect(logCodes(rt)).toEqual(expect.arrayContaining(["skipped:removed by user", "queued:restored"]));
+
+    const rt2 = ready(rebuilt);
+    call(rt2, "cancel", { campaignId: "c1" });
+    call(rt2, "addExclusion", { value: "a@x.example" });
+    expect(call(rt2, "restoreQueued", { id: "a" })).toEqual({ ok: false, error: "excluded" });
+  });
+
+  it("Edit re-approves the new text, which is what gets sent; bad text and the recipient are refused", () => {
+    const rt = ready(rebuilt);
+    const before = status(rt, "a");
+    expect(call(rt, "editQueued", { id: "a", subject: "Hi", body: "No opt-out here" })).toEqual({ ok: false, error: "missing_opt_out" });
+    expect(status(rt, "a")).toEqual(before);
+    rt.now += MIN;
+    const r = call(rt, "editQueued", { id: "a", subject: "  New subject ", body: body("a", " Edited."), to: "evil@x.example" });
+    expect(r.data).toMatchObject({ to: "a@x.example", subject: "New subject", status: "queued", approvedAt: new Date(rt.now).toISOString() });
+    tickUntil(rt, () => toOthers(rt).length >= 1);
+    expect(toOthers(rt)[0]).toMatchObject({ to: "a@x.example", subject: "New subject", body: body("a", " Edited.") });
+    expect(logCodes(rt)).toContain("queued:edited");
+    expect(logCodes(rt)).not.toContain("skipped:content_changed");
+    expect(call(rt, "editQueued", { id: "a", subject: "x", body: body("a") })).toEqual({ ok: false, error: "not_pending" });
+  });
+
+  it("Retry queues a failed email again and checks Gmail Sent first; an invalid recipient can't be retried", () => {
+    const rt = ready(rebuilt, [item("t", "t@x.example"), item("i", "i@x.example")]);
+    rt.sendBehaviours.push(
+      { kind: "throw", message: "Service unavailable" },
+      { kind: "throw", message: "Service unavailable" },
+      { kind: "throw", message: "Service unavailable" },
+      { kind: "throw", message: "Invalid email: i@x.example" },
+    );
+    tickUntil(rt, () => status(rt, "i").status === "failed", 60);
+    expect(status(rt, "t")).toMatchObject({ status: "failed", statusReason: "temporary errors: retries exhausted" });
+    expect(status(rt, "i")).toMatchObject({ status: "failed", statusReason: "invalid recipient" });
+    expect(call(rt, "retryFailed", { id: "i" })).toEqual({ ok: false, error: "not_retryable" });
+    expect(call(rt, "retryFailed", { id: "t" }).data).toMatchObject({ status: "queued", statusReason: "retry requested", attempts: "0" });
+    // It did go out after all: found in Sent, never sent twice.
+    rt.addSent("t@x.example", status(rt, "t").subject);
+    const sentBefore = rt.sent.length;
+    tickUntil(rt, () => status(rt, "t").status === "sent");
+    expect(rt.sent.length).toBe(sentBefore);
+    expect(logCodes(rt)).toEqual(expect.arrayContaining(["queued:retry", "sent:found_in_sent"]));
+  });
+
+  it("a retried email that isn't in Sent is sent once", () => {
+    const rt = ready(rebuilt, [item("t", "t@x.example")]);
+    rt.sendBehaviours.push(...Array.from({ length: 3 }, () => ({ kind: "throw" as const, message: "Service unavailable" })));
+    tickUntil(rt, () => status(rt, "t").status === "failed", 60);
+    call(rt, "retryFailed", { id: "t" });
+    tickUntil(rt, () => status(rt, "t").status === "sent");
+    expect(toOthers(rt).filter((m) => m.to === "t@x.example").length).toBe(1);
+  });
+
+  it("an uncertain email is checked in Sent and resolved by the user, without counting again", () => {
+    const rt = ready(rebuilt, [item("u", "u@x.example"), item("v", "v@x.example")]);
+    rt.sendBehaviours.push({ kind: "throw", message: "Something odd" }, { kind: "throw", message: "Something odd" });
+    tickUntil(rt, () => status(rt, "v").status === "uncertain", 60);
+    expect(status(rt, "u").status).toBe("uncertain");
+    expect(call(rt, "checkSent", { id: "u" }).data).toEqual({ found: false });
+    rt.addSent("u@x.example", status(rt, "u").subject);
+    expect(call(rt, "checkSent", { id: "u" }).data).toEqual({ found: true });
+    const today = call(rt, "getStatus").data.sentToday;
+    expect(call(rt, "resolveUncertain", { id: "u", as: "maybe" })).toEqual({ ok: false, error: "invalid_resolution" });
+    expect(call(rt, "resolveUncertain", { id: "u", as: "sent" }).data).toMatchObject({ status: "sent" });
+    expect(call(rt, "resolveUncertain", { id: "v", as: "skipped" }).data).toMatchObject({ status: "skipped", statusReason: "resolved: not sent" });
+    expect(call(rt, "resolveUncertain", { id: "v", as: "sent" })).toEqual({ ok: false, error: "not_uncertain" });
+    expect(call(rt, "getStatus").data.sentToday).toBe(today);
+    expect(logCodes(rt)).toEqual(expect.arrayContaining(["resolved:resolved_sent", "resolved:resolved_skipped"]));
+  });
+
+  it("outcomes: implied levels, opt-out excludes (optionally the domain) and skips pending email, unmarking keeps the exclusion", () => {
+    const rt = ready(rebuilt, [item("a", "a@x.example"), item("a2", "A@x.example", { campaignId: "c2" }), item("z", "z@x.example", { campaignId: "c3" })]);
+    rt.setQueueCell(0, "status", "sent");
+    const rec = (p: Record<string, unknown>) => call(rt, "recordOutcome", p);
+    expect(rec({ to: "a@x.example", outcome: "interview", action: "add" }).data.outcomes.outcomes).toEqual(["replied", "positive", "interview"]);
+    expect(rec({ to: "a@x.example", outcome: "replied", action: "remove" }).data.outcomes.outcomes).toEqual([]);
+    expect(rec({ to: "a@x.example", outcome: "positive", action: "add" }).data.outcomes.outcomes).toEqual(["replied", "positive"]);
+    const out = rec({ to: " A@X.example ", outcome: "opted_out", action: "add", blockDomain: true }).data;
+    expect(out).toMatchObject({ excluded: ["a@x.example", "@x.example"], skipped: 2 });
+    expect(status(rt, "a2")).toMatchObject({ status: "skipped", statusReason: "excluded" });
+    expect(status(rt, "z")).toMatchObject({ status: "skipped", statusReason: "excluded" }); // same domain
+    expect(rec({ to: "a@x.example", outcome: "opted_out", action: "remove" }).data.outcomes.outcomes).toEqual(["replied", "positive"]);
+    // The Sheet stores "@x.example" as "'@x.example" (escaped, so it isn't read as a formula).
+    expect(rt.sheet("Exclusions")!.data.slice(1).map((r) => r[0])).toEqual(["a@x.example", "'@x.example"]);
+    expect(rec({ to: "stranger@x.example", outcome: "replied", action: "add" })).toEqual({ ok: false, error: "not_found" });
+    expect(rec({ to: "a@x.example", outcome: "hired", action: "add" })).toEqual({ ok: false, error: "invalid_outcome" });
+    expect(rec({ to: "a@x.example", outcome: "replied", action: "toggle" })).toEqual({ ok: false, error: "invalid_action" });
+    expect(call(rt, "listQueue").data.outcomes).toEqual([{ to: "a@x.example", outcomes: ["replied", "positive"], at: expect.any(String) }]);
+    expect(rt.logs.join("\n")).not.toContain("a@x.example");
+  });
+
+  it("syncBounces records each bounced recipient once and excludes them", () => {
+    const rt = ready(rebuilt, [item("a", "a@x.example"), item("b", "b@x.example"), item("c", "c@x.example", { campaignId: "c9" })]);
+    tickUntil(rt, () => toOthers(rt).length >= 2, 30);
+    rt.addBounce("Address not found: <a@x.example>.");
+    expect(call(rt, "syncBounces").data).toEqual({ added: ["a@x.example"] });
+    expect(call(rt, "syncBounces").data).toEqual({ added: [] });
+    expect(call(rt, "listQueue").data.outcomes).toEqual([{ to: "a@x.example", outcomes: ["bounced"], at: expect.any(String) }]);
+    expect(rt.sheet("Outcomes")!.data.slice(1).map((r) => [r[1], r[2], r[3], r[4], r[5]])).toEqual([["a@x.example", "c1", "bounced", "add", "auto"]]);
+    expect(rt.sheet("Exclusions")!.data.slice(1).map((r) => r[0])).toEqual(["a@x.example"]);
+  });
+
+  describe("pause alert email (C12)", () => {
+    /** Sends 3, bounces all 3, then ticks until the bounce pause. */
+    function bouncePause(rt: GasRuntime) {
+      tickUntil(rt, () => toOthers(rt).length >= 3, 30);
+      for (const m of toOthers(rt)) rt.addBounce(`Address not found: ${m.to}.`);
+      tickUntil(rt, () => rt.props.get("PAUSE_REASON") === "bounces", 10);
+      expect(rt.props.get("PAUSE_REASON")).toBe("bounces");
+    }
+    const four = () => ["r1", "r2", "r3", "r4", "r5", "r6", "r7"].map((id) => item(id, `${id}@bounce.example`));
+    const alerts = (rt: GasRuntime) => rt.sent.filter((m) => m.subject === "Striker paused sending");
+
+    it("emails only the owner, once per pause, counted toward the cap, outside the bounce check", () => {
+      const rt = ready(rebuilt, four());
+      bouncePause(rt);
+      expect(alerts(rt)).toHaveLength(1);
+      expect(alerts(rt)[0]).toMatchObject({ to: rt.me });
+      expect(alerts(rt)[0]!.body).toContain(OPT_OUT_LINE);
+      expect(alerts(rt)[0]!.body).not.toContain("bounce.example");
+      expect(logCodes(rt)).toEqual(expect.arrayContaining(["sending:pause_alert", "sent:pause_alert"]));
+      expect(call(rt, "getStatus").data.sentToday).toBe(4);
+      tickUntil(rt, () => false, 20);
+      expect(alerts(rt)).toHaveLength(1);
+      // A new pause after resuming gets its own alert (bounces newer than the resume).
+      call(rt, "resume");
+      rt.now += MIN;
+      rt.addBounce("Address not found: r1@bounce.example, r2@bounce.example, r3@bounce.example.");
+      tickUntil(rt, () => rt.props.get("PAUSED") === "true", 30);
+      expect(rt.props.get("PAUSE_REASON")).toBe("bounces");
+      expect(alerts(rt)).toHaveLength(2);
+    });
+
+    it("is not sent when ALERT_EMAIL is FALSE, after a user pause, or when the cap is reached", () => {
+      const off = ready(rebuilt, four());
+      expect(call(off, "pushSettings", { alertEmail: false }).data.alertEmail).toBe(false);
+      expect(call(off, "getStatus").data.alertEmail).toBe(false);
+      bouncePause(off);
+      expect(alerts(off)).toHaveLength(0);
+
+      const user = ready(rebuilt, four());
+      call(user, "pause");
+      tickUntil(user, () => false, 10);
+      expect(alerts(user)).toHaveLength(0);
+
+      // The 4th email hits Gmail's quota and is the 4th send today: the cap of 4 is reached.
+      const capped = ready(rebuilt, four());
+      capped.setSetting("DAILY_SENDS", "4");
+      capped.sendBehaviours.push({ kind: "ok" }, { kind: "ok" }, { kind: "ok" }, { kind: "throw", message: "Service invoked too many times for one day: email." });
+      tickUntil(capped, () => capped.props.get("PAUSED") === "true", 40);
+      expect(capped.props.get("PAUSE_REASON")).toBe("quota");
+      expect(alerts(capped)).toHaveLength(0);
+      expect(capped.logs).toContain("pause alert: cap reached, not sent");
+    });
+
+    it("follows a quota pause; a failed alert is logged uncertain and not retried", () => {
+      const rt = ready(rebuilt, four());
+      rt.sendBehaviours.push({ kind: "throw", message: "Service invoked too many times for one day: email." }, { kind: "throw", message: "Service invoked too many times" });
+      tickUntil(rt, () => rt.props.get("PAUSED") === "true", 10);
+      expect(rt.props.get("PAUSE_REASON")).toBe("quota");
+      expect(logCodes(rt)).toEqual(expect.arrayContaining(["queued:quota", "sending:pause_alert", "uncertain:pause_alert"]));
+      tickUntil(rt, () => false, 10);
+      expect(logCodes(rt).filter((c) => c.endsWith("pause_alert"))).toHaveLength(2);
+    });
   });
 });

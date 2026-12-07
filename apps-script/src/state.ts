@@ -8,6 +8,8 @@ const KEY = {
   pauseReason: "PAUSE_REASON",
   nextSendAt: "NEXT_SEND_AT",
   bounceAckAt: "BOUNCE_ACK_AT",
+  pausedAt: "PAUSED_AT",
+  alertedPauseAt: "ALERTED_PAUSE_AT",
 } as const;
 
 const PAUSE_REASONS: readonly string[] = ["user", "quota", "auth", "bounces"] satisfies PauseReason[];
@@ -42,7 +44,18 @@ export function getPauseReason(): PauseReason | null {
 }
 
 export function pause(reason: PauseReason): void {
-  props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason });
+  props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason, [KEY.pausedAt]: String(Date.now()) });
+}
+
+/**
+ * M7 C12: claims the alert for the current pause; false when it was already
+ * claimed, so a pause gets at most one alert email.
+ */
+export function claimPauseAlert(): boolean {
+  const at = props().getProperty(KEY.pausedAt);
+  if (at === null || props().getProperty(KEY.alertedPauseAt) === at) return false;
+  props().setProperty(KEY.alertedPauseAt, at);
+  return true;
 }
 
 /** FR22: the gap restarts after a resume; bounces seen so far are acknowledged. */

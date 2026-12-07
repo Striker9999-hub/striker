@@ -1,6 +1,6 @@
 # M7 – Campaign controls and outcomes: design
 
-Status: **proposed 7 Dec 2026**, decisions open (§13: C1–C14).
+Status: **decided 7 Dec 2026** (§13: C1–C14; C11 and C12 changed from the proposal).
 Covers FR21 (controls), FR24 (protective pause, surfaced), FR25 (status and
 recovery), FR26 (exclusions, as far as outcomes touch them), FR27
 (outcomes) and NFR21 (clear controls). Builds on M3 (sender, status), M4
@@ -217,38 +217,29 @@ with 1.3.0 (those actions exist).
   queued email and receive the edited text, remove, resolve a forced
   uncertain row, mark opted out → exclusion → pending row skipped.
 
-## 13. Decisions to make
+## 13. Decisions (7 Dec 2026)
 
-- **C1 – Pause scope:** account-wide pause (recommended; matches the
-  per-account gap and cap) vs per-campaign pause (sender change, more UI).
-- **C2 – Where outcomes live:** Sheet Outcomes tab (recommended: durable,
-  sender can use it in M8) vs `chrome.storage.local` only.
-- **C3 – Campaign page:** new full tab (recommended) vs a section on the
-  Drafts page.
-- **C4 – Edit scope:** subject and body only; recipient never (recommended)
-  vs allowing a corrected address (would bypass the contact checks).
-- **C5 – Retry an invalid recipient:** not offered; redraft instead
-  (recommended) vs retry as is.
-- **C6 – Restore:** allow restoring cancelled / removed emails while the
-  campaign exists (recommended) vs removal is final.
-- **C7 – Uncertain:** mark sent / mark not sent only (recommended) vs also
-  "send again" after a Sent check finds nothing (small duplicate risk).
-- **C8 – Implied outcomes:** Interview ⇒ Positive ⇒ Replied (recommended)
-  vs independent flags.
-- **C9 – Unmarking an opt-out:** removes the outcome, keeps the exclusion
-  (recommended) vs removes both.
-- **C10 – Bounced addresses:** auto-recorded and added to exclusions
-  (recommended) vs recorded only.
-- **C11 – Opt-out scope:** the address only (recommended) vs offering the
-  whole @domain.
-- **C12 – Alerts on protective pause:** shown when a Striker page is open,
-  plus the extension icon badge when the side panel has seen it
-  (recommended; no new permission) vs also an email to yourself from the
-  sender (counts toward Gmail's daily quota, not the 40 cap).
-- **C13 – Refresh:** every 60 s while a page is visible (recommended) vs
-  manual "Refresh" only.
-- **C14 – Remove vs cancel wording:** "Remove" for one email, "Cancel
-  campaign" for all pending in a campaign (recommended).
+- **C1:** pause/resume is account-wide; cancel is per campaign.
+- **C2:** outcomes live in a new Sheet tab, Outcomes (append-only).
+- **C3:** a new full-tab Campaign page.
+- **C4:** Edit changes subject and body only, never the recipient.
+- **C5:** no retry for an invalid recipient; correct the contact and redraft.
+- **C6:** cancelled and removed emails can be restored.
+- **C7:** uncertain rows: Mark sent or Mark not sent only; no "send again".
+- **C8:** Interview ⇒ Positive ⇒ Replied.
+- **C9:** unmarking an opt-out keeps the exclusion.
+- **C10:** bounced addresses are recorded and added to exclusions.
+- **C11 (changed):** an opt-out blocks that address; the confirmation offers
+  an optional "Also block @domain" checkbox, off by default.
+- **C12 (changed):** alerts on a protective pause: the icon badge and Striker
+  pages, **and** an optional email from the sender to the account owner.
+  Setting `ALERT_EMAIL`, on by default; at most one email per pause; the
+  recipient is fixed by the sender (the owner, never anyone else, like the
+  test email); it counts toward the daily cap and is logged in SendLog
+  (code `pause_alert`), left out of the bounce check. When the cap is
+  already reached it isn't sent, and the pause still shows in the extension.
+- **C13:** refresh every 60 s while a Striker page is visible.
+- **C14:** "Remove" for one email, "Cancel campaign" for a campaign.
 
 ## 14. Plan
 

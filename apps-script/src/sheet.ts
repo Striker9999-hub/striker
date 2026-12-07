@@ -9,6 +9,7 @@ import {
   arrayToRow,
   rowToArray,
 } from "./logic/rows";
+import { OUTCOME_COLUMNS, type OutcomeEntry } from "./logic/outcomes";
 import { DEFAULT_SETTINGS_ROWS } from "./logic/settings";
 
 type Sheet = GoogleAppsScript.Spreadsheet.Sheet;
@@ -18,6 +19,7 @@ export const TABS = {
   log: "SendLog",
   exclusions: "Exclusions",
   settings: "Settings",
+  outcomes: "Outcomes",
 } as const;
 
 const HEADERS: Record<string, readonly string[]> = {
@@ -25,6 +27,7 @@ const HEADERS: Record<string, readonly string[]> = {
   [TABS.log]: LOG_COLUMNS,
   [TABS.exclusions]: EXCLUSION_COLUMNS,
   [TABS.settings]: SETTINGS_COLUMNS,
+  [TABS.outcomes]: OUTCOME_COLUMNS,
 };
 
 /** Only the newest log rows are read (enough for the cap and bounce checks). */
@@ -117,6 +120,15 @@ export function readExclusions(): string[] {
 export function appendExclusion(value: string, source: string, nowIso: string): void {
   const sheet = tab(TABS.exclusions);
   writeRows(sheet, sheet.getLastRow() + 1, [[value, nowIso, source]]);
+}
+
+export function readOutcomes(): OutcomeEntry[] {
+  return readBody(tab(TABS.outcomes), OUTCOME_COLUMNS.length).map((v) => arrayToRow(OUTCOME_COLUMNS, v));
+}
+
+export function appendOutcomes(entries: readonly OutcomeEntry[]): void {
+  const sheet = tab(TABS.outcomes);
+  writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(OUTCOME_COLUMNS, e)));
 }
 
 /** Settings tab as key → value. The first occurrence of a key wins. */

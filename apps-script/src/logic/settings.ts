@@ -35,12 +35,20 @@ export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string, string])
   ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
   ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
   ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."],
+  ["ALERT_EMAIL", "TRUE", "TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit."],
 ];
 
 export interface Settings {
   send: SendSettings;
   devMode: boolean;
   allowlist: ReadonlySet<string>;
+  /** M7 C12: on unless the cell says FALSE (missing on Sheets set up before 1.4.0). */
+  alertEmail: boolean;
+}
+
+/** ALERT_EMAIL is on unless it clearly says off. */
+export function isAlertEmailOn(value: string | undefined): boolean {
+  return !/^\s*(false|no|off|0)\s*$/i.test(value ?? "");
 }
 
 function num(value: string | undefined): number | undefined {
@@ -71,6 +79,7 @@ export function parseSettings(values: Readonly<Record<string, string | undefined
     }),
     devMode: isDevModeOn(values.DEV_MODE),
     allowlist: parseAllowlist(values.DEV_ALLOWLIST),
+    alertEmail: isAlertEmailOn(values.ALERT_EMAIL),
   };
 }
 

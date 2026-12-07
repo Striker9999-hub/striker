@@ -98,15 +98,20 @@ type Validated = Record<string, unknown> & {
   recipientTimeZone: string;
 };
 
-interface ItemProblem {
+export interface ItemProblem {
   code: string;
   message?: string;
 }
 
 function itemProblem(item: Record<string, unknown>): ItemProblem | null {
+  if (!isId(item.campaignId)) return { code: "invalid_campaign_id" };
+  if (!isValidEmail(item.to)) return { code: "invalid_recipient" };
+  return contentProblem(item);
+}
+
+/** Subject and body checks, shared by addToQueue and editQueued (M7 §5). */
+export function contentProblem(item: Record<string, unknown>): ItemProblem | null {
   const code = (c: string): ItemProblem => ({ code: c });
-  if (!isId(item.campaignId)) return code("invalid_campaign_id");
-  if (!isValidEmail(item.to)) return code("invalid_recipient");
   if (typeof item.subject !== "string" || item.subject.trim() === "" || /[\r\n]/.test(item.subject)) {
     return code("invalid_subject");
   }
