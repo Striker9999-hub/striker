@@ -58,6 +58,17 @@ export interface ContactList {
   defaultTimeZone?: string;
   counts: { imported: number; warned: number; rejected: number };
   sheetCheck: { state: SheetCheckState; checked: number; at?: string };
+  /**
+   * Left out of the campaign being prepared, with its contacts' ticks kept
+   * for later. Absent = in. A contact is in a campaign only when ticked and
+   * its list isn't left out (`inCampaign`).
+   */
+  leftOut?: true;
+}
+
+/** The one rule for who is picked for campaigns: ticked, and the list isn't left out. */
+export function inCampaign(x: { list: Pick<ContactList, "leftOut">; contact: Pick<Contact, "selected"> }): boolean {
+  return x.contact.selected && !x.list.leftOut;
 }
 
 /** Raised when the browser refuses the write (storage full). */
@@ -107,6 +118,7 @@ function parseList(v: unknown): ContactList | null {
     ...(defaultTimeZone ? { defaultTimeZone } : {}),
     counts: { imported: num(counts.imported), warned: num(counts.warned), rejected: num(counts.rejected) },
     sheetCheck: isString(sc.at) ? { state, checked: num(sc.checked), at: sc.at } : { state, checked: num(sc.checked) },
+    ...(v.leftOut === true ? { leftOut: true as const } : {}),
   };
 }
 
@@ -248,30 +260,34 @@ export async function setSelected(listId: string, contactIds: readonly string[],
   return contacts;
 }
 
+/** Puts a list in or out of the campaign being prepared; its contacts' ticks never change. */
+export async function setListInCampaign(listId: string, on: boolean): Promise<void> {
+  const lists = (await loadLists()).map((l) => {
+    if (l.id !== listId) return l;
+    const { leftOut: _, ...rest } = l;
+    return on ? rest : { ...rest, leftOut: true as const };
+  });
+  await write({ [LISTS_KEY]: lists });
+}
+
 /**
- * "Start a campaign with this list": this list is in and every other list is
- * out. Within the list the user's own ticks stay; if none are ticked, the
- * import defaults come back (everyone except excluded and already contacted
- * addresses). Excluded contacts are never selected. Returns how many are
- * selected in the list.
+ * "Start a campaign with this list": this list is in, every other list is
+ * left out, and their ticks stay saved for later. Within the list the
+ * user's own ticks stay; if none are ticked, the import defaults come back
+ * (everyone except excluded and already contacted addresses). Excluded
+ * contacts are never selected. Returns how many are picked.
  */
 export async function startCampaignWithList(listId: string): Promise<number> {
   const lists = await loadLists();
-  const changes: Record<string, Contact[]> = {};
-  let picked = 0;
-  for (const l of lists) {
-    const contacts = await loadContacts(l.id);
-    if (l.id === listId) {
-      const anyTicked = contacts.some((c) => c.selected && !c.sheet?.excluded);
-      const next = contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && (anyTicked ? c.selected : !c.sheet?.prior) }));
-      picked = next.filter((c) => c.selected).length;
-      changes[contactsKey(l.id)] = next;
-    } else if (contacts.some((c) => c.selected)) {
-      changes[contactsKey(l.id)] = contacts.map((c) => ({ ...c, selected: false }));
-    }
-  }
-  await write(changes);
-  return picked;
+  const contacts = await loadContacts(listId);
+  const anyTicked = contacts.some((c) => c.selected && !c.sheet?.excluded);
+  const next = anyTicked ? contacts : contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && !c.sheet?.prior }));
+  const updated = lists.map((l) => {
+    const { leftOut: _, ...rest } = l;
+    return l.id === listId ? rest : { ...rest, leftOut: true as const };
+  });
+  await write({ [LISTS_KEY]: updated, ...(anyTicked ? {} : { [contactsKey(listId)]: next }) });
+  return next.filter((c) => c.selected).length;
 }
 
 /**

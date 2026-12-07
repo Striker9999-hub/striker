@@ -2,21 +2,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState, Icon } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
-import { setSelected } from "@/utils/contacts";
+import { setListInCampaign, setSelected } from "@/utils/contacts";
 import { LEFT_OUT_LABELS } from "@/utils/draftRouting";
 import { leftOut, loadCampaignData, plural, routedContacts, type CampaignData } from "./campaignData";
 
-function ListBox({ name, count, selected, onChange }: { name: string; count: number; selected: number; onChange: (on: boolean) => void }) {
+/**
+ * A list's box: ticked when the list is in this campaign. Unticking leaves
+ * the list out and keeps its contacts' ticks for later; ticking it again
+ * brings those ticks back (or ticks everyone, if none were ticked).
+ */
+function ListBox({ name, count, selected, out, onChange }: { name: string; count: number; selected: number; out: boolean; onChange: (on: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
+  const on = !out && selected > 0;
   useEffect(() => {
-    if (ref.current) ref.current.indeterminate = selected > 0 && selected < count;
-  }, [selected, count]);
+    if (ref.current) ref.current.indeterminate = on && selected < count;
+  }, [on, selected, count]);
   return (
     <label className="hstack" style={{ flex: 1 }}>
-      <input ref={ref} type="checkbox" checked={count > 0 && selected === count} onChange={(e) => onChange(e.target.checked)} aria-label={`Use ${name}`} />
+      <input ref={ref} type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={`Use ${name}`} />
       <span>
         <strong>{name}</strong>
-        <span className="muted"> · {selected === count ? plural(count, "contact") : `${selected} of ${count} contacts`}</span>
+        <span className="muted">
+          {" · "}
+          {out ? `left out (${selected} of ${count} ticked, kept for later)` : selected === count ? plural(count, "contact") : `${selected} of ${count} contacts`}
+        </span>
       </span>
     </label>
   );
@@ -65,12 +74,20 @@ export function ContactsStep() {
                   name={l.name}
                   count={mine.length}
                   selected={mine.filter((x) => x.contact.selected).length}
+                  out={!!l.leftOut}
                   onChange={(on) =>
-                    void setSelected(
-                      l.id,
-                      mine.map((x) => x.contact.id),
-                      on,
-                    ).then(refresh)
+                    void (async () => {
+                      await setListInCampaign(l.id, on);
+                      // Ticking a list with nobody ticked ticks everyone who can get an email.
+                      if (on && !mine.some((x) => x.contact.selected)) {
+                        await setSelected(
+                          l.id,
+                          mine.map((x) => x.contact.id),
+                          true,
+                        );
+                      }
+                      await refresh();
+                    })()
                   }
                 />
                 <a href={`#${ROUTES.contacts}`}>Pick contacts</a>

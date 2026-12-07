@@ -16,6 +16,8 @@ import {
   rememberMapping,
   saveNewList,
   saveSheetCheck,
+  inCampaign,
+  setListInCampaign,
   setSelected,
   startCampaignWithList,
   withDefaultZone,
@@ -131,7 +133,7 @@ describe("selection, deletion and delete-all", () => {
     expect((await loadContacts(list.id)).map((c) => c.selected)).toEqual([true, false]);
   });
 
-  it("starts a campaign with one list: that list in, the others out; own ticks kept, defaults when none", async () => {
+  it("starts a campaign with one list: that list in, the others left out with their ticks kept; own ticks kept, defaults when none", async () => {
     const sheet = new Map<string, SheetInfo>([
       ["x@acme.com", { excluded: true }],
       ["p@acme.com", { prior: "sent" }],
@@ -144,7 +146,12 @@ describe("selection, deletion and delete-all", () => {
     await setSelected(a.id, (await loadContacts(a.id)).map((c) => c.id), false);
     expect(await startCampaignWithList(a.id)).toBe(2);
     expect(await sel(a.id)).toEqual([true, true, false, false]);
-    expect(await sel(other.id)).toEqual([false]);
+    // B is left out, but its tick is kept for later.
+    expect(await sel(other.id)).toEqual([true]);
+    const lists = await loadLists();
+    expect(lists.map((l) => [l.name, l.leftOut ?? false])).toEqual([["A", false], ["B", true]]);
+    const picked = (await loadAllContacts()).filter(inCampaign).map((x) => x.contact.email);
+    expect(picked).toEqual(["a@acme.com", "b@acme.com"]);
 
     // The user's own ticks in A stay, including an already contacted person they chose; excluded never.
     const [ca, cb, , cp] = await loadContacts(a.id);
@@ -154,7 +161,13 @@ describe("selection, deletion and delete-all", () => {
     expect(await startCampaignWithList(a.id)).toBe(2);
     expect(await sel(a.id)).toEqual([true, false, false, true]);
     expect(ca).toBeTruthy();
-    expect(await sel(other.id)).toEqual([false]);
+    expect(await sel(other.id)).toEqual([true]);
+
+    // Putting B back in brings its saved tick back.
+    await setListInCampaign(other.id, true);
+    expect((await loadAllContacts()).filter(inCampaign).map((x) => x.contact.email)).toEqual(["a@acme.com", "p@acme.com", "o@beta.io"]);
+    await setListInCampaign(other.id, false);
+    expect((await loadLists()).find((l) => l.id === other.id)?.leftOut).toBe(true);
   });
 
   it("deletes one list and its contacts", async () => {

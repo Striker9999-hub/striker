@@ -6,7 +6,7 @@
 import { PageHeader } from "@/components/ui";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadAllContacts, openContactsPage } from "@/utils/contacts";
+import { inCampaign, loadAllContacts, openContactsPage } from "@/utils/contacts";
 import { batchLimit, LEFT_OUT_LABELS, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { runDrafting, runPersonalLines, toDraft, wantsLine, type DraftRunResult } from "@/utils/draftRun";
 import {
@@ -122,7 +122,7 @@ export function DraftsApp() {
       routed,
       records,
       batch,
-      hasContacts: all.some((x) => x.contact.selected),
+      hasContacts: all.some(inCampaign),
       sender: prefs?.yourName ?? "You",
       signature: prefs?.signature ?? "",
       optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,

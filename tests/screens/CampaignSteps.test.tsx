@@ -8,6 +8,7 @@ import { draftTransport } from "@/utils/drafting";
 import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
 import { templateUnresearchedItem } from "@/utils/draftStore";
 import { saveGeminiKey } from "@/utils/settings";
+import { loadAllContacts } from "@/utils/contacts";
 import { ContactsStep } from "@/screens/campaign/ContactsStep";
 import { PrepareStep } from "@/screens/campaign/PrepareStep";
 import { CampaignFlow, stepStates } from "@/screens/CampaignFlow";
@@ -86,6 +87,12 @@ describe("Contacts step", () => {
     await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
     await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("0emails"));
     expect(screen.getByText("Tick a list to continue.")).toBeTruthy();
+    // Unticking a list leaves it out; its contacts' ticks are kept, and ticking it again brings them back.
+    const leads = (await loadAllContacts()).filter((x) => x.list.name === "Leads");
+    expect(leads.every((x) => x.contact.selected)).toBe(true);
+    expect(screen.getByText(/left out \(3 of 3 ticked, kept for later\)/)).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("3emails"));
   });
 });
 

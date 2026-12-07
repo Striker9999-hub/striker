@@ -728,7 +728,8 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
         </div>
       </div>
       <p>
-        {contacts.length} contacts · {selectedCount} selected for campaigns · imported {formatShortDate(list.importedAt)}
+        {contacts.length} contacts · {selectedCount} selected for campaigns{list.leftOut ? " (list left out of the current campaign; ticks kept)" : ""} · imported{" "}
+        {formatShortDate(list.importedAt)}
         {list.fileName && ` from ${list.fileName}`}
       </p>
       <p className="muted">{sheetState(list)[1]}.</p>

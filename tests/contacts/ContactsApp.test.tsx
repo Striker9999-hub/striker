@@ -97,7 +97,9 @@ describe("contacts page", () => {
     expect(open).toHaveBeenCalledWith({ url: appUrl(ROUTES.current("prepare")) });
     const list = (await loadLists()).find((l) => l.name === "Fintech CTOs")!;
     expect((await loadContacts(list.id)).every((c) => c.selected)).toBe(true);
-    expect((await loadContacts(other.id)).map((c) => c.selected)).toEqual([false]);
+    // The other list is left out of this campaign; its ticks stay saved for later.
+    expect((await loadContacts(other.id)).map((c) => c.selected)).toEqual([true]);
+    expect((await loadLists()).find((l) => l.id === other.id)?.leftOut).toBe(true);
   });
 
   it("offers Start a campaign on a list's own page, or the campaign already in preparation", async () => {

@@ -8,7 +8,7 @@ import { formatFullDate } from "@/utils/dates";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findable, findTarget, wantsResearch } from "@/utils/campaignPlan";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { loadAllContacts, openContactsPage, type Contact, type ContactList } from "@/utils/contacts";
+import { inCampaign, loadAllContacts, openContactsPage, type Contact, type ContactList } from "@/utils/contacts";
 import { estimate, estimateText, loadBudget, loadUsage, nextReset, type Estimate, type Usage } from "@/utils/geminiUsage";
 import { HOLD_MESSAGES } from "@/utils/identity";
 import { companiesWithKeptPages } from "@/utils/researchPages";
@@ -110,7 +110,7 @@ export function ResearchApp() {
       loadFinds(),
       loadUseExactMatches(),
     ]);
-    const contacts = all.filter((x) => x.contact.selected);
+    const contacts = all.filter(inCampaign);
     const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];
     const companies = groupCompanies(contacts.map(toGroupable), overrides);
     const records: Record<string, CompanyResearch | null> = {};
