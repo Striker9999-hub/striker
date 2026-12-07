@@ -266,9 +266,10 @@ Queue, Outcomes and Exclusions. The extension only shows it.
   - its own window (Sat and Sun daytime, recipient's time zone; the FR23
     exception for this campaign type only);
   - a separate warm-note template;
-  - a softer opt-out line. That second opt-out wording is one the sender
-    accepts only on warm notes.
+  - ~~a softer opt-out line~~ **Decided 7 Dec 2026:** warm notes use the
+    same opt-out line as every other email (since sender 1.5.0 that line is
+    already soft: "If this isn't relevant, just let me know and I won't
+    follow up."). No second wording.
 - **"Fridays only" (F10)** applies to business follow-ups only.
-- The decisions for this part (window hours, the soft opt-out wording,
-  what happens when a weekend passes unsent) will be listed before the
-  sender part is built.
+- The decisions still open for this part (window hours, what happens when
+  a weekend passes unsent) will be listed before the sender part is built.
