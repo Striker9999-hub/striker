@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Striker icon: a yellow bolt striking through a white envelope. Flat colours, no text. -->
+  <rect width="128" height="128" rx="28" fill="#2563EB"/>
+  <!-- Envelope -->
+  <rect x="18" y="36" width="92" height="62" rx="9" fill="#FFFFFF"/>
+  <path d="M22 42 L64 72 L106 42" fill="none" stroke="#2563EB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Bolt, with a blue rim so it reads against the white envelope -->
+  <path d="M80 6 L38 70 L60 70 L46 122 L94 52 L71 52 L90 6 Z" fill="#FBBF24" stroke="#2563EB" stroke-width="7" stroke-linejoin="round" paint-order="stroke"/>
+</svg>

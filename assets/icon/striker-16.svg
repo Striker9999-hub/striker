@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- 16 px version: bigger bolt, thicker shapes, a darker rim so the bolt stays apart from the envelope. -->
+  <rect width="16" height="16" rx="3.5" fill="#2563EB"/>
+  <rect x="1" y="4" width="14" height="9" rx="1" fill="#FFFFFF"/>
+  <path d="M2 4.5 L8 9 L14 4.5" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M10 0 L3 9.5 L7 9.5 L5 16 L13 6 L9 6 L12 0 Z" fill="#FBBF24" stroke="#1E40AF" stroke-width="1" stroke-linejoin="miter" paint-order="stroke"/>
+</svg>

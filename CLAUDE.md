@@ -18,6 +18,9 @@ that each user deploys into their own Google account. Requirements live in
 - `apps-script/src/` – Apps Script sources. `logic/` is pure and unit-tested;
   `sheet.ts`, `state.ts`, `sender.ts`, `digest.ts` wrap Google services;
   `scheduler.ts` (1-minute tick) and `webapp.ts` (`doPost`) orchestrate.
+- `assets/icon/` – icon sources (`striker.svg`; `striker-16.svg`, simplified
+  for 16 px). `python3 scripts/build-icons.py` renders them to
+  `public/icon/<size>.png` (headless Chrome + Pillow); the PNGs are committed.
 - `scripts/build-gas.mjs` – bundles `apps-script/src/main.ts` into
   `apps-script/dist/Code.js` (esbuild IIFE `Striker` + global wrappers).
 - `reference/Code.js` – the bundle currently deployed (sender 1.4.0, deployed 7 Dec 2026).
