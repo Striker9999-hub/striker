@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import { formatConnectionCode } from "@/shared/connection";
 import { clampSendSettings } from "@/shared/limits";
 import type { SenderStatus } from "@/shared/types";
-import { transport } from "@/utils/sender";
+import { TIMEOUTS_MS, type SenderAction, transport } from "@/utils/sender";
 
 export const URL = "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec";
 export const SECRET = "0123456789abcdef".repeat(4);
@@ -39,7 +39,7 @@ export function fakeTransport(replies: Reply[], opts: { probe?: boolean } = {}) 
   const calls: { url: string; init: RequestInit; body: Record<string, unknown> | null }[] = [];
   const sleeps: number[] = [];
   const probes: string[] = [];
-  transport.timeoutMs = { getStatus: 20, pushSettings: 20, sendTestEmail: 20, checkContacts: 20, addExclusion: 20, addToQueue: 20 };
+  transport.timeoutMs = Object.fromEntries(Object.keys(TIMEOUTS_MS).map((k) => [k, 20])) as Record<SenderAction, number>;
   transport.sleep = vi.fn(async (ms: number) => void sleeps.push(ms));
   transport.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     if (init.mode === "no-cors") {
@@ -58,5 +58,5 @@ export function fakeTransport(replies: Reply[], opts: { probe?: boolean } = {}) 
     if (typeof reply === "object" && reply !== null && "text" in reply) return new Response((reply as { text: string }).text);
     return new Response(JSON.stringify(reply), { headers: { "Content-Type": "application/json" } });
   });
-  return { calls, sleeps, probes };
+  return { calls, sleeps, probes, replies };
 }

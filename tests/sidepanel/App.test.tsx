@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { App } from "@/entrypoints/sidepanel/App";
 import { connectSender } from "@/utils/connection";
@@ -164,5 +164,53 @@ describe("side panel", () => {
     expect(screen.getByText("Last queued: 2 emails on 5 Dec.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Open drafts" }));
     expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/drafts.html"));
+  });
+});
+
+describe("side panel controls (M7)", () => {
+  async function ready(first: Parameters<typeof status>[0]) {
+    await connectSender({ code: CODE });
+    await complete();
+    return fakeTransport([{ ok: true, data: status(first) }]);
+  }
+
+  it("pauses, then resumes, showing the returned status", async () => {
+    const t = await ready({ idleReason: "waiting for gap", nextSendAt: new Date(Date.now() + 3 * 60_000).toISOString() });
+    const user = userEvent.setup();
+    render(<App />);
+    const pause = await screen.findByRole("button", { name: "Pause sending" });
+    t.replies.push({ ok: true, data: status({ paused: true, pauseReason: "user", idleReason: "paused" }) });
+    await user.click(pause);
+    expect(await screen.findByText("Paused by you.")).toBeTruthy();
+    expect(screen.getByText(/the gap between emails starts again/)).toBeTruthy();
+    t.replies.push({ ok: true, data: status({ idleReason: "waiting for gap", nextSendAt: new Date(Date.now() + 5 * 60_000).toISOString() }) });
+    await user.click(screen.getByRole("button", { name: "Resume sending" }));
+    expect(await screen.findByRole("button", { name: "Pause sending" })).toBeTruthy();
+    expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus", "pause", "resume"]);
+  });
+
+  it("asks before resuming after a bounce pause, and can't resume an auth pause without access", async () => {
+    const t = await ready({ paused: true, pauseReason: "bounces", idleReason: "paused" });
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Resume sending" }));
+    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/checked the bounced addresses/));
+    expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus"]);
+    ask.mockRestore();
+    cleanup();
+
+    fakeTransport([{ ok: true, data: status({ paused: true, pauseReason: "auth", idleReason: "paused", needsAuthorization: true }) }]);
+    render(<App />);
+    expect(((await screen.findByRole("button", { name: "Resume sending" })) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("links failed and uncertain emails to the Campaign page", async () => {
+    await ready({ counts: { queued: 0, scheduled: 0, sending: 0, sent: 3, failed: 1, skipped: 0, uncertain: 2 } });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText(/1 failed, 2 to check/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Review on the Campaign page" }));
+    expect((await browser.tabs.query({})).map((t) => t.url)).toContain(browser.runtime.getURL("/campaign.html"));
   });
 });

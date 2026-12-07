@@ -74,7 +74,7 @@ describe("callSender", () => {
     expect(TIMEOUTS_MS.sendTestEmail).toBeLessThanOrEqual(60_000);
     expect(TIMEOUTS_MS.getStatus).toBe(20_000);
     t = fakeTransport(["hang", "hang", "hang"]);
-    transport.timeoutMs = { getStatus: 5, pushSettings: 5, sendTestEmail: 60, checkContacts: 5, addExclusion: 5, addToQueue: 5 };
+    transport.timeoutMs = { ...(Object.fromEntries(Object.keys(TIMEOUTS_MS).map((k) => [k, 5])) as typeof transport.timeoutMs), sendTestEmail: 60 };
     const started = Date.now();
     const r = await callSender(conn, "sendTestEmail");
     expect(Date.now() - started).toBeGreaterThanOrEqual(50); // its own timeout, not getStatus's

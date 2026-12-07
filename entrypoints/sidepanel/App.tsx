@@ -8,6 +8,10 @@ import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage }
 import { type ProfileSection, type Readiness, loadReadiness, openProfilePage } from "@/utils/profileStore";
 import { type IndexEntry, loadIndex, openResearchPage } from "@/utils/researchStore";
 import { type BatchSummary, loadBatchIndex, openDraftsPage } from "@/utils/draftStore";
+import { useEffect, useState } from "react";
+import { useVisibleInterval } from "@/hooks/useVisibleInterval";
+import { PAUSE_GUIDANCE, REFRESH_MS, canResume, openCampaignPage, resumeConfirmation, senderCall, updateBadge } from "@/utils/campaign";
+import type { SenderError } from "@/utils/sender";
 
 /** M3 design §5: "Finish setup" until setup is complete, then a read-only status block. */
 export function App() {
@@ -45,6 +49,31 @@ export function App() {
 function SenderStatus() {
   const conn = useSenderConnection();
   const { sender, status, error, busy } = conn;
+  const [acting, setActing] = useState(false);
+  const [actionError, setActionError] = useState<SenderError | null>(null);
+
+  useVisibleInterval(() => {
+    if (!busy && !acting) void conn.check();
+  }, REFRESH_MS);
+  useEffect(() => {
+    if (status) void updateBadge(status);
+  }, [status]);
+
+  const control = async (action: "pause" | "resume") => {
+    if (action === "resume" && status) {
+      const question = resumeConfirmation(status.pauseReason);
+      if (question && !confirm(question)) return;
+    }
+    setActing(true);
+    setActionError(null);
+    try {
+      const r = await senderCall(action);
+      if (r.ok) conn.update(r.data);
+      else setActionError(r.error);
+    } finally {
+      setActing(false);
+    }
+  };
 
   if (sender === undefined) return <p aria-busy="true">Checking your sender…</p>;
   if (sender === null) {
@@ -62,10 +91,38 @@ function SenderStatus() {
       <h2 id="status-h">Your sender</h2>
       {status && (
         <>
-          <p className="status-line">{statusLine(status)}</p>
+          <p className="status-line" role="status">
+            {statusLine(status)}
+          </p>
+          {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
           <p>
             Sent today: {status.sentToday} of {status.dailyCap}
           </p>
+          <div className="row">
+            {status.paused ? (
+              <button type="button" className="primary" disabled={acting || !canResume(status)} onClick={() => void control("resume")}>
+                {acting ? "Resuming…" : "Resume sending"}
+              </button>
+            ) : (
+              <button type="button" disabled={acting} onClick={() => void control("pause")}>
+                {acting ? "Pausing…" : "Pause sending"}
+              </button>
+            )}
+            <button type="button" onClick={() => void openCampaignPage()}>
+              Open campaigns
+            </button>
+          </div>
+          {(status.counts.failed > 0 || status.counts.uncertain > 0) && (
+            <p className="warning">
+              {[status.counts.failed > 0 && `${status.counts.failed} failed`, status.counts.uncertain > 0 && `${status.counts.uncertain} to check`]
+                .filter(Boolean)
+                .join(", ")}
+              .{" "}
+              <button type="button" className="link" onClick={() => void openCampaignPage()}>
+                Review on the Campaign page
+              </button>
+            </p>
+          )}
           {status.devMode && <p className="muted">DEV_MODE is on: only allowlisted addresses receive mail.</p>}
           {warning && (
             <p className="warning" role="status">
@@ -85,6 +142,7 @@ function SenderStatus() {
         </>
       )}
       {error && <SenderErrorMessage error={error} />}
+      {actionError && <SenderErrorMessage error={actionError} />}
       <button type="button" onClick={() => void conn.check()} disabled={busy}>
         {busy ? "Checking…" : "Refresh"}
       </button>

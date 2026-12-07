@@ -12,7 +12,20 @@
  * is never logged (NFR12). Replies are data, never instructions (NFR15).
  */
 import { type Connection, isValidSecret, isValidWebAppUrl } from "@/shared/connection";
-import type { AddExclusionResult, AddToQueueResult, CheckContactsResult, PushSettingsResult, SenderStatus, TestEmailResult } from "@/shared/types";
+import type {
+  AddExclusionResult,
+  AddToQueueResult,
+  CheckContactsResult,
+  CheckSentResult,
+  ListQueueResult,
+  PushSettingsResult,
+  QueueItemFull,
+  QueueItemView,
+  RecordOutcomeResult,
+  SenderStatus,
+  SyncBouncesResult,
+  TestEmailResult,
+} from "@/shared/types";
 
 export interface ActionData {
   getStatus: SenderStatus;
@@ -21,6 +34,20 @@ export interface ActionData {
   checkContacts: CheckContactsResult;
   addExclusion: AddExclusionResult;
   addToQueue: AddToQueueResult;
+  // M7: controls (every sender) and campaign actions (sender 1.4.0+).
+  pause: SenderStatus;
+  resume: SenderStatus;
+  cancel: { cancelled: number };
+  listQueue: ListQueueResult;
+  getQueueItem: QueueItemFull;
+  removeQueued: QueueItemView;
+  restoreQueued: QueueItemView;
+  editQueued: QueueItemView;
+  retryFailed: QueueItemView;
+  checkSent: CheckSentResult;
+  resolveUncertain: QueueItemView;
+  recordOutcome: RecordOutcomeResult;
+  syncBounces: SyncBouncesResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -40,6 +67,13 @@ export type SenderErrorKind =
   | "invalid_settings"
   | "needs_authorization"
   | "invalid_exclusion"
+  | "not_found"
+  | "not_pending"
+  | "not_restorable"
+  | "excluded"
+  | "not_retryable"
+  | "not_uncertain"
+  | "invalid_content"
   | "other";
 
 export interface SenderError {
@@ -63,6 +97,19 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   checkContacts: 30_000,
   addExclusion: 20_000,
   addToQueue: 45_000,
+  pause: 20_000,
+  resume: 20_000,
+  cancel: 20_000,
+  listQueue: 30_000,
+  getQueueItem: 20_000,
+  removeQueued: 20_000,
+  restoreQueued: 20_000,
+  editQueued: 20_000,
+  retryFailed: 20_000,
+  checkSent: 30_000,
+  resolveUncertain: 20_000,
+  recordOutcome: 20_000,
+  syncBounces: 45_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -75,7 +122,9 @@ export const transport = {
 /**
  * These repeat safely (addExclusion is idempotent; addToQueue reports ids
  * it already has as duplicates and never adds them twice); sendTestEmail is
- * never retried (§1.3).
+ * never retried (§1.3). M7: reads, pause and cancel repeat safely; a
+ * one-row change isn't retried, because a repeat after a lost reply would
+ * answer "not_pending" for a change that did happen.
  */
 const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   getStatus: [2_000, 5_000],
@@ -84,6 +133,19 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   checkContacts: [2_000, 5_000],
   addExclusion: [2_000, 5_000],
   addToQueue: [2_000, 5_000],
+  pause: [2_000, 5_000],
+  resume: [],
+  cancel: [2_000, 5_000],
+  listQueue: [2_000, 5_000],
+  getQueueItem: [2_000, 5_000],
+  removeQueued: [],
+  restoreQueued: [],
+  editQueued: [],
+  retryFailed: [],
+  checkSent: [2_000, 5_000],
+  resolveUncertain: [],
+  recordOutcome: [],
+  syncBounces: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -111,6 +173,23 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   needs_authorization:
     "Your sender needs a Google permission you haven't granted yet. Open the Sheet → Striker → Set up / repair and allow access, then try again.",
   invalid_exclusion: "Enter a full email address, or @ and a domain (for example @example.com).",
+  not_found: "Your Sheet no longer has this email. Refresh the page.",
+  not_pending: "This email isn't waiting any more (it may have just been sent). Refresh the page.",
+  not_restorable: "Only cancelled or removed emails can be restored.",
+  excluded: "This address is on your do-not-contact list, so it can't be restored.",
+  not_retryable: "Only emails that failed after temporary errors can be retried.",
+  not_uncertain: "This email no longer needs checking. Refresh the page.",
+  invalid_content: "Your sender refused this text.",
+};
+
+/** editQueued: the sender's content checks, in words (the same rules as approval). */
+const CONTENT_ERRORS: Record<string, string> = {
+  invalid_subject: "Write a subject on one line.",
+  subject_too_long: "The subject is too long.",
+  invalid_body: "Write the email.",
+  body_too_long: "The email is too long.",
+  sheets_error_value: "The text looks like a spreadsheet error value.",
+  missing_opt_out: "Keep the opt-out line at the end of the email.",
 };
 
 const API_ERRORS: Record<string, SenderErrorKind> = {
@@ -125,6 +204,12 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   invalid_settings: "invalid_settings",
   needs_authorization: "needs_authorization",
   invalid_exclusion: "invalid_exclusion",
+  not_found: "not_found",
+  not_pending: "not_pending",
+  not_restorable: "not_restorable",
+  excluded: "excluded",
+  not_retryable: "not_retryable",
+  not_uncertain: "not_uncertain",
 };
 
 /** The timeout message names the wait that actually applied. */
@@ -139,6 +224,10 @@ export function timeoutError(action: SenderAction): SenderError {
 
 export function senderError(kind: SenderErrorKind, code?: string): SenderError {
   if (kind === "timeout") return timeoutError("getStatus");
+  if (kind === "invalid_content") {
+    const [c = "", ...rest] = (code ?? "").split(": ");
+    return { kind, message: `${MESSAGES.invalid_content} ${CONTENT_ERRORS[c] ?? rest.join(": ") ?? ""}`.trim() };
+  }
   if (kind === "other") return { kind, message: `Your sender answered with an error (${code ?? "unknown"}).` };
   if (kind === "unreadable") return { kind, message: MESSAGES.unreadable, checklist: [...UNREADABLE_CHECKLIST] };
   return { kind, message: MESSAGES[kind] };
@@ -194,6 +283,11 @@ async function reachable(url: string): Promise<boolean> {
   return res !== "network" && res !== "timeout";
 }
 
+/** editQueued content errors: a known check, or "unsafe_…: message" from the shared text checks. */
+function contentCode(code: string): boolean {
+  return code in CONTENT_ERRORS || /^unsafe_(subject_start|body_line_start)(: |$)/.test(code);
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -229,7 +323,8 @@ export async function callSender<A extends SenderAction>(
         i--; // the busy retry doesn't use up a network retry
         continue;
       }
-      return { ok: false, error: senderError(API_ERRORS[code] ?? "other", code) };
+      const kind = API_ERRORS[code] ?? (contentCode(code) ? "invalid_content" : "other");
+      return { ok: false, error: senderError(kind, code) };
     }
     if (r.kind === "not_json") return { ok: false, error: senderError("unreadable") };
     if (i < delays.length) {

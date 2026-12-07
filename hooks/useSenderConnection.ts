@@ -22,6 +22,8 @@ export interface SenderConnection {
   check(): Promise<void>;
   disconnect(): Promise<void>;
   pushSettings(settings: SendSettings): Promise<SenderResult<PushSettingsResult>>;
+  /** Shows a status another action returned (pause, resume). */
+  update(status: SenderStatus): void;
 }
 
 /** Loads the stored connection and checks it once with getStatus. */
@@ -87,5 +89,10 @@ export function useSenderConnection(): SenderConnection {
     [],
   );
 
-  return { sender, status, error, busy, connect, check, disconnect, pushSettings };
+  const update = useCallback((s: SenderStatus) => {
+    setStatus(s);
+    setError(null);
+  }, []);
+
+  return { sender, status, error, busy, connect, check, disconnect, pushSettings, update };
 }
