@@ -533,6 +533,21 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   - [x] Step 8: old pages forward to their routes (U10).
   - [x] Step 9: visual check of the built pages, light and dark (Home, a
         campaign step, Settings, side panel); your in-browser run next.
+- **AI providers (before M11), proposed 8 Dec 2026, design only:**
+  `docs/ai-providers-design.md`. Goal: never depend on one provider's free
+  plan. Four layers:
+  - fewer AI calls: facts by code, one AI job per company;
+  - cloud providers: Gemini plus any OpenAI-compatible endpoint, presets,
+    "Sign in with OpenRouter", an ordered fallback chain, a "written by"
+    chip, per-provider learned limits, Test connection;
+  - on device: Chrome's built-in Gemini Nano (WebLLM skipped for now);
+  - the template, always.
+
+  Also: provider cards with companies a day and "checked on" dates, kept
+  in one data file. Puter.js was considered and skipped. The Gemini
+  fallback model `gemini-2.5-flash` (shut down 1 Dec 2026, now routed to
+  `gemini-3.5-flash-lite`) is to be switched. Questions in §9.
+
 - **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
   must-fix polish built now; wizard, sender changes and store material
   after M8. Updates never install silently (versions, "what changed",
