@@ -48,7 +48,12 @@ describe("AI provider presets (§17)", () => {
     expect(c.freeLimit).toMatch(/30 days/);
     expect(c.trainsOnFreeInputs).toBe(false);
     expect(c.privacy).toMatch(/doesn't retain/);
-    expect(c.sources.map((s) => s.claim).join(" ")).toMatch(/trial credit/);
+    expect(c.sources.map((s) => s.claim).join(" ")).toMatch(/trial credit/i);
+    expect(c.sources.map((s) => s.url)).toEqual([
+      "https://inference-docs.cerebras.ai/support/rate-limits",
+      "https://cerebras-inference.help.usepylon.com/articles/1811589793-does-cerebras-retain-my-data",
+    ]);
+    expect(c.spacingMs).toBeGreaterThanOrEqual(12_000); // trial: 5 requests a minute
   });
 
   it("Mistral's card shows the training default and the opt-out steps", () => {
@@ -58,6 +63,10 @@ describe("AI provider presets (§17)", () => {
     expect(m.trainingOptOutSteps!.join(" ")).toMatch(/Privacy/);
     expect(m.steps.join(" ")).toMatch(/phone/);
     expect(m.sources.some((s) => /training/.test(s.claim))).toBe(true);
+    expect(m.sources.map((s) => s.url)).toEqual([
+      "https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan",
+      "https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training",
+    ]);
   });
 
   it("Mistral never gets the Writer job (your profile) until you confirm the opt-out; readers and checker are fine", () => {

@@ -834,3 +834,12 @@ on" date.
   the per-job choice in Settings and the fallback router all skip Mistral
   for the Writer (`canDoJob` in `shared/aiProviders.ts`). Readers and the
   Checker see only public pages, so Mistral may do them.
+- **Sources** (checked 8 Dec 2026):
+  - Mistral free plan and training default: https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan
+  - Mistral opt-out steps: https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training
+  - Cerebras data retention (official help centre): https://cerebras-inference.help.usepylon.com/articles/1811589793-does-cerebras-retain-my-data
+  - Cerebras Free Trial ($5, 30 days, payment method) and its limits:
+    the "Limits by Tier" section of https://inference-docs.cerebras.ai/support/rate-limits
+    (the older "Free" tier still shown on Cerebras's pricing page is out
+    of date). Trial limits are 5 requests a minute for gpt-oss-120b, so
+    Striker spaces Cerebras calls 12 seconds apart.
