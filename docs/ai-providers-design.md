@@ -396,7 +396,7 @@ and none changes the sender.
    "Delete all data"), the error classes with their actions and messages,
    and per-provider health (disabled, held until tomorrow, backoff). A
    test per error type. No behaviour change yet.
-2. **Test set** (§15): the 3 public companies, the local shortlist file,
+2. **Done (8 Dec 2026): test set** (§15): the 3 public companies, the local shortlist file,
    and a bench that compares providers and depth levels on confirmed
    facts, invented facts, a quality rating and time. It never queues or
    sends.
@@ -663,6 +663,9 @@ today.
   profile: the Writer gets a fixed sample profile.
 - The results feed `quality` and `speed` in `shared/aiProviders.ts`, which
   "Use recommended" reads.
+- Built (step 2): `bench/ai.bench-ai.ts`, how-to in `bench/README.md`.
+  Until the jobs exist (step 4) it measures the Quick depth (one provider
+  reads, then writes); step 4 adds the Checker and the depth levels.
 
 ## 16. Provider resilience (decided 8 Dec 2026)
 

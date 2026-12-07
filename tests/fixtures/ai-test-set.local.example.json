@@ -1,0 +1,7 @@
+{
+  "about": "Copy to ai-test-set.local.json (gitignored, never committed) and fill in 2 companies from your shortlist.",
+  "companies": [
+    { "name": "Shortlist company 1", "domain": "example.com" },
+    { "name": "Shortlist company 2", "domain": "example.org" }
+  ]
+}

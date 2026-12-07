@@ -1,0 +1,8 @@
+{
+  "about": "AI test set (docs/ai-providers-design.md §15): public companies only. The user's own shortlist companies go in the gitignored ai-test-set.local.json, same shape.",
+  "companies": [
+    { "name": "GitLab", "domain": "gitlab.com" },
+    { "name": "Hugging Face", "domain": "huggingface.co" },
+    { "name": "Shopify", "domain": "shopify.com" }
+  ]
+}

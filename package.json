@@ -13,7 +13,8 @@
     "typecheck": "wxt prepare && tsc --noEmit && tsc --noEmit -p apps-script",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:gas": "node scripts/build-gas.mjs"
+    "build:gas": "node scripts/build-gas.mjs",
+    "bench:ai": "vitest run --config vitest.bench.config.ts"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
