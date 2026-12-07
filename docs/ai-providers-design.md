@@ -389,7 +389,7 @@ Each step ships on its own with passing checks, is committed and pushed,
 and none changes the sender.
 
 0. **Done:** the Gemini fallback model (§0).
-1. **Groundwork** (§3.1, §6, §16): the provider interface and its adapters
+1. **Done (8 Dec 2026): groundwork** (§3.1, §6, §16): the provider interface and its adapters
    (Gemini, OpenAI-compatible, Anthropic), the provider data file
    `shared/aiProviders.ts` with "checked on" dates (and the 90-day
    warning), the provider store in `chrome.storage.local` (removed by

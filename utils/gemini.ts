@@ -150,7 +150,7 @@ export function pickFlashModel(models: readonly { name?: unknown; supportedGener
 }
 
 /** The model for this tier; flash-lite falls back to flash when the key doesn't offer it. */
-async function chooseModel(key: string, tier: ModelTier = "flash"): Promise<string> {
+export async function chooseModel(key: string, tier: ModelTier = "flash"): Promise<string> {
   if (cachedModels?.key !== key) {
     const res = await fetchWithTimeout(`${GEMINI_ORIGIN}/v1beta/models?pageSize=1000`, {
       method: "GET",

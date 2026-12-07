@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import {
+  AI_PRESETS,
+  ALLOWED_API_HOSTS,
+  FREE_PRESETS,
+  isAllowedApiUrl,
+  isApprovedOpenRouterModel,
+  PAID_PRESETS,
+  presetIsStale,
+  spendsMoney,
+} from "@/shared/aiProviders";
+
+describe("AI provider presets (§17)", () => {
+  it("only verified free and paid providers; no custom provider", () => {
+    expect(FREE_PRESETS.map((p) => p.id)).toEqual(["gemini", "groq", "mistral", "cerebras", "openrouter"]);
+    expect(PAID_PRESETS.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini-paid"]);
+    expect(AI_PRESETS.some((p) => (p.id as string) === "other")).toBe(false);
+    expect(FREE_PRESETS.every((p) => !p.cardNeeded && !spendsMoney(p))).toBe(true);
+    expect(PAID_PRESETS.every((p) => spendsMoney(p) && p.billingUrl)).toBe(true);
+  });
+
+  it("every entry has https links, an allowed API host, a privacy line and a verification record", () => {
+    for (const p of AI_PRESETS) {
+      expect(isAllowedApiUrl(p.baseUrl), p.id).toBe(true);
+      for (const u of [p.keyUrl, p.pricingUrl, p.privacyUrl, p.billingUrl].filter(Boolean)) expect(u, p.id).toMatch(/^https:\/\//);
+      expect(p.privacy.length, p.id).toBeGreaterThan(20);
+      expect(p.verified.by, p.id).not.toBe("");
+      expect(p.verified.on, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p.checkedOn, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p.models.length, p.id).toBeGreaterThan(0);
+      expect(p.steps.length, p.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("warns (without failing) when an entry wasn't checked in 90 days", () => {
+    const stale = AI_PRESETS.filter((p) => presetIsStale(p));
+    if (stale.length) console.warn(`AI presets to re-check (older than 90 days): ${stale.map((p) => p.id).join(", ")}`);
+    expect(presetIsStale({ checkedOn: "2026-01-01" }, new Date("2026-12-08"))).toBe(true);
+    expect(presetIsStale({ checkedOn: "2026-12-01" }, new Date("2026-12-08"))).toBe(false);
+    expect(presetIsStale({ checkedOn: "nonsense" })).toBe(true);
+  });
+
+  it("OpenRouter: approved-lab free models only, never the random router", () => {
+    const or = AI_PRESETS.find((p) => p.id === "openrouter")!;
+    expect(or.models.every(isApprovedOpenRouterModel)).toBe(true);
+    expect(isApprovedOpenRouterModel(or.defaultModel)).toBe(true);
+    expect(isApprovedOpenRouterModel("openrouter/free")).toBe(false);
+    expect(isApprovedOpenRouterModel("meta-llama/llama-3.3-70b-instruct")).toBe(false); // paid variant
+    expect(isApprovedOpenRouterModel("someone/model:free")).toBe(false);
+  });
+
+  it("allowed hosts are fixed: no http, other hosts or credentials in URLs", () => {
+    expect(ALLOWED_API_HOSTS).toContain("api.groq.com");
+    expect(isAllowedApiUrl("http://api.groq.com/openai/v1")).toBe(false);
+    expect(isAllowedApiUrl("https://evil.example/v1")).toBe(false);
+    expect(isAllowedApiUrl("https://api.groq.com.evil.example/v1")).toBe(false);
+    expect(isAllowedApiUrl("https://user:pw@api.groq.com/v1")).toBe(false);
+    expect(isAllowedApiUrl("not a url")).toBe(false);
+  });
+});
