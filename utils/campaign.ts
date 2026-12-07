@@ -6,6 +6,7 @@
  */
 import type { ContactOutcomes, Outcome, PauseReason, QueueItemView, SenderStatus } from "@/shared/types";
 import { STATUS_REASONS } from "@/shared/types";
+import { openApp, ROUTES } from "./appNav";
 import { isSenderVersionSupported, loadSender } from "./connection";
 import { loadBatch, saveBatch } from "./draftStore";
 import { cleanText, finalBody } from "./emailAssembly";
@@ -17,8 +18,9 @@ export const CAMPAIGN_PAGE = "/campaign.html";
 /** C13: status refresh while a Striker page is visible. */
 export const REFRESH_MS = 60_000;
 
+/** Opens Campaigns in the Striker app (M9). */
 export async function openCampaignPage(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL(CAMPAIGN_PAGE) });
+  await openApp(ROUTES.campaigns);
 }
 
 export function supportsCampaigns(status: Pick<SenderStatus, "version"> | null | undefined): boolean {

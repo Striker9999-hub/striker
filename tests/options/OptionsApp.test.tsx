@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { appUrl } from "@/utils/appNav";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -326,7 +327,7 @@ describe("OptionsApp: setup banner", () => {
     const user = userEvent.setup();
     render(<OptionsApp />);
     await user.click(await screen.findByRole("button", { name: "Open the setup guide" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/setup.html")]);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/setup")]);
     cleanup();
     const { loadSetupProgress, markSetupComplete } = await import("@/utils/setup");
     await markSetupComplete(await loadSetupProgress());

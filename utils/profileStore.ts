@@ -7,6 +7,7 @@
  * re-validates, so a stored value that no longer passes the rules is
  * ignored, never trusted. "Delete all data" clears all of it.
  */
+import { openApp, ROUTES } from "./appNav";
 import { validateProfile, type Profile } from "./profile";
 import { restorePreferences, type Preferences } from "./preferences";
 import type { ResumeSource } from "./resumeText";
@@ -16,9 +17,9 @@ import { restoreTemplate, type EmailTemplate } from "./template";
 export const PROFILE_PAGE = "/profile.html";
 export type ProfileSection = "resume" | "sample" | "template" | "preferences";
 
-/** Opens the profile page in a new tab (tabs.create needs no permission). */
+/** Opens Profile in the Striker app, at a section (M9). */
 export async function openProfilePage(section?: ProfileSection): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL(PROFILE_PAGE) + (section ? `#${section}` : "") });
+  await openApp(section ? `${ROUTES.profile}/${section}` : ROUTES.profile);
 }
 
 const KEYS = { profile: "profile", sample: "sampleEmail", template: "emailTemplate", preferences: "preferences", consent: "profileConsent" } as const;

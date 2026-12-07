@@ -9,6 +9,7 @@
  * everything (NFR14). A list and its index entry are written in one
  * storage.local.set call, so a failed write leaves the previous data intact.
  */
+import { openApp, ROUTES } from "./appNav";
 import { type Mapping, restoreMapping } from "./columnMapping";
 import { type InfoCode, type TimeZoneSource, type ValidContact, type WarningCode } from "./contactRules";
 import { ianaZone } from "./timeZones";
@@ -65,9 +66,9 @@ export class StorageFullError extends Error {
 
 export const CONTACTS_PAGE = "/contacts.html";
 
-/** Opens the contacts page in a new tab (tabs.create needs no permission). */
+/** Opens Contacts in the Striker app (M9). */
 export async function openContactsPage(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL(CONTACTS_PAGE) });
+  await openApp(ROUTES.contacts);
 }
 
 const LISTS_KEY = "contactLists";

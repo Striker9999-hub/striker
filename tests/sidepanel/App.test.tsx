@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { appUrl } from "@/utils/appNav";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +28,7 @@ describe("side panel", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Start setup" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/setup.html")]);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/setup")]);
     cleanup();
     await saveSetupStep(await loadSetupProgress(), "welcome", "copy");
     render(<App />);
@@ -88,7 +89,7 @@ describe("side panel", () => {
     render(<App />);
     expect(await screen.findByText("No contacts yet.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Import contacts" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([browser.runtime.getURL("/contacts.html")]);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/contacts")]);
     cleanup();
     const c = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
     await saveNewList({ name: "A", fileName: "a.csv", contacts: [c("a@x.com", 2), c("b@x.com", 3)], rejected: 0 });
@@ -106,7 +107,7 @@ describe("side panel", () => {
     const item = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
     expect(item("Profile confirmed")).toBe("○Profile confirmedto do");
     await user.click(screen.getByRole("button", { name: "Set up your profile" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([`${browser.runtime.getURL("/profile.html")}#resume`]);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/profile/resume")]);
     cleanup();
 
     const profile = validateProfile({ name: "Jane", skills: [{ name: "Go" }] }, "own").profile;
@@ -118,7 +119,7 @@ describe("side panel", () => {
     const item2 = (name: string) => screen.getByRole("button", { name }).closest("li")!.textContent;
     expect([item2("Profile confirmed"), item2("Sample email saved"), item2("Preferences saved")]).toEqual(["✓Profile confirmeddone", "✓Sample email saveddone", "○Preferences savedto do"]);
     await user.click(screen.getByRole("button", { name: "Preferences saved" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(`${browser.runtime.getURL("/profile.html")}#preferences`);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/profile/preferences"));
   });
 
   it("summarises research and opens the research page", async () => {
@@ -136,7 +137,7 @@ describe("side panel", () => {
     expect(screen.getByText("1 company failed; open research to try again.")).toBeTruthy();
     expect(screen.getByText("1 company needs checking before its contacts can be drafted.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Open research" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/research.html"));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/campaigns/current/prepare"));
   });
 
   it("updates contacts and research while it stays open", async () => {
@@ -163,7 +164,7 @@ describe("side panel", () => {
     await screen.findByText("Open batch: 2 emails, 1 drafted, 1 still to draft.");
     expect(screen.getByText("Last queued: 2 emails on 5 Dec.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Open drafts" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(browser.runtime.getURL("/drafts.html"));
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean).at(-1)).toBe(appUrl("/campaigns/current/review"));
   });
 });
 
@@ -211,6 +212,6 @@ describe("side panel controls (M7)", () => {
     render(<App />);
     expect(await screen.findByText(/1 failed, 2 to check/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Review on the Campaign page" }));
-    expect((await browser.tabs.query({})).map((t) => t.url)).toContain(browser.runtime.getURL("/campaign.html"));
+    expect((await browser.tabs.query({})).map((t) => t.url)).toContain(appUrl("/campaigns"));
   });
 });

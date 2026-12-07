@@ -11,6 +11,7 @@
  * Gemini's raw reply. A record and its index entry are written in one set
  * call. Every loader re-validates. "Delete all data" clears all of it.
  */
+import { openApp, ROUTES } from "./appNav";
 import type { HoldReason } from "./identity";
 import type { WebsiteOverrides } from "./researchDomains";
 import type { DropReason, Fact, FactKind, FactLabel } from "./researchSummary";
@@ -19,9 +20,9 @@ import type { PageKind } from "./siteReader";
 
 export const RESEARCH_PAGE = "/research.html";
 
-/** Opens the Research page in a new tab (tabs.create needs no permission). */
+/** Opens the campaign's Prepare step in the Striker app (M9: research is part of Prepare). */
 export async function openResearchPage(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL(RESEARCH_PAGE) });
+  await openApp(ROUTES.current("prepare"));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { loadGeminiKey } from "@/utils/settings";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
@@ -71,7 +72,8 @@ export function ProfileApp() {
 
   useEffect(() => {
     if (state === null) return;
-    const id = location.hash.slice(1);
+    // "#template" (old page) or "#/profile/template" (app route).
+    const id = location.hash.slice(1).split("/").pop() ?? "";
     if (id) document.getElementById(id)?.scrollIntoView();
   }, [state === null]);
 
@@ -257,7 +259,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
           {hasKey === false && (
             <p className="error">
               Add your Gemini API key in{" "}
-              <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+              <button type="button" className="link" onClick={() => void openApp(ROUTES.settings)}>
                 Settings
               </button>{" "}
               first.

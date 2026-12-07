@@ -3,6 +3,7 @@
  * for campaigns, grouped by domain. One Chrome prompt per run for the
  * ticked companies (R2); the page must stay open while research runs.
  */
+import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { loadAllContacts, openContactsPage, type Contact, type ContactList } from "@/utils/contacts";
 import { estimate, estimateText, loadBudget, loadUsage, nextReset, type Estimate, type Usage } from "@/utils/geminiUsage";
@@ -378,7 +379,7 @@ export function ResearchApp() {
             {!data.key && chosen.length > 0 && (
               <p className="warning">
                 Add your Gemini API key in{" "}
-                <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+                <button type="button" className="link" onClick={() => void openApp(ROUTES.settings)}>
                   Settings
                 </button>{" "}
                 first.

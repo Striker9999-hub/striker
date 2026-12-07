@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { GeminiKeySection } from "@/entrypoints/options/OptionsApp";
@@ -563,7 +564,7 @@ function Done({ progress, onFinish }: { progress: SetupProgress; onFinish(): Pro
           Setup is complete.
         </p>
         <p>Open Striker from the toolbar icon to see your sender's status in the side panel.</p>
-        <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>
+        <button type="button" onClick={() => void openApp(ROUTES.settings)}>
           Open settings
         </button>
       </>

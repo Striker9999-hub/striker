@@ -3,6 +3,7 @@
  * closing the tab never loses work (NFR08); everything stays in
  * chrome.storage.local and is cleared by delete-all.
  */
+import { openApp, ROUTES } from "./appNav";
 import { storage } from "wxt/utils/storage";
 
 export const STEP_IDS = ["welcome", "copy", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"] as const;
@@ -76,8 +77,9 @@ export async function openTab(url: string): Promise<void> {
   await browser.tabs.create({ url });
 }
 
+/** Opens the setup guide in the Striker app (M9 U12). */
 export async function openSetupPage(): Promise<void> {
-  await openTab(browser.runtime.getURL(SETUP_PAGE));
+  await openApp(ROUTES.setup);
 }
 
 /** runtime.onInstalled: open the wizard on first install only (not on updates). */

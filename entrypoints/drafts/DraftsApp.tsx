@@ -3,6 +3,7 @@
  * contacts selected for campaigns, drafts the AI ones with Gemini (the page
  * must stay open while it runs), and shows each draft for review.
  */
+import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadAllContacts, openContactsPage } from "@/utils/contacts";
 import { batchLimit, LEFT_OUT_LABELS, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
@@ -238,7 +239,7 @@ function SetupNotices({ data }: { data: Data }) {
       {!data.key && (
         <p className="warning">
           Add your Gemini API key in{" "}
-          <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
+          <button type="button" className="link" onClick={() => void openApp(ROUTES.settings)}>
             Settings
           </button>{" "}
           for AI drafts.

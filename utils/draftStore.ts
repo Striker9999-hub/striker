@@ -12,6 +12,7 @@
  * write saves the batch and the index together (NFR08).
  */
 import { storage } from "wxt/utils/storage";
+import { openApp, ROUTES } from "./appNav";
 import type { EmailFlag } from "./emailAssembly";
 import type { Route, RoutedContact, TemplateReason } from "./draftRouting";
 import type { FactKind, FactLabel } from "./researchSummary";
@@ -19,9 +20,9 @@ import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemp
 
 export const DRAFTS_PAGE = "/drafts.html";
 
-/** Opens the Drafts page in a new tab (tabs.create needs no permission). */
+/** Opens the campaign's Review step in the Striker app (M9: drafts are reviewed there). */
 export async function openDraftsPage(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL(DRAFTS_PAGE) });
+  await openApp(ROUTES.current("review"));
 }
 
 export type DraftState = "pending" | "needs_template" | "drafted" | "failed" | "skipped" | "research_later" | "queued";

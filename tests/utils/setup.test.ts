@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { appUrl } from "@/utils/appNav";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import {
   isSetupComplete,
@@ -57,7 +58,7 @@ describe("onInstalled", () => {
     await onInstalled({ reason: "update" });
     expect(await openTabs()).toEqual([]);
     await onInstalled({ reason: "install" });
-    expect(await openTabs()).toEqual([browser.runtime.getURL("/setup.html")]);
+    expect(await openTabs()).toEqual([appUrl("/setup")]);
   });
 
   it("doesn't reopen it when setup was already completed", async () => {
