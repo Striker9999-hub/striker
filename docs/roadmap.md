@@ -483,6 +483,16 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   one follow-up per contact as a real reply in the same thread, 3+ days
   later, optional Fridays only, same review, approval, cap, gap and
   window. No new OAuth scope.
+  - **Added 8 Dec 2026, design only (§13, R1–R12; open questions Q-R1–Q-R6
+    in §14): Reply with resume (FR34).** For a detected reply (marked "Asked
+    for your resume" when it seems to ask for one), "Prepare reply with
+    resume" creates a Gmail **draft** reply in the same thread: a short
+    thank-you from a template you edit in Profile, your signature, and your
+    resume PDF attached. Striker never sends it; it links straight to the
+    draft and you send it in Gmail. The PDF is uploaded once in Profile
+    (Replace, Remove) and kept in a Gmail draft to yourself, so no new
+    permission is needed (spike S2 first). First emails, follow-ups and warm
+    notes stay plain text with no attachments or images.
 
 - **M9 – UX redesign, in progress:** `docs/m9-ux-design.md`, mockups
   in `docs/mockups/m9/`, decisions U1–U14 decided 7 Dec 2026 (U14: light

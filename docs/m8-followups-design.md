@@ -2,7 +2,8 @@
 
 Status: **decided 7 Dec 2026**: F1–F16 as proposed, except F9 (3–14 days,
 default 3); plus the warm weekend note as the alternative second touch
-(§12, W-decisions). Built after M9. This brings FR28 forward from v2. The cap ramp-up becomes M9
+(§12, W-decisions). **Added 8 Dec 2026, design only:** "Reply with
+resume" (§13, R1–R12 proposed, open questions in §14). Built after M9. This brings FR28 forward from v2. The cap ramp-up becomes M9
 (F16).
 
 ## 1. What it does
@@ -20,6 +21,10 @@ default 3); plus the warm weekend note as the alternative second touch
   window and opt-out line as first emails.
 - **Campaign page.** A "Follow-ups due" view lists who is eligible. Replies
   show as "Replied (auto)" or "Replied (marked by you)".
+- **Reply with resume (§13).** For a detected reply, Striker can prepare a
+  Gmail **draft** answer in the same thread with a short thank-you and your
+  resume PDF attached. You open it in Gmail and send it yourself; Striker
+  never sends it.
 
 ## 2. OAuth scopes: none new
 
@@ -210,21 +215,33 @@ Queue, Outcomes and Exclusions. The extension only shows it.
   - In-Reply-To set;
   - no new consent screen after enabling the advanced service;
   - the reply-detection read of that thread.
-- **Sender 1.5.0:**
+- **M8 sender** (the next version after 1.8.0; this plan was first written
+  as 1.5.0):
   1. Queue columns and threadId lookup.
   2. Reply detection and the Outcomes `auto` / `auto_reply` values.
   3. `listFollowUps`.
   4. Follow-up rows in `addToQueue`.
   5. Scheduler: due rows, pre-send check, thread send.
+  6. Reply with resume (§13): the stored resume draft and
+     `prepareReplyDraft`, after spike S2.
 - **Extension:**
   1. Follow-up template.
   2. Campaign page "Follow-ups due".
   3. Follow-up batches on the Drafts page.
   4. Replied (auto) / Auto-reply review.
   5. Stats.
-  6. `docs/data.md`.
-- **Then:** deploy 1.5.0 (`clasp push`, new version, Set up / repair) and
-  a live test `m8-followups` (DEV_MODE on, own address only).
+  6. Profile: resume PDF and reply template; Campaign page "Prepare reply
+     with resume" (§13).
+  7. `docs/data.md`.
+- **S2 (live spike, before building §13):** on your own account, store a
+  PDF in a draft, create a reply draft in a test thread with that PDF
+  attached, and check:
+  - the draft sits in the thread, addressed to the other person;
+  - the attachment opens;
+  - the link opens that draft in Gmail;
+  - no new consent screen.
+- **Then:** deploy the M8 sender (`clasp push`, new version, Set up /
+  repair) and a live test `m8-followups` (DEV_MODE on, own address only).
 
 ## 11. Decisions
 
@@ -275,3 +292,179 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 - **"Fridays only" (F10)** applies to business follow-ups only.
 - The decisions still open for this part (window hours, what happens when
   a weekend passes unsent) will be listed before the sender part is built.
+
+## 13. Reply with resume (added 8 Dec 2026, design only)
+
+When someone answers a first email, often asking for a CV, the next step is
+a reply with your resume attached. Striker prepares that reply as a Gmail
+**draft**. You send it yourself.
+
+### 13.1 What you see
+
+- **Where:** on Send & track, every contact with a detected reply (§4, not
+  an unreviewed auto-reply) gets a button "Prepare reply with resume". The
+  same button appears for a reply you marked yourself, as long as the reply
+  is in Striker's own thread.
+- **Asks for a resume:** when the reply seems to ask for a resume or CV,
+  the row says "Asked for your resume" and the button is the main one
+  (R3). Otherwise it's a normal button.
+- **After preparing:** "Draft ready — open in Gmail" links straight to the
+  draft. You check it, change it if you like, and click Send in Gmail.
+- **Already prepared:** pressing again opens the existing draft instead of
+  making a second one. If you deleted it in Gmail, Striker offers "Prepare
+  again".
+- **Sent by you:** once the draft is gone and a message from you with the
+  resume appears in the thread, the row shows "Resume sent" (flag and date
+  only).
+
+### 13.2 The draft
+
+- **A reply in the same thread:** created through the Gmail API
+  (`Users.Drafts.create` with the thread's `threadId`, plus `In-Reply-To` and
+  `References` set to the reply's `Message-ID`), the same technique as
+  follow-ups (§3, F2). `Subject: Re: <original subject>`, built by the
+  sender.
+- **To:** the contact's address from the Queue row, never an address from
+  the request, and never only the reply's `Reply-To` (R5).
+- **Text:** your reply template from Profile, filled per contact, then your
+  signature. The default template:
+
+  > Thank you for getting back to me, {first_name}. Please find my resume
+  > attached.
+
+  Placeholders: `{first_name}`, `{last_name}`, `{company}`, the same rules as
+  the first-email template (FR30). A missing first name falls back to
+  "Hello," with no name. Plain text, no tracking.
+- **No opt-out line:** this answers a reply and you send it yourself, so it
+  isn't outreach (R6). Every email Striker sends keeps the line.
+- **Attachment:** your resume PDF (§13.3), with its original file name.
+- **Never sent by Striker:** the sender has no action that sends a draft,
+  and a test checks that `prepareReplyDraft` sends no mail at all. The draft
+  doesn't count toward the daily cap (you send it). You can always change
+  or delete it in Gmail.
+
+### 13.3 Where the resume PDF is kept: a saved Gmail draft (no new permission)
+
+- **Upload once in Profile:** "Resume for replies (PDF)", with Replace and
+  Remove. Up to 5 MB, one PDF, checked to be a real PDF (starts with
+  `%PDF-`). The extension reads the file and sends it once to your sender
+  (`saveResume`). It doesn't keep a copy (P4 still holds).
+- **The sender keeps it in a Gmail draft** addressed to you, subject
+  "Striker — resume for replies (keep this draft)", with a short body that
+  says what it is and the PDF attached. Its draft id is kept in Script
+  properties. That needs only the full Gmail scope the sender already has
+  (`https://mail.google.com/`): no new consent screen, nothing in Google
+  Drive, and the extension's permissions stay `storage` + `sidePanel`.
+- **Replace** makes a new storage draft first, then deletes the old one, so
+  a failure never leaves you without one. **Remove** deletes it.
+- **If you delete the storage draft in Gmail,** Profile and the button say
+  "Your resume is missing: upload it again".
+- **Each reply draft** copies the PDF from the storage draft (its
+  attachment blob), so the resume is uploaded once and never sent through
+  the extension again.
+- **Not chosen,** for reference:
+
+  | Option | Permission | Why not |
+  | --- | --- | --- |
+  | Google Drive file | a new Drive scope (`drive.file` at least) and a new consent screen | More permission for no gain. |
+  | Kept in the extension, sent with each request | none | Works only in that browser; the PDF crosses the network for every draft. Fallback if S2 fails. |
+  | Base64 in the Sheet or in Script properties | none | Properties hold 9 KB a value, 500 KB in all; Sheet cells hold 50,000 characters, so a PDF would be split across cells, and anyone with the Sheet sees it. |
+
+  Since the preferred way needs no new permission, nothing needs your
+  choice, unless spike S2 fails. Then the fallback is the extension copy (no
+  permission either), and I'll ask before using anything that needs one.
+
+### 13.4 Detecting "asks for a resume" (R3)
+
+- During reply detection (§4) the sender reads the new message's plain
+  text **in memory only** and looks for resume words: resume, résumé, CV,
+  curriculum vitae, Lebenslauf, Bewerbungsunterlagen, "your profile", …
+  (a fixed list, case-insensitive).
+- It stores only a flag `asks_resume` with the date, never the text or the
+  word found (NFR12, as for "replied").
+- It's a hint: the button works on every detected reply, so a missed
+  keyword costs nothing.
+
+### 13.5 Sender and extension changes (planned)
+
+- **Sender:**
+  - `saveResume {fileName, pdfBase64}`;
+  - `getResume` (returns name, size and date, never the file);
+  - `removeResume`;
+  - `prepareReplyDraft {queueId}`, returning
+    `{draftId, url, created: boolean}`;
+  - Outcomes value `asks_resume`, source `auto`;
+  - Queue or Outcomes record of the draft id per contact (so pressing again
+    reuses it).
+- **Extension:**
+  - Profile: "Resume for replies (PDF)" and "Reply template" (with the
+    default text and "Use the default").
+  - Send & track: the button, "Asked for your resume", "Draft ready — open
+    in Gmail", "Resume sent".
+- **Link:** `https://mail.google.com/mail/#drafts?compose=<message id>`
+  (the draft's message id, as Gmail uses it). If S2 shows that this link
+  doesn't open the draft reliably, it links to the thread instead
+  (`#all/<thread id>`), where the draft appears under the reply.
+- **Wrong account:** the link opens the account signed in to Gmail. When
+  you use several accounts, Profile asks once which `/u/<n>/` holds the
+  sender's account (Q-R5).
+
+### 13.6 Unchanged: everything Striker sends stays plain
+
+- First emails, follow-ups and warm weekend notes stay **plain text with no
+  attachments, no images and no tracking**. The send path
+  (`GmailApp.sendEmail` and the follow-up send) never passes an attachment.
+  `addToQueue` has no attachment field. A body is plain text; the HTML copy
+  Gmail gets is built from it by the sender (paragraphs only, text
+  escaped), so a body can't carry images or markup.
+- The resume exists only in your storage draft and in reply drafts you
+  send yourself.
+
+### 13.7 Decisions (proposed)
+
+| # | Decision | Proposal |
+| --- | --- | --- |
+| R1 | Draft, never send | Striker only creates a Gmail draft; you send it yourself in Gmail. No action sends a draft; not counted in the cap. |
+| R2 | Where offered | Every detected reply (and a reply you marked, when it's in Striker's thread); not unreviewed auto-replies. |
+| R3 | Resume request | Keyword hint read in memory during reply detection; only the flag `asks_resume` and its date are stored. |
+| R4 | Threading | Gmail API draft with `threadId`, `In-Reply-To` and `References` (as F2); `Re:` subject built by the sender. |
+| R5 | Recipient | The contact's address from the Queue row (see Q-R2 for a colleague who replied). |
+| R6 | Opt-out line | Not added to the reply draft (it answers their reply, and you send it). |
+| R7 | Text | Your reply template from Profile, default "Thank you for getting back to me, {first_name}. Please find my resume attached.", then your signature. |
+| R8 | Resume storage | A Gmail draft to yourself holding the PDF, its id in Script properties; no new permission. Fallback after a failed S2: an extension copy (no permission). |
+| R9 | File limits | One PDF, up to 5 MB, real PDF check; Replace and Remove in Profile. |
+| R10 | One draft per reply | Pressing again opens the existing draft; "Prepare again" only when it's gone. |
+| R11 | Link | Straight to the draft; to the thread if S2 shows the draft link is unreliable. |
+| R12 | Everything else stays plain | First emails, follow-ups and warm notes: plain text, no attachments or images. |
+
+## 14. Open questions (need your decision before building)
+
+Earlier parts (§12) still owe the warm-note window hours and what happens
+when a weekend passes unsent; they'll be added here before the sender part
+is built.
+
+- **Q-R1 Quote their message?** Should the draft quote the reply below
+  your text ("On <date>, <name> wrote:")? Gmail shows the thread anyway.
+  Proposal: no quote.
+- **Q-R2 A colleague replied.** If someone other than the contact replied
+  in the thread (an assistant, a recruiter), should the draft go to them,
+  to the contact, or to both (To: them, Cc: contact)? Proposal: to whoever
+  replied, with the contact in Cc. The address comes from the thread, not
+  the request.
+- **Q-R3 Same file as your profile resume?** Profile already reads a
+  resume for your profile but never keeps the file (P4). When you upload
+  one there, should Striker offer "Also use this PDF for replies"?
+  Proposal: yes, as an unticked option.
+- **Q-R4 The storage draft in your Drafts folder.** It stays visible there
+  (subject "Striker — resume for replies (keep this draft)"). Is that
+  fine? The alternative is a message sent to yourself once and labelled
+  "Striker", which leaves Drafts clean but sits in your inbox and Sent.
+  Proposal: the draft.
+- **Q-R5 Several Google accounts in one browser.** Should Profile ask which
+  Gmail account (`/u/0/`, `/u/1/`, …) the links open? Proposal: ask once,
+  only when the link would otherwise open the wrong account; default
+  `/u/0/`.
+- **Q-R6 Replies Striker can't see.** A reply that started a new thread
+  isn't detected (F5). Should "Prepare reply with resume" also be possible
+  there (a new email, not a reply)? Proposal: not in M8; reply in Gmail
+  yourself.
