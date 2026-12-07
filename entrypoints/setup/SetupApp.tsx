@@ -23,12 +23,15 @@ import {
   openTab,
   recordStartingCap,
   saveSetupStep,
+  SETUP_GUIDE_URL,
   templateCopyUrl,
 } from "@/utils/setup";
 
 const TITLES: Record<StepId, string> = {
   welcome: "Welcome",
-  copy: "Copy the Sheet",
+  copy: "Create your Sheet",
+  script: "Add the sender script",
+  tabs: "Create the tabs",
   deploy: "Deploy the web app",
   url: "Paste the web app URL",
   code: "Get the connection code",
@@ -74,6 +77,8 @@ export function SetupApp() {
   const body: Record<StepId, ReactNode> = {
     welcome: <Welcome {...props} />,
     copy: <CopySheet {...props} />,
+    script: <AddScript {...props} />,
+    tabs: <CreateTabs {...props} />,
     deploy: <Deploy {...props} />,
     url: <PasteUrl {...props} />,
     code: <GetCode {...props} />,
@@ -86,7 +91,15 @@ export function SetupApp() {
 
   return (
     <main className="wizard">
-      <PageHeader title="Set up Striker" hint="About 10–15 minutes. Progress is saved after every step." />
+      <PageHeader
+        title="Set up Striker"
+        hint="About 10–15 minutes. Progress is saved after every step."
+        action={
+          <a className="btn" href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
+            Setup guide with pictures
+          </a>
+        }
+      />
       <nav aria-label="Setup steps">
         <ol className="steps">
           {STEP_IDS.map((id, i) => (
@@ -116,6 +129,7 @@ export function SetupApp() {
           </button>
         )}
       </section>
+      <SetupFaq />
     </main>
   );
 }
@@ -151,23 +165,82 @@ function Welcome({ next, skipTo }: StepProps) {
   );
 }
 
-function CopySheet({ next }: StepProps) {
+/** Sheet tab names the sender uses; Set up / repair creates any that are missing. */
+export const SHEET_TABS = ["Settings", "Queue", "SendLog", "Exclusions", "Outcomes", "Contacted"] as const;
+
+function CopySheet({ next, skipTo }: StepProps) {
   const url = templateCopyUrl();
   return (
     <>
-      <p>Make your own copy of the Striker Sheet. Copying the Sheet also copies its script.</p>
       {url ? (
-        <button type="button" onClick={() => void openTab(url)}>
-          Make my copy
-        </button>
+        <>
+          <p>Make your own copy of the Striker Sheet. The copy already has the sender script inside.</p>
+          <button type="button" onClick={() => void openTab(url)}>
+            Make my copy
+          </button>
+        </>
       ) : (
-        <div className="notice" role="note">
-          This build has no template Sheet configured (WXT_TEMPLATE_SHEET_ID). Make a copy of your own Striker Sheet in
-          Google Drive (File → Make a copy) instead.
-        </div>
+        <>
+          <p>
+            Create a new, empty Google Sheet in your Google account (
+            <a href="https://sheets.new" target="_blank" rel="noreferrer">
+              sheets.new
+            </a>
+            ). Keep it open in its own tab.
+          </p>
+        </>
       )}
-      <p className="muted">Google opens the copy in a new tab. Keep it open for the next steps.</p>
-      <NextButton next={next} label="Done, I have my copy" />
+      <LearnMore summary="Does the Sheet's name matter?">
+        <p>
+          No. Name it anything, for example "Striker". The script works with the Sheet it's attached to, whatever its name. Only the tab names matter, and
+          Striker creates those for you in step 4.
+        </p>
+      </LearnMore>
+      <NextButton next={url ? () => skipTo("tabs") : next} label={url ? "Done, I have my copy" : "Done, my Sheet is open"} />
+    </>
+  );
+}
+
+function AddScript({ next }: StepProps) {
+  return (
+    <>
+      <ol>
+        <li>In your Sheet, open Extensions → Apps Script. A script editor opens, attached to this Sheet.</li>
+        <li>Replace everything in Code.gs with the sender script (Code.js), and the project's appsscript.json with Striker's, then click Save.</li>
+      </ol>
+      <LearnMore>
+        <p>
+          The script must be opened from the Sheet (Extensions → Apps Script), not created on its own at script.google.com, or it can't reach the Sheet.
+        </p>
+        <p>
+          To see appsscript.json: Project Settings (gear) → tick "Show appsscript.json manifest file in editor". It lists the permissions the sender asks for.
+        </p>
+        <p>
+          Where to get the two files: they come with the template Sheet (step 2). From the source code, <code>npm run build:gas</code> writes them to{" "}
+          <code>apps-script/dist/</code>.
+        </p>
+      </LearnMore>
+      <NextButton next={next} label="Script saved" />
+    </>
+  );
+}
+
+function CreateTabs({ next }: StepProps) {
+  return (
+    <>
+      <ol>
+        <li>
+          Back in the Sheet, reload the page. A <strong>Striker</strong> menu appears; choose Striker → Set up / repair.
+        </li>
+        <li>Allow the access Google asks for. Striker then creates its tabs and says it needs the web app URL: that's expected, it comes next.</li>
+      </ol>
+      <p className="muted">
+        Tabs: {SHEET_TABS.join(", ")}. Installing the extension doesn't create them; only Set up / repair does.
+      </p>
+      <LearnMore summary={'"Google hasn\'t verified this app"?'}>
+        <p>That's expected: the script is your own copy, not a published app. Click Advanced → Go to (your project's name), then Allow.</p>
+      </LearnMore>
+      <NextButton next={next} label="Tabs created" />
     </>
   );
 }
@@ -176,18 +249,17 @@ function Deploy({ next }: StepProps) {
   return (
     <>
       <ol>
-        <li>In your copy of the Sheet, open Extensions → Apps Script.</li>
-        <li>Click Deploy → New deployment. Next to "Select type", click the gear and choose Web app.</li>
+        <li>In the script editor, click Deploy → New deployment, then the gear next to "Select type" → Web app.</li>
         <li>
-          Set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>. Striker's script checks a
-          secret on every request, so only your extension can use it.
+          Set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, click Deploy, and allow access if asked.
         </li>
-        <li>Click Deploy, then Authorize access, and choose your Google account.</li>
       </ol>
-      <div className="notice" role="note">
-        <strong>"Google hasn't verified this app"?</strong> That's expected: the script is your own copy, not a
-        published app. Click Advanced → Go to (your project's name), then Allow.
-      </div>
+      <LearnMore summary="Why &quot;Anyone&quot;?">
+        <p>
+          The extension calls your sender from your browser without a Google sign-in, so the web app must accept calls. Every call must carry your secret
+          connection code; anything without it is refused, so only your extension can use it. "Execute as: Me" means emails go from your Gmail.
+        </p>
+      </LearnMore>
       <NextButton next={next} label="Deployed" />
     </>
   );
@@ -201,14 +273,18 @@ function PasteUrl({ next }: StepProps) {
     <>
       <ol>
         <li>
-          Copy the <strong>Web app URL</strong> from the deployment dialog. It ends in <code>/exec</code>. (Later you can
-          find it under Deploy → Manage deployments.)
+          Copy the <strong>Web app URL</strong> from the deployment dialog. It's the address of your own sender and ends in <code>/exec</code>.
         </li>
         <li>
-          In the Sheet, open the <strong>Settings</strong> tab and paste it into the value cell of the row{" "}
-          <strong>WEBAPP_URL</strong>.
+          In the Sheet's <strong>Settings</strong> tab, paste it into the value cell next to <strong>WEBAPP_URL</strong>.
         </li>
       </ol>
+      <LearnMore>
+        <p>
+          WEBAPP_URL is the one cell Striker needs you to fill: Set up / repair builds your connection code from it. Lost the URL? Deploy → Manage
+          deployments shows it. Use the /exec address, not the /dev test address.
+        </p>
+      </LearnMore>
       <label htmlFor={`${id}-url`}>Check the URL (optional, not saved)</label>
       <input
         id={`${id}-url`}
@@ -233,24 +309,58 @@ function GetCode({ next }: StepProps) {
   return (
     <>
       <ol>
-        <li>
-          Back in the Sheet, reload the page if you don't see a <strong>Striker</strong> menu, then choose Striker → Set
-          up / repair.
-        </li>
-        <li>
-          If Google asks for access, allow it (including "See your primary Google Account email address"), then run
-          Striker → Set up / repair again.
-        </li>
+        <li>In the Sheet, choose Striker → Set up / repair again.</li>
         <li>
           Copy the <strong>connection code</strong> it shows. It's shown only once.
         </li>
       </ol>
-      <p className="muted">
-        If the Sheet says "Striker is set up" without a code, setup was run before: use Striker → Generate new secret
-        to get a new code. If it says to paste your web app URL first, go back one step.
-      </p>
+      <LearnMore>
+        <p>
+          The code holds your web app URL and a secret, so the extension can find your sender and prove it's you. If the Sheet says "Striker is set up"
+          without a code, a code was made before: Striker → Generate new secret shows a new one (the old one stops working). If it asks for the web app
+          URL, go back one step.
+        </p>
+      </LearnMore>
       <NextButton next={next} label="I have the code" />
     </>
+  );
+}
+
+/** Questions people ask during setup; docs/setup-guide.md has the same answers. */
+export const SETUP_FAQ: readonly { q: string; a: string }[] = [
+  {
+    q: "Does installing the extension create anything in my Google account?",
+    a: "No. The Sheet and its script are things you create or copy yourself. The tabs (Settings, Queue, SendLog, Exclusions, Outcomes, Contacted) are created when you run Striker → Set up / repair in the Sheet.",
+  },
+  { q: "Does the Sheet's name matter?", a: "No. Name it anything. Keep the tab names as Striker made them: the sender looks tabs up by name." },
+  { q: "Can I create the tabs myself?", a: "You don't need to. Set up / repair creates any missing tab and header, and running it again repairs them without touching your data." },
+  { q: "What is WEBAPP_URL?", a: "The address of your own sender. It ends in /exec, and you find it under Deploy → Manage deployments in the script editor." },
+  { q: "Why does the web app need \"Who has access: Anyone\"?", a: "So the extension can call it without a Google sign-in. Every call must carry your secret connection code, and calls without it are refused." },
+  { q: "Google says the app isn't verified. Is that safe?", a: "It's your own copy of the script, not a published app, so Google can't have verified it. Click Advanced → Go to (your project's name), then Allow." },
+  { q: "I lost the connection code.", a: "In the Sheet, choose Striker → Generate new secret. Paste the new code into Striker; the old one stops working." },
+  { q: "There's no Striker menu in my Sheet.", a: "Reload the Sheet. If it's still missing, check that the script was opened from this Sheet (Extensions → Apps Script) and saved." },
+  { q: "Can I use a work or school account?", a: "Often not: an administrator may block web apps or scripts. A personal Gmail account works." },
+  { q: "Does uninstalling the extension stop sending?", a: "No. The sender runs in your Google account and keeps sending what is queued. Before uninstalling, click Pause sending in Striker, or in the script editor open Triggers (clock icon) and delete the sender's trigger." },
+];
+
+function SetupFaq() {
+  return (
+    <section aria-labelledby="faq-h">
+      <h2 id="faq-h">Questions</h2>
+      {SETUP_FAQ.map((f) => (
+        <details key={f.q} className="learn-more">
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))}
+      <p className="muted">
+        More in the{" "}
+        <a href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
+          setup guide
+        </a>
+        .
+      </p>
+    </section>
   );
 }
 

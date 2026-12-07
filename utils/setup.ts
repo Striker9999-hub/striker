@@ -6,7 +6,10 @@
 import { openApp, ROUTES } from "./appNav";
 import { storage } from "wxt/utils/storage";
 
-export const STEP_IDS = ["welcome", "copy", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"] as const;
+export const STEP_IDS = ["welcome", "copy", "script", "tabs", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"] as const;
+
+/** The written setup guide, the same steps with screenshots (docs/setup-guide.md). */
+export const SETUP_GUIDE_URL = "https://github.com/Striker9999-hub/striker/blob/main/docs/setup-guide.md";
 export type StepId = (typeof STEP_IDS)[number];
 
 export interface SetupProgress {

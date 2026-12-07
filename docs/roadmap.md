@@ -75,6 +75,15 @@ now reads the sender's real window and won't start a live-send test that
 
 ## M3 – Setup wizard · in progress
 
+- **8 Dec 2026, setup explanations (UI and docs, no sender change):** 12
+  numbered steps with two new ones: "Add the sender script" and "Create
+  the tabs" (Striker → Set up / repair once, before pasting WEBAPP_URL,
+  because that row only exists after Set up has run). Each step has one or
+  two sentences and a "Learn more"; the page also has a Questions section.
+  Written out as `docs/setup-guide.md` (screenshot placeholders), linked
+  from the README and the setup page. The M11 wizard replaces this page
+  later.
+
 FR01: copy Sheet + script, deploy, paste the web app URL into the Settings
 tab (`WEBAPP_URL`), paste the connection code into the extension, send a
 test email to self. Push extension send settings to the Settings tab.
