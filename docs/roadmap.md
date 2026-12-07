@@ -520,6 +520,23 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   - [x] Step 8: old pages forward to their routes (U10).
   - [x] Step 9: visual check of the built pages, light and dark (Home, a
         campaign step, Settings, side panel); your in-browser run next.
+- **M11 – Easy setup and polish, proposed 8 Dec 2026, design only:**
+  `docs/m11-polish-design.md`. Goal: from install to the first test email
+  in under 10 minutes, with no terminal, clasp or code editing.
+  - **Setup:** copy the template Sheet; turn on the Apps Script API (one
+    Google setting); Striker → Set up deploys the web app itself and hands
+    the connection code to the extension. That's path A, which needs two
+    new script scopes. Path B, with no new scope, is a manual deploy with
+    screenshots.
+  - **Wizard:** a 7-step first-run wizard with a check at each step.
+  - **Updates:** one-click "Update sender", with the bundle shipped inside
+    the extension.
+  - **Polish audit:** 10 must-fix and 10 nice-to-have items.
+  - **Chrome Web Store:** privacy policy, listing, permission
+    justifications and review risks.
+  - Questions in §6; build order in §7 (visual pass and spikes E1–E3
+    first).
+
 - **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
