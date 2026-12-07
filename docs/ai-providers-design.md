@@ -3,7 +3,9 @@
 Status: **decided 8 Dec 2026; being built now, before M8** (changed 8 Dec
 2026: "Build AI providers now, before M8"). The research design is in
 §12 (Readers, Checker, Writer and depth levels), speed in §13, choosing and
-transparency in §14, the test set in §15, provider resilience in §16. Decisions are in §9, the build
+transparency in §14, the test set in §15, provider resilience in §16,
+verified free providers in §17 (which overrides earlier mentions of an
+"Other" endpoint: there is none). Decisions are in §9, the build
 order in §10, the Connect AI screen in §11.
 
 **Priority (decided 8 Dec 2026):** research depth first, speed second.
@@ -183,7 +185,8 @@ interface AiProvider {
   - Gemini, Groq, OpenRouter (free models and paid);
   - Mistral, Cerebras (both marked "trial or paid");
   - OpenAI and Anthropic (paid);
-  - "Other (OpenAI-compatible)": base URL, key and model typed by the user.
+  - ~~"Other (OpenAI-compatible)"~~ **removed (§17): no free-form base
+    URLs.**
 - **Keys** stay in `chrome.storage.local` only, as the Gemini key does
   now. They are never sent anywhere but that provider's own endpoint, never
   logged, and removed by "Delete all data".
@@ -529,11 +532,10 @@ to the user's Google account.
 ### 11.5 "I have a key"
 
 - A link under the cards opens a small form:
-  - **Provider:** OpenAI, Anthropic, Groq, Mistral, or **Other
-    (OpenAI-compatible)** (presets from §3.1 and `shared/aiProviders.ts`);
+  - **Provider:** a verified free provider, or a paid one from the
+    separate Paid section (§17); no "Other" and no base URL box;
   - **Key**;
-  - for Other: a base URL and a model;
-  - a **Model** box prefilled from the preset.
+  - a **Model** choice from the preset's list.
 - **Test** runs §3.5's Test connection and answers in plain words
   (connected · model · time, key not accepted, no access to this model,
   limit reached, couldn't reach, blocked by the site).
@@ -728,3 +730,81 @@ approved emails.
   paid OpenRouter models, Mistral, Cerebras after trial) shows "Set a
   spending limit at <provider> first" with a link, when added and on its
   card; Striker shows the paid calls a run will make in the estimate.
+
+## 17. Verified free providers only (decided 8 Dec 2026)
+
+### 17.1 What "verified" means
+
+A provider is **verified** when all of these hold, and the entry records
+**who checked it and when** (`verified: { by, on }`):
+
+1. **Well-known company** with official API documentation.
+2. **Official, documented free plan** (a page on the provider's own site
+   that states it).
+3. **Clear privacy / data-use policy**, linked and summarised on its card
+   (whether free inputs may be used for training or human review).
+4. **Works from the extension:** the API answers browser requests from an
+   extension page (CORS) without a proxy, and the key format is checked.
+5. **Passes our test set** (§15): no invented facts kept after the code
+   checks, and confirmed facts on at least 3 of the 5 companies.
+
+Until point 5 is measured the entry says "verified: pending test set" and
+"Use recommended" still uses it, ranked after measured providers.
+
+### 17.2 The lists
+
+- **Free (the default; "Use recommended" uses only these):**
+  - Google Gemini (free tier);
+  - Groq;
+  - Mistral (its free "Experiment" plan);
+  - Cerebras (its free tier);
+  - OpenRouter, **free models only, and only from approved labs**:
+    Google, Meta, Mistral, Qwen, DeepSeek (the `:free` variants of their
+    models; the random `openrouter/free` router is not used, because it
+    may pick any lab);
+  - Chrome's built-in AI (on device, step 10).
+- **Paid (opt-in, a separate section in Settings, collapsed by default):**
+  OpenAI, Anthropic, Gemini paid (the same Gemini API with billing on the
+  key's project). Each shows **"Set a monthly spending limit at <provider>
+  first"** with a link, when added and on its card, and the estimate
+  counts paid calls separately.
+- **No custom provider:** no "Other", no free-form base URL. Every base
+  URL comes from the curated list.
+
+### 17.3 "Check for new AI options"
+
+- A button in Settings → AI fetches the curated list from the project's
+  GitHub Pages site (`https://striker9999-hub.github.io/striker/ai-providers.json`,
+  published from `docs/guide/ai-providers.json`). JSON data only, no
+  code; it is validated against a fixed schema (ids, kinds, https base
+  URLs on an allow-listed set of API hosts, model names, verification
+  record), and any entry that fails validation or isn't marked
+  `verified` is ignored.
+- It only **offers** new providers or models: nothing changes until the
+  user adds one. The bundled list (`shared/aiProviders.ts`) is the
+  offline fallback and the starting point.
+- Allowed API hosts are fixed in the code, so the remote list can never
+  point the extension at an arbitrary server.
+
+### 17.4 Checklist to verify and add a provider
+
+1. **Docs:** find the official API docs and the OpenAI-compatible (or
+   native) base URL on the provider's own site.
+2. **Free plan:** find the official page stating the free plan and its
+   limits; note requests/tokens per day and minute, and whether a card is
+   needed.
+3. **Privacy:** read the data-use policy; write the one-line summary for
+   the card (training or human review on free inputs?) and link it.
+4. **Extension test:** create a key, add the provider in a development
+   build, run Test connection from Settings (checks CORS and the key
+   format), and one research run.
+5. **Test set:** run `npm run bench:ai` with the key in `.env.test`; the
+   provider must keep no invented facts and confirm facts on ≥3 of 5
+   companies. Record the pass rate and speed in the entry.
+6. **Entry:** add it to `shared/aiProviders.ts` and
+   `docs/guide/ai-providers.json` with `checkedOn`, `verified: { by, on }`,
+   models, limits text, privacy line, key steps, concurrency and
+   spacing; for OpenRouter models, only approved labs.
+7. **Allow-list:** add the API host to the fixed host list in the code
+   (a code change, reviewed like any other).
+8. **Re-check** every 90 days (Settings flags stale entries; §16.5).
