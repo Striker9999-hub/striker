@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QueueItemView } from "@/shared/types";
 import { OPT_OUT_LINE } from "@/shared/optout";
-import { canResume, draftTextOf, groupCampaigns, itemActions, outcomeMap, percent, progressText, reasonText, resumeConfirmation, stats } from "@/utils/campaign";
+import { canResume, deletedMessage, draftTextOf, groupCampaigns, itemActions, outcomeMap, percent, progressText, reasonText, resumeConfirmation, stats } from "@/utils/campaign";
 
 const row = (over: Partial<QueueItemView>): QueueItemView => ({
   id: "x",
@@ -86,5 +86,15 @@ describe("campaign helpers (M7)", () => {
     expect(draftTextOf(`Hi Ann,\n\nText.\n\nBest,\n\nJane\n\n${OPT_OUT_LINE}`, "Jane")).toBe("Hi Ann,\n\nText.\n\nBest,");
     expect(draftTextOf(`Hi Ann,\n\nText.\n\n${OPT_OUT_LINE}`, "")).toBe("Hi Ann,\n\nText.");
     expect(draftTextOf(`Hi Ann,\n\nText.\n\nJ.\n\n${OPT_OUT_LINE}`, "Jane")).toBeNull();
+  });
+});
+
+describe("deleting a campaign (sender 1.6.0)", () => {
+  it("says what happened, with singular and plural", () => {
+    const base = { cancelled: 0, removedRows: 2, removedLogLines: 3, keptLogLines: 0, suppressed: 0, forgotten: 0, checked: [], contacts: [] };
+    expect(deletedMessage(base)).toBe("Campaign deleted.");
+    expect(deletedMessage({ ...base, cancelled: 2, suppressed: 3 })).toBe("Campaign deleted. 2 emails not sent yet were cancelled. 3 emailed addresses are remembered, so Striker won't email them again.");
+    expect(deletedMessage({ ...base, forgotten: 1, keptLogLines: 1 })).toMatch(/^Campaign deleted\. 1 emailed address was forgotten: you can email it again\. .*SendLog keeps 1 send record from/);
+    expect(deletedMessage(null)).toBe("Campaign deleted. Your Sheet no longer had it.");
   });
 });

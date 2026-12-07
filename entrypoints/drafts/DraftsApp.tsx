@@ -39,6 +39,7 @@ import type { EmailTemplate } from "@/utils/template";
 import { DraftReview } from "./DraftReview";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
+import { DeleteDialog } from "@/components/DeleteDialog";
 
 interface Data {
   key: string;
@@ -421,6 +422,7 @@ function BatchSection(props: {
   );
   const canAi = !!data.key && data.readiness.ready;
   const flags = batchFlags(batch, data.signature, data.knownTerms);
+  const [deleting, setDeleting] = useState(false);
   /** AI drafts ticked for the bulk "Use template instead". */
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const switchable = (d: Draft) => d.mode === "ai" && d.state !== "queued" && d.state !== "skipped" && d.state !== "research_later";
@@ -452,14 +454,16 @@ function BatchSection(props: {
             </button>
           )}
           {!running && (
-            <button
-              type="button"
-              onClick={() => {
-                if (confirm("Discard this batch? Its drafts are deleted; nothing has been sent.")) void deleteBatch(batch.id).then(props.onChanged);
-              }}
-            >
-              Discard batch
+            <button type="button" className="danger" onClick={() => setDeleting(true)}>
+              Delete campaign
             </button>
+          )}
+          {deleting && (
+            <DeleteDialog
+              details={<p>Its drafts are deleted. Nothing has been sent, so no record is kept.</p>}
+              onConfirm={() => void deleteBatch(batch.id).then(props.onChanged)}
+              onClose={() => setDeleting(false)}
+            />
           )}
         </div>
         {running && <p className="muted">Keep this page open while Gemini drafts. Each email is saved as soon as it's ready.</p>}

@@ -16,6 +16,7 @@ import type {
   AddExclusionResult,
   AddToQueueResult,
   CheckContactsResult,
+  DeleteCampaignResult,
   CheckSentResult,
   ListQueueResult,
   PushSettingsResult,
@@ -48,6 +49,8 @@ export interface ActionData {
   resolveUncertain: QueueItemView;
   recordOutcome: RecordOutcomeResult;
   syncBounces: SyncBouncesResult;
+  // Sender 1.6.0.
+  deleteCampaign: DeleteCampaignResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -74,6 +77,7 @@ export type SenderErrorKind =
   | "not_retryable"
   | "not_uncertain"
   | "invalid_content"
+  | "sending_now"
   | "other";
 
 export interface SenderError {
@@ -110,6 +114,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   resolveUncertain: 20_000,
   recordOutcome: 20_000,
   syncBounces: 45_000,
+  deleteCampaign: 60_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -146,6 +151,8 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   resolveUncertain: [],
   recordOutcome: [],
   syncBounces: [2_000, 5_000],
+  // A repeat after a lost reply would answer "not_found" for a delete that happened.
+  deleteCampaign: [],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -180,6 +187,7 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   not_retryable: "Only emails that failed after temporary errors can be retried.",
   not_uncertain: "This email no longer needs checking. Refresh the page.",
   invalid_content: "Your sender refused this text.",
+  sending_now: "One of this campaign's emails is being sent right now. Try again in a few minutes.",
 };
 
 /** editQueued: the sender's content checks, in words (the same rules as approval). */
@@ -210,6 +218,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   excluded: "excluded",
   not_retryable: "not_retryable",
   not_uncertain: "not_uncertain",
+  sending_now: "sending_now",
 };
 
 /** The timeout message names the wait that actually applied. */
@@ -218,7 +227,9 @@ export function timeoutError(action: SenderAction): SenderError {
   const message =
     action === "sendTestEmail"
       ? `Your sender didn't answer within ${seconds} seconds. The test email may still have gone out: check your inbox before sending another.`
-      : `Your sender didn't answer within ${seconds} seconds. Try again in a minute.`;
+      : action === "deleteCampaign"
+        ? `Your sender didn't answer within ${seconds} seconds. The campaign may have been deleted anyway: refresh the page before trying again.`
+        : `Your sender didn't answer within ${seconds} seconds. Try again in a minute.`;
   return { kind: "timeout", message };
 }
 

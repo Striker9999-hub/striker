@@ -72,7 +72,9 @@ export type ApiAction =
   | "checkSent"
   | "resolveUncertain"
   | "recordOutcome"
-  | "syncBounces";
+  | "syncBounces"
+  // Sender 1.6.0
+  | "deleteCampaign";
 
 export interface ApiRequest {
   secret: string;
@@ -244,4 +246,36 @@ export interface CheckSentResult {
 export interface SyncBouncesResult {
   /** Addresses newly recorded as bounced. */
   added: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Sender 1.6.0: deleting a campaign.
+
+export interface DeleteCampaignPayload {
+  campaignId: string;
+  /**
+   * Also forget the campaign's addresses (allow emailing them again): no
+   * line is kept for them in the Contacted tab. Opt-outs and bounces stay
+   * on the do-not-contact list regardless.
+   */
+  forgetContacts?: boolean;
+}
+
+export interface DeleteCampaignResult {
+  /** Rows that were still queued or scheduled, cancelled before the delete. */
+  cancelled: number;
+  /** Queue rows removed. */
+  removedRows: number;
+  /** SendLog lines removed. */
+  removedLogLines: number;
+  /** Send lines of the last 7 days kept (no content) for the daily cap and the bounce pause. */
+  keptLogLines: number;
+  /** Addresses kept in the Contacted tab (emailed, or possibly emailed). */
+  suppressed: number;
+  /** Addresses that were emailed but forgotten on request. */
+  forgotten: number;
+  /** Every address of the campaign (normalised): what `contacts` answers for. */
+  checked: string[];
+  /** What the Sheet now says about those addresses, as checkContacts answers. */
+  contacts: ContactMatch[];
 }

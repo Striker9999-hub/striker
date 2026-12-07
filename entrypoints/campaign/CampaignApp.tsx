@@ -20,6 +20,8 @@ import {
   QUEUE_STATUS_LABELS,
   REFRESH_MS,
   canResume,
+  deleteCampaign,
+  deletedMessage,
   groupCampaigns,
   itemActions,
   itemTime,
@@ -29,6 +31,7 @@ import {
   resumeConfirmation,
   senderCall,
   supportsCampaigns,
+  supportsDelete,
   updateBadge,
   updateLocalDraft,
 } from "@/utils/campaign";
@@ -36,6 +39,7 @@ import { type Draft, loadBatch } from "@/utils/draftStore";
 import { loadAllContacts } from "@/utils/contacts";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
+import { DeleteDialog } from "@/components/DeleteDialog";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
 import { loadPreferences } from "@/utils/profileStore";
@@ -95,6 +99,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   const [filter, setFilter] = useState<ItemFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [order, setOrder] = useState<ListOrder>("csv");
+  const [deleting, setDeleting] = useState<Campaign | null>(null);
 
   const showStatus = (s: SenderStatus) => {
     setStatus(s);
@@ -239,6 +244,14 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
     }, `Campaign cancelled: ${n === 1 ? "1 email" : `${n} emails`} skipped. You can restore them one by one.`);
   };
 
+  const onDelete = (c: Campaign, forget: boolean) =>
+    void act(async () => {
+      const r = await deleteCampaign(c.id, forget);
+      setDeleting(null);
+      if (r.ok) setMessage(deletedMessage(r.data));
+      return r.ok ? { ok: true } : r;
+    }, "");
+
   const grouped = data ? groupCampaigns(data.items) : [];
   const campaigns = only === undefined ? grouped : grouped.filter((c, i) => (only === "latest" ? i === 0 : c.id === only));
   const outcomes = outcomeMap(data?.outcomes ?? []);
@@ -291,6 +304,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
         )}
       </section>
 
+      {status && supportsCampaigns(status) && !supportsDelete(status) && <p className="muted">Update your sender to 1.6.0 to delete campaigns.</p>}
       {status && !supportsCampaigns(status) && (
         <div className="notice" role="note">
           Update your sender to 1.4.0 to see and manage campaigns here (Settings → Your sender). Pause and Resume already work.
@@ -310,6 +324,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           busy={acting}
           onItem={onItem}
           onCancel={() => onCancel(c)}
+          {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
           renderPanel={renderPanel}
         />
       ))}
@@ -323,7 +338,36 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           </p>
         </section>
       )}
+      {deleting && (
+        <DeleteDialog
+          busy={acting}
+          offerForget={emailedCount(deleting) > 0}
+          details={<DeleteDetails campaign={deleting} />}
+          onConfirm={(forget) => onDelete(deleting, forget)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </Root>
+  );
+}
+
+/** Emails of a campaign that went out, or may have. */
+const emailedCount = (c: Campaign) => (c.counts.sent ?? 0) + (c.counts.uncertain ?? 0);
+
+function DeleteDetails({ campaign: c }: { campaign: Campaign }) {
+  const pending = pendingCount(c);
+  const emailed = emailedCount(c);
+  return (
+    <>
+      {pending > 0 && <p>{pending === 1 ? "The email not sent yet is cancelled first." : `The ${pending} emails not sent yet are cancelled first.`}</p>}
+      <p>Its emails, drafts and rows in your Sheet are removed.</p>
+      {emailed > 0 && (
+        <p className="muted">
+          Striker keeps a short record of the addresses already emailed (no content), so it won't email them twice. Opt-outs and bounces stay on your
+          do-not-contact list. Send records from the last 7 days stay in SendLog for the daily limit and the bounce check.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -345,6 +389,8 @@ function CampaignSection(props: {
   busy: boolean;
   onItem: (item: QueueItemView, a: ItemAction) => void;
   onCancel: () => void;
+  /** Present when the sender can delete campaigns (1.6.0). */
+  onDelete?: () => void;
   renderPanel: (item: QueueItemView) => React.ReactNode;
 }) {
   const { campaign: c, known } = props;
@@ -367,10 +413,19 @@ function CampaignSection(props: {
         {c.next && ` · next at ${formatClock(c.next)}`}
       </p>
       <StatsLine s={stats(c.items, props.outcomes)} />
-      {pending > 0 && (
-        <button type="button" disabled={props.busy} onClick={props.onCancel}>
-          Cancel campaign
-        </button>
+      {(pending > 0 || props.onDelete) && (
+        <div className="hstack">
+          {pending > 0 && (
+            <button type="button" disabled={props.busy} onClick={props.onCancel}>
+              Cancel campaign
+            </button>
+          )}
+          {props.onDelete && (
+            <button type="button" className="danger" disabled={props.busy || c.items.some((i) => i.status === "sending")} onClick={props.onDelete}>
+              Delete campaign
+            </button>
+          )}
+        </div>
       )}
       <p className="muted">Sent means Google accepted the email, not that it reached the inbox.</p>
       <table className="grid">

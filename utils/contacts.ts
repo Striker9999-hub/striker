@@ -331,3 +331,42 @@ export async function markExcluded(value: string): Promise<number> {
   if (count) await write(items);
   return count;
 }
+
+/**
+ * Sender 1.6.0: after a campaign is deleted, what the Sheet now says about
+ * its addresses (as checkContacts answers), applied to stored contacts in
+ * every list with the same rules as a Sheet check. Returns how many
+ * contacts changed.
+ */
+export async function applySheetResults(checked: readonly string[], matches: readonly { email: string; excluded?: true; prior?: string; at?: string }[]): Promise<number> {
+  const norm = (e: string) => e.trim().toLowerCase();
+  const asked = new Set(checked.map(norm));
+  const found = new Map<string, SheetInfo>();
+  for (const m of matches) {
+    const info: SheetInfo = {};
+    if (m.excluded === true) info.excluded = true;
+    if (PRIORS.includes(m.prior as PriorStatus)) info.prior = m.prior as PriorStatus;
+    if (typeof m.at === "string") info.at = m.at;
+    found.set(norm(m.email), info);
+  }
+  let count = 0;
+  const items: Record<string, Contact[]> = {};
+  for (const list of await loadLists()) {
+    const contacts = await loadContacts(list.id);
+    const mine = contacts.filter((c) => asked.has(norm(c.email)));
+    if (mine.length === 0) continue;
+    const local = new Map<string, SheetInfo>();
+    for (const c of mine) {
+      const info = found.get(norm(c.email));
+      if (info) local.set(c.email, info);
+    }
+    const next = mergeSheetResults(contacts, new Set(mine.map((c) => c.email)), local);
+    const changed = next.filter((c, i) => JSON.stringify(c) !== JSON.stringify(contacts[i])).length;
+    if (changed) {
+      count += changed;
+      items[contactsKey(list.id)] = next;
+    }
+  }
+  if (count) await write(items);
+  return count;
+}

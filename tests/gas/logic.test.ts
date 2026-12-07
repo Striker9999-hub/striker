@@ -11,7 +11,8 @@ import { computeNextSendAt, gapPassed } from "@/apps-script/src/logic/gap";
 import { contentHash } from "@/apps-script/src/logic/integrity";
 import { type PlanInput, idleReason, planTick } from "@/apps-script/src/logic/plan";
 import { buildQueueRows, countByStatus, stuckSendingIndices } from "@/apps-script/src/logic/queue";
-import type { LogEntry, QueueRow } from "@/apps-script/src/logic/rows";
+import { QUEUE_COLUMNS, type LogEntry, type QueueRow } from "@/apps-script/src/logic/rows";
+import { KEEP_SEND_LINES_MS, foldContacted, logLineGoes, parseDeleteRequest, planDelete } from "@/apps-script/src/logic/deleteCampaign";
 import { secretFromUuids, secretsMatch } from "@/apps-script/src/logic/secret";
 import { parseSettings } from "@/apps-script/src/logic/settings";
 import { isInsideWindow, resolveTimeZone } from "@/apps-script/src/logic/window";
@@ -394,5 +395,54 @@ describe("1.5.0 helpers", () => {
     expect(hasOptOutLine(`Hi\n\n${LEGACY_OPT_OUT_LINES[0]}`)).toBe(true);
     expect(hasOptOutLine(`Hi\n\n  If this isn't relevant,   just let me know and I won't follow up.  `)).toBe(true);
     expect(withOptOutLine("Hi")).toBe(`Hi\n\n${NEW}`);
+  });
+});
+
+describe("1.6.0: deleting a campaign (pure parts)", () => {
+  const now = new Date("2026-12-08T12:00:00.000Z");
+  const qrow = (over: Partial<Record<string, string>>) =>
+    Object.fromEntries(QUEUE_COLUMNS.map((c) => [c, over[c] ?? ""])) as QueueRow;
+
+  it("parses only a non-empty campaign id; forget only when exactly true", () => {
+    expect(parseDeleteRequest({ campaignId: "c1" })).toEqual({ campaignId: "c1", forget: false });
+    expect(parseDeleteRequest({ campaignId: "c1", forgetContacts: "yes" })).toEqual({ campaignId: "c1", forget: false });
+    expect(parseDeleteRequest({ campaignId: "c1", forgetContacts: true })).toEqual({ campaignId: "c1", forget: true });
+    expect(parseDeleteRequest({ campaignId: " " })).toEqual({ error: "invalid_campaign_id" });
+  });
+
+  it("keeps the strongest status per address (sent over uncertain), ignores what never went out", () => {
+    const plan = planDelete(
+      [
+        qrow({ id: "1", campaignId: "c", to: "A@x.example", status: "uncertain", updatedAt: "2026-12-07T10:00:00Z" }),
+        qrow({ id: "2", campaignId: "c", to: "a@x.example", status: "sent", sentAt: "2026-12-01T10:00:00Z" }),
+        qrow({ id: "3", campaignId: "c", to: "b@x.example", status: "failed" }),
+        qrow({ id: "4", campaignId: "c", to: "c@x.example", status: "skipped" }),
+        qrow({ id: "5", campaignId: "other", to: "c@x.example", status: "queued" }),
+      ],
+      "c",
+    );
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.emailed).toEqual([{ to: "a@x.example", status: "sent", at: "2026-12-01T10:00:00Z" }]);
+    expect([...plan.orphans]).toEqual(["a@x.example", "b@x.example"]);
+  });
+
+  it("keeps send lines younger than 7 days and lines with an unreadable time", () => {
+    const ids = new Set(["q"]);
+    const line = (status: string, timestamp: string) => ({ timestamp, queueId: "q", to: "a@x.example", status, code: "" });
+    const at = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    expect(logLineGoes(line("sent", at(KEEP_SEND_LINES_MS - 1)), ids, now)).toBe(false);
+    expect(logLineGoes(line("sent", at(KEEP_SEND_LINES_MS)), ids, now)).toBe(true);
+    expect(logLineGoes(line("uncertain", "#VALUE!"), ids, now)).toBe(false);
+    expect(logLineGoes(line("skipped", at(0)), ids, now)).toBe(true);
+    expect(logLineGoes({ ...line("skipped", at(0)), queueId: "other" }, ids, now)).toBe(false);
+  });
+
+  it("folds Contacted lines per normalised address and skips unknown statuses", () => {
+    const folded = foldContacted([
+      { to: "A@x.example ", status: "uncertain", at: "2026-12-05" },
+      { to: "a@x.example", status: "sent", at: "2026-12-01" },
+      { to: "b@x.example", status: "queued", at: "2026-12-01" },
+    ]);
+    expect([...folded.values()]).toEqual([{ to: "a@x.example", status: "sent", at: "2026-12-01" }]);
   });
 });

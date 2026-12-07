@@ -223,6 +223,18 @@ export async function deleteBatch(id: string): Promise<void> {
   if (current === id) await setCurrentBatch(null);
 }
 
+/** Deletes every batch of one campaign (sender 1.6.0 delete). Returns how many. */
+export async function deleteCampaignBatches(campaignId: string): Promise<number> {
+  let count = 0;
+  for (const id of Object.keys(await loadBatchIndex())) {
+    const b = await loadBatch(id);
+    if (id !== campaignId && b?.campaignId !== campaignId) continue;
+    await deleteBatch(id);
+    count++;
+  }
+  return count;
+}
+
 /** Contact ids in batches already queued in the Sheet: never drafted again. */
 export async function queuedContactIds(): Promise<Set<string>> {
   const out = new Set<string>();

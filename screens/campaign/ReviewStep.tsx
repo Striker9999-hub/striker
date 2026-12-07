@@ -263,7 +263,7 @@ export function ReviewStep() {
         </div>
       </div>
       <p className="muted">
-        <a href={`#${ROUTES.drafts}`}>All drafts on one page</a> (bulk template switch, personal lines, discard batch).
+        <a href={`#${ROUTES.drafts}`}>All drafts on one page</a> (bulk template switch, personal lines, delete campaign).
       </p>
     </>
   );

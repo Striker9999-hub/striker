@@ -1,7 +1,8 @@
 import { type CheckContactsResult, CHECK_CONTACTS_MAX, type ContactMatch, type PriorContact } from "../../../shared/types";
 import { isValidEmail, normalizeEmail } from "../../../shared/email";
 import { isExcluded } from "./exclusions";
-import type { QueueRow } from "./rows";
+import { foldContacted } from "./deleteCampaign";
+import type { ContactedEntry, QueueRow } from "./rows";
 
 /** Higher wins: a confirmed send outranks a possible one, which outranks a pending one. */
 const RANK: Record<PriorContact, number> = { queued: 1, uncertain: 2, sent: 3 };
@@ -18,28 +19,46 @@ function priorOf(status: string): PriorContact | null {
  * already in the Queue. Returns only addresses with something to report and
  * never the Exclusions or Queue lists themselves. Every Queue row for an
  * address counts, so an old send isn't hidden by a later cancelled row.
+ * 1.6.0: addresses kept from deleted campaigns (the Contacted tab) count as
+ * sent or uncertain too.
  */
 export function checkContacts(
   payload: unknown,
   rows: readonly QueueRow[],
   exclusions: readonly string[],
+  contacted: readonly ContactedEntry[] = [],
 ): { error: string } | { result: CheckContactsResult } {
   const emails = typeof payload === "object" && payload !== null ? (payload as { emails?: unknown }).emails : undefined;
   if (!Array.isArray(emails) || emails.length > CHECK_CONTACTS_MAX || !emails.every((e) => typeof e === "string")) {
     return { error: "invalid_emails" };
   }
+  return { result: { matches: contactMatches(emails as string[], rows, exclusions, contacted) } };
+}
+
+/** The matches for these addresses (any number; invalid ones are ignored). */
+export function contactMatches(
+  emails: readonly string[],
+  rows: readonly QueueRow[],
+  exclusions: readonly string[],
+  contacted: readonly ContactedEntry[] = [],
+): ContactMatch[] {
   const wanted = new Set<string>();
-  for (const e of emails as string[]) if (isValidEmail(e)) wanted.add(normalizeEmail(e));
+  for (const e of emails) if (isValidEmail(e)) wanted.add(normalizeEmail(e));
 
   const prior = new Map<string, { prior: PriorContact; at: string }>();
+  const consider = (to: string, p: PriorContact, at: string) => {
+    const best = prior.get(to);
+    if (!best || RANK[p] > RANK[best.prior] || (RANK[p] === RANK[best.prior] && at > best.at)) prior.set(to, { prior: p, at });
+  };
   for (const row of rows) {
     const to = normalizeEmail(row.to);
     if (!wanted.has(to)) continue;
     const p = priorOf(row.status);
     if (p === null) continue;
-    const at = p === "sent" && row.sentAt ? row.sentAt : row.updatedAt;
-    const best = prior.get(to);
-    if (!best || RANK[p] > RANK[best.prior] || (RANK[p] === RANK[best.prior] && at > best.at)) prior.set(to, { prior: p, at });
+    consider(to, p, p === "sent" && row.sentAt ? row.sentAt : row.updatedAt);
+  }
+  for (const e of foldContacted(contacted).values()) {
+    if (wanted.has(e.to)) consider(e.to, e.status as PriorContact, e.at);
   }
 
   const matches: ContactMatch[] = [];
@@ -53,5 +72,5 @@ export function checkContacts(
     }
     if (m.excluded || m.prior) matches.push(m);
   }
-  return { result: { matches } };
+  return matches;
 }

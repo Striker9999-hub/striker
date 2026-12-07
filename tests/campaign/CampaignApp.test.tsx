@@ -7,7 +7,8 @@ import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import type { ListQueueResult, QueueItemView } from "@/shared/types";
 import { connectSender } from "@/utils/connection";
 import { OPT_OUT_LINE } from "@/shared/optout";
-import { loadBatch } from "@/utils/draftStore";
+import { loadBatch, saveBatch } from "@/utils/draftStore";
+import { loadContacts, saveNewList } from "@/utils/contacts";
 import { savePreferences } from "@/utils/profileStore";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 import { row } from "../helpers/queueRows";
@@ -70,6 +71,90 @@ describe("Campaign page (M7)", () => {
     expect(await screen.findByText(/Campaign cancelled: 1 email skipped/)).toBeTruthy();
     expect(t.calls.find((c) => c.body?.action === "cancel")?.body).toMatchObject({ payload: { campaignId: "c1" } });
     ask.mockRestore();
+  });
+
+  describe("delete (sender 1.6.0)", () => {
+    const S16 = status({ version: "1.6.0" });
+    const contact = (email: string, row: number) => ({ email, emailRaw: email, warnings: [], info: [], row });
+    const deleted = {
+      cancelled: 1,
+      removedRows: 3,
+      removedLogLines: 5,
+      keptLogLines: 2,
+      suppressed: 1,
+      forgotten: 0,
+      checked: ["sent@x.co", "queued@x.co", "failed@x.co"],
+      contacts: [{ email: "sent@x.co", prior: "sent", at: "2026-12-07T02:00:00.000Z" }],
+    };
+
+    it("asks first; Keep it and Escape do nothing", async () => {
+      const t = fakeTransport([{ ok: true, data: S16 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      const [del] = await screen.findAllByRole("button", { name: "Delete campaign" });
+      await user.click(del!);
+      const dialog = screen.getByRole("dialog", { name: "Delete this campaign? This can't be undone." });
+      expect(dialog.textContent).toMatch(/The email not sent yet is cancelled first/);
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep it" }));
+      await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await user.click(del!);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(t.calls.some((c) => c.body?.action === "deleteCampaign")).toBe(false);
+    });
+
+    it("deletes in the Sheet and here, keeping emailed contacts marked as contacted", async () => {
+      const l = await saveNewList({ name: "A", fileName: "a.csv", contacts: [contact("sent@x.co", 2), contact("queued@x.co", 3)], rejected: 0 });
+      await saveBatch({ id: "c1", campaignId: "c1", createdAt: "", updatedAt: "", queuedAt: "2026-12-07T00:00:00.000Z", drafts: [] });
+      const t = fakeTransport([{ ok: true, data: S16 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      const [del] = await screen.findAllByRole("button", { name: "Delete campaign" });
+      await user.click(del!);
+      const dialog = screen.getByRole("dialog");
+      const forget = within(dialog).getByRole("checkbox", { name: /Also forget these contacts/ }) as HTMLInputElement;
+      expect(forget.checked).toBe(false);
+      t.replies.push({ ok: true, data: deleted }, { ok: true, data: S16 }, list([ITEMS[3]!]));
+      await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
+      expect(await screen.findByText(/Campaign deleted\. 1 email not sent yet was cancelled\. 1 emailed address is remembered/)).toBeTruthy();
+      expect(screen.getByText(/SendLog keeps 2 send records/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "deleteCampaign")?.body?.payload).toEqual({ campaignId: "c1" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await loadBatch("c1")).toBeNull();
+      const stored = await loadContacts(l.id);
+      expect(stored.map((c) => [c.email, c.sheet?.prior ?? null, c.selected])).toEqual([
+        ["sent@x.co", "sent", false],
+        ["queued@x.co", null, true],
+      ]);
+    });
+
+    it("forgets the contacts only when ticked, after a warning", async () => {
+      const t = fakeTransport([{ ok: true, data: S16 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click((await screen.findAllByRole("button", { name: "Delete campaign" }))[0]!);
+      const dialog = screen.getByRole("dialog");
+      await user.click(within(dialog).getByRole("checkbox", { name: /Also forget these contacts/ }));
+      expect(within(dialog).getByRole("note").textContent).toMatch(/Opt-outs and bounces are never forgotten/);
+      t.replies.push({ ok: true, data: { ...deleted, suppressed: 0, forgotten: 1, contacts: [] } }, { ok: true, data: S16 }, list([ITEMS[3]!]));
+      await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
+      expect(await screen.findByText(/1 emailed address was forgotten: you can email it again/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "deleteCampaign")?.body?.payload).toEqual({ campaignId: "c1", forgetContacts: true });
+    });
+
+    it("offers no forgetting when nothing went out; an older sender gets no Delete", async () => {
+      fakeTransport([{ ok: true, data: S16 }, { ok: true, data: { added: [] } }, list([ITEMS[3]!])]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click(await screen.findByRole("button", { name: "Delete campaign" }));
+      expect(within(screen.getByRole("dialog")).queryByRole("checkbox")).toBeNull();
+      cleanup();
+      fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+      render(<CampaignApp />);
+      expect(await screen.findByText("Update your sender to 1.6.0 to delete campaigns.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
+    });
   });
 
   it("asks to update an older sender, and doesn't call the new actions", async () => {

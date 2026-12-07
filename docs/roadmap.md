@@ -431,6 +431,19 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   test runs only from a sender in a separate Google test account
   (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
+- **Sender 1.6.0 (built 8 Dec 2026, not yet deployed): delete a campaign
+  (FR32).** New action `deleteCampaign {campaignId, forgetContacts?}`:
+  cancels what still waits, then removes the campaign's Queue rows, its
+  SendLog lines (except send lines of the last 7 days, for the cap and the
+  bounce pause) and reply-type Outcomes lines of addresses with no row left.
+  Emailed addresses go to a new content-free `Contacted` tab (to, status,
+  at), which checkContacts and syncBounces read; "forget" keeps none.
+  Exclusions are never touched. The extension shows Delete with a
+  confirmation dialog on each queued campaign (sender 1.6.0 needed) and on
+  a campaign in preparation (local only, = discard). Behaviour tests: "1.6.0:
+  deleting a campaign" in `tests/gas/equivalence.test.ts`. An "Archive"
+  action doesn't exist yet.
+
 - **M8 – Reply detection and follow-ups (FR28, with FR29), decided, built
   after M9:** `docs/m8-followups-design.md` (F1–F16; F9 changed to 3–14
   days, default 3; one second touch per contact: follow-up or warm weekend

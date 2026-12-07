@@ -10,7 +10,9 @@ import { templateUnresearchedItem } from "@/utils/draftStore";
 import { saveGeminiKey } from "@/utils/settings";
 import { ContactsStep } from "@/screens/campaign/ContactsStep";
 import { PrepareStep } from "@/screens/campaign/PrepareStep";
-import { stepStates } from "@/screens/CampaignFlow";
+import { CampaignFlow, stepStates } from "@/screens/CampaignFlow";
+import { saveBatch, setCurrentBatch, loadBatch } from "@/utils/draftStore";
+import { within } from "@testing-library/react";
 import { geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
 import { acmeDraft, seedDrafting } from "../helpers/draftFixtures";
 
@@ -46,6 +48,30 @@ describe("campaign step (U3)", () => {
   it("ticks the steps before the one reached", () => {
     expect(stepStates("contacts", "review")).toEqual(["current", "done", "todo", "todo"]);
     expect(stepStates("review", "review")).toEqual(["done", "done", "current", "todo"]);
+  });
+});
+
+describe("Delete an unqueued campaign (= discard)", () => {
+  it("asks, deletes the drafts and goes back to Campaigns", async () => {
+    await saveBatch(batch([["ai", "drafted"]]));
+    await setCurrentBatch("b");
+    location.hash = "#/campaigns/current/review";
+    const user = userEvent.setup();
+    render(<CampaignFlow id="current" step="contacts" />);
+    await user.click(await screen.findByRole("button", { name: "Delete campaign" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this campaign? This can't be undone." });
+    expect(dialog.textContent).toMatch(/Nothing has been sent/);
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
+    await waitFor(() => expect(location.hash).toBe("#/campaigns"));
+    expect(await loadBatch("b")).toBeNull();
+    expect(await loadCurrentBatch()).toBeNull();
+  });
+
+  it("isn't offered without a campaign in preparation", async () => {
+    render(<CampaignFlow id="current" step="contacts" />);
+    await screen.findByRole("heading", { name: "Campaign" });
+    expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
   });
 });
 

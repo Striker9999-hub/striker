@@ -4,6 +4,7 @@ import {
   STATUS_REASONS,
   type ApiAction,
   type ApiResponse,
+  type DeleteCampaignResult,
   type ListQueueResult,
   type QueueItemFull,
   type QueueItemView,
@@ -12,15 +13,16 @@ import {
 } from "../../shared/types";
 import { bouncedRecipients } from "./logic/bounces";
 import { type RowChange, editRow, removeRow, resolveRow, restoreRow, retryRow } from "./logic/manage";
-import { changeEntries, foldOutcomes, isOutcome } from "./logic/outcomes";
+import { type OutcomeEntry, changeEntries, foldOutcomes, isOutcome } from "./logic/outcomes";
 import { capReached, countSendsToday } from "./logic/cap";
-import { checkContacts } from "./logic/contactCheck";
+import { checkContacts, contactMatches } from "./logic/contactCheck";
+import { KEEP_SEND_LINES_MS, foldContacted, logLineGoes, outcomeLineGoes, parseDeleteRequest, planDelete } from "./logic/deleteCampaign";
 import { isValidEmail, normalizeEmail } from "../../shared/email";
 import { isExcluded, normalizeExclusion } from "./logic/exclusions";
 import { computeNextSendAt } from "./logic/gap";
 import { idleReason } from "./logic/plan";
 import { buildQueueRows, countByStatus } from "./logic/queue";
-import { type QueueRow, isPending } from "./logic/rows";
+import { type LogEntry, type QueueRow, isPending } from "./logic/rows";
 import { secretsMatch } from "./logic/secret";
 import { parseSettings, settingsToCells } from "./logic/settings";
 import {
@@ -35,10 +37,14 @@ import { sha256Hex } from "./digest";
 import { needsAuthorization } from "./auth";
 import { foundInSent, ownerEmail, recentBounces, sendEmail } from "./sender";
 import {
+  TABS,
+  appendContacted,
   appendExclusion,
   appendLog,
   appendOutcomes,
   appendQueueRows,
+  deleteRowsWhere,
+  readContacted,
   readExclusions,
   readLog,
   readOutcomes,
@@ -71,6 +77,7 @@ const ACTIONS: readonly ApiAction[] = [
   "resolveUncertain",
   "recordOutcome",
   "syncBounces",
+  "deleteCampaign",
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
@@ -117,7 +124,7 @@ export function handleRequest(body: string): ApiResponse {
   // Read-only like getStatus, so no lock (M4 design §5.4).
   if (action === "checkContacts") {
     try {
-      const checked = checkContacts(request.payload, readQueue(), readExclusions());
+      const checked = checkContacts(request.payload, readQueue(), readExclusions(), readContacted());
       if ("error" in checked) return { ok: false, error: checked.error };
       console.log(`checked contacts: ${checked.result.matches.length} matches`);
       return { ok: true, data: checked.result };
@@ -175,6 +182,8 @@ export function handleRequest(body: string): ApiResponse {
         return recordOutcome(request.payload, now);
       case "syncBounces":
         return syncBounces(now);
+      case "deleteCampaign":
+        return deleteCampaign(request.payload, now);
       default:
         return { ok: false, error: "unknown_action" };
     }
@@ -337,15 +346,61 @@ function syncBounces(now: Date): ApiResponse {
   const lastSent = new Map<string, QueueRow>();
   for (const r of rows) if (r.status === "sent") lastSent.set(normalizeEmail(r.to), r);
   const known = foldOutcomes(readOutcomes());
-  const candidates = [...lastSent.keys()].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
+  // 1.6.0: recent sends of deleted campaigns are checked too (bounces are searched 7 days back).
+  const recent = [...foldContacted(readContacted()).values()].filter((e) => e.status === "sent" && now.getTime() - Date.parse(e.at) < KEEP_SEND_LINES_MS);
+  const everyone = new Set([...lastSent.keys(), ...recent.map((e) => e.to)]);
+  const candidates = [...everyone].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
   const added = candidates.length ? bouncedRecipients(candidates, recentBounces(), 0) : [];
   const nowIso = now.toISOString();
   for (const to of added) {
-    appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to)!.campaignId, "auto", nowIso));
+    appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to)?.campaignId ?? "", "auto", nowIso));
     exclude(to, "bounce", now);
   }
   console.log(`bounces synced: ${added.length} new`);
   return { ok: true, data: { added } };
+}
+
+/**
+ * 1.6.0: deletes one campaign (see logic/deleteCampaign.ts). Order matters
+ * if a step fails: who was emailed is recorded first, then waiting rows are
+ * cancelled, and only then is anything removed.
+ */
+function deleteCampaign(payload: unknown, now: Date): ApiResponse<DeleteCampaignResult> {
+  const request = parseDeleteRequest(payload);
+  if ("error" in request) return { ok: false, error: request.error };
+  const { campaignId, forget } = request;
+  const plan = planDelete(readQueue(), campaignId);
+  if ("error" in plan) return { ok: false, error: plan.error };
+
+  const addresses = new Set(plan.addresses);
+  if (forget) deleteRowsWhere(TABS.contacted, (e) => addresses.has(normalizeEmail(e.to)));
+  else if (plan.emailed.length > 0) appendContacted(plan.emailed);
+
+  const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);
+  const removedRows = deleteRowsWhere(TABS.queue, (r) => r.campaignId === campaignId);
+  let keptLogLines = 0;
+  const removedLogLines = deleteRowsWhere(TABS.log, (e) => {
+    const goes = logLineGoes(e as LogEntry, plan.ids, now);
+    if (!goes && plan.ids.has(e.queueId)) keptLogLines++;
+    return goes;
+  });
+  deleteRowsWhere(TABS.outcomes, (e) => outcomeLineGoes(e as unknown as OutcomeEntry, plan.orphans));
+
+  const contacts = contactMatches(plan.addresses, readQueue(), readExclusions(), readContacted());
+  console.log(`campaign deleted: ${removedRows} rows, ${removedLogLines} log lines, ${keptLogLines} kept, forget=${forget}`);
+  return {
+    ok: true,
+    data: {
+      cancelled,
+      removedRows,
+      removedLogLines,
+      keptLogLines,
+      suppressed: forget ? 0 : plan.emailed.length,
+      forgotten: forget ? plan.emailed.length : 0,
+      checked: plan.addresses,
+      contacts,
+    },
+  };
 }
 
 /**

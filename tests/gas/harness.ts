@@ -97,6 +97,22 @@ class FakeSheet {
   setFrozenRows(n: number) {
     this.frozenRows = n;
   }
+  /** Rows in the grid (a new tab has 1000); writing past it grows it here. */
+  maxRows = 1000;
+  getMaxRows() {
+    return Math.max(this.maxRows, this.data.length);
+  }
+  insertRowsAfter(after: number, n: number) {
+    if (after < this.data.length) this.data.splice(after, 0, ...Array.from({ length: n }, () => [] as string[]));
+    this.maxRows = this.getMaxRows() + n;
+  }
+  deleteRows(position: number, n: number) {
+    if (position < 1 || n < 1 || position + n - 1 > this.getMaxRows()) throw new Error(`bad rows ${position},${n}`);
+    // Real Sheets: "Sorry, it is not possible to delete all non-frozen rows."
+    if (this.getMaxRows() - n <= this.frozenRows) throw new Error("Sorry, it is not possible to delete all non-frozen rows.");
+    this.maxRows = this.getMaxRows() - n;
+    this.data.splice(position - 1, n);
+  }
   getRange(row: number, col: number, numRows: number, numCols: number) {
     if (row < 1 || col < 1 || numRows < 1 || numCols < 1) throw new Error(`bad range ${row},${col},${numRows},${numCols}`);
     const sheet = this;

@@ -4,16 +4,19 @@
  * stats and what to do after a pause. Talks to the sender only through
  * utils/sender.ts.
  */
-import type { ContactOutcomes, Outcome, PauseReason, QueueItemView, SenderStatus } from "@/shared/types";
+import type { ContactOutcomes, DeleteCampaignResult, Outcome, PauseReason, QueueItemView, SenderStatus } from "@/shared/types";
 import { STATUS_REASONS } from "@/shared/types";
 import { openApp, ROUTES } from "./appNav";
 import { isSenderVersionSupported, loadSender } from "./connection";
-import { loadBatch, saveBatch } from "./draftStore";
+import { applySheetResults } from "./contacts";
+import { deleteCampaignBatches, loadBatch, saveBatch } from "./draftStore";
 import { cleanText, finalBody } from "./emailAssembly";
 import { type ActionData, type SenderAction, type SenderResult, callSender } from "./sender";
 
 /** The Campaign page's actions need this sender; Pause/Resume work with any. */
 export const CAMPAIGN_SENDER_VERSION = "1.4.0";
+/** Deleting a campaign needs this sender. */
+export const DELETE_SENDER_VERSION = "1.6.0";
 /** C13: status refresh while a Striker page is visible. */
 export const REFRESH_MS = 60_000;
 
@@ -24,6 +27,10 @@ export async function openCampaignPage(): Promise<void> {
 
 export function supportsCampaigns(status: Pick<SenderStatus, "version"> | null | undefined): boolean {
   return !!status && isSenderVersionSupported(status.version, CAMPAIGN_SENDER_VERSION);
+}
+
+export function supportsDelete(status: Pick<SenderStatus, "version"> | null | undefined): boolean {
+  return !!status && isSenderVersionSupported(status.version, DELETE_SENDER_VERSION);
 }
 
 /** Calls the connected sender; a clear error when this browser isn't connected. */
@@ -239,4 +246,35 @@ export async function updateLocalDraft(campaignId: string, id: string, subject: 
   const text = draftTextOf(body, signature);
   const drafts = batch.drafts.map((d) => (d.id === id ? { ...d, subject, ...(text !== null ? { text } : {}), edited: true } : d));
   await saveBatch({ ...batch, drafts });
+}
+
+// ---------------------------------------------------------------------------
+// Deleting a campaign (sender 1.6.0).
+
+/**
+ * Deletes a queued campaign in the Sheet, then here: its batch, and what
+ * the Sheet now says about its contacts (emailed addresses stay "already
+ * contacted" unless forgotten). A campaign the Sheet no longer has
+ * ("not_found", e.g. deleted before a lost reply) is removed here too.
+ */
+export async function deleteCampaign(campaignId: string, forget: boolean): Promise<SenderResult<DeleteCampaignResult | null>> {
+  const r = await senderCall("deleteCampaign", { campaignId, ...(forget ? { forgetContacts: true } : {}) });
+  if (!r.ok && r.error.kind !== "not_found") return r;
+  await deleteCampaignBatches(campaignId);
+  if (!r.ok) return { ok: true, data: null };
+  await applySheetResults(r.data.checked, r.data.contacts);
+  return r;
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What happened, in words. `null`: the Sheet had already lost it. */
+export function deletedMessage(d: DeleteCampaignResult | null): string {
+  if (!d) return "Campaign deleted. Your Sheet no longer had it.";
+  const parts = ["Campaign deleted."];
+  if (d.cancelled) parts.push(`${count(d.cancelled, "email")} not sent yet ${d.cancelled === 1 ? "was" : "were"} cancelled.`);
+  if (d.suppressed) parts.push(`${count(d.suppressed, "emailed address", "emailed addresses")} ${d.suppressed === 1 ? "is" : "are"} remembered, so Striker won't email ${d.suppressed === 1 ? "it" : "them"} again.`);
+  if (d.forgotten) parts.push(`${count(d.forgotten, "emailed address", "emailed addresses")} ${d.forgotten === 1 ? "was" : "were"} forgotten: you can email ${d.forgotten === 1 ? "it" : "them"} again. Opt-outs and bounces stay on your do-not-contact list.`);
+  if (d.keptLogLines) parts.push(`SendLog keeps ${count(d.keptLogLines, "send record")} from the last 7 days (no content) for the daily limit and the bounce check.`);
+  return parts.join(" ");
 }

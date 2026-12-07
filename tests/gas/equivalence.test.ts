@@ -895,7 +895,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.5.0",
+        version: "1.6.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1143,7 +1143,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.5.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.6.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1291,7 +1291,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.5.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.6.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1554,5 +1554,143 @@ describe("1.5.0: multipart emails, From name, softer opt-out line, account id (d
     const noScope = fresh(rebuilt);
     noScope.missingScopes = ["https://www.googleapis.com/auth/userinfo.email"];
     expect(call(noScope, "getStatus").data).not.toHaveProperty("accountId");
+  });
+});
+
+describe("1.6.0: deleting a campaign", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  const body = (rt: GasRuntime, tab: string) => rt.sheet(tab)!.data.slice(1).filter((r) => r.some((v) => v !== ""));
+  const DAY = 24 * HOUR;
+
+  /** Mon 10:00 New York, DEV_MODE off: c1 = a, b, c; c2 = d. a and b sent, c still waiting; a replied, b opted out. */
+  function campaign(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 41 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    const items = [item("a", "a@x.example"), item("b", "b@x.example"), item("c", "c@x.example"), item("d", "d@x.example", { campaignId: "c2" })];
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items }).ok).toBe(true);
+    for (let i = 0; i < 30 && toOthers(rt).length < 2; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["a@x.example", "b@x.example"]);
+    expect(call(rt, "recordOutcome", { to: "a@x.example", outcome: "replied", action: "add" }).ok).toBe(true);
+    expect(call(rt, "recordOutcome", { to: "b@x.example", outcome: "opted_out", action: "add" }).ok).toBe(true);
+    return rt;
+  }
+
+  it("is new in 1.6.0: the deployed sender doesn't know it", () => {
+    const rt = campaign(REFERENCE_RAW);
+    expect(call(rt, "deleteCampaign", { campaignId: "c1" }).error).toBe("unknown_action");
+    expect(rt.sheet("Contacted")).toBeUndefined();
+  });
+
+  it("refuses a request without a campaign, an unknown campaign, and one with an email being sent", () => {
+    const rt = campaign(rebuilt);
+    for (const p of [undefined, null, [], {}, { campaignId: "" }, { campaignId: "  " }, { campaignId: 7 }, { campaignId: "x".repeat(101) }]) {
+      expect(call(rt, "deleteCampaign", p).error).toBe("invalid_campaign_id");
+    }
+    expect(call(rt, "deleteCampaign", { campaignId: "nope" }).error).toBe("not_found");
+    const q = rt.sheet("Queue")!;
+    const c = q.data.findIndex((r) => r[0] === "c");
+    q.data[c]![8] = "sending";
+    expect(call(rt, "deleteCampaign", { campaignId: "c1" }).error).toBe("sending_now");
+    expect(rt.queueRows()).toHaveLength(4);
+  });
+
+  it("cancels what waits, removes rows, log lines and reply outcomes; keeps who was emailed, opt-outs and recent send lines", () => {
+    const rt = campaign(rebuilt);
+    const sentToday = call(rt, "getStatus").data.sentToday;
+    const r = call(rt, "deleteCampaign", { campaignId: "c1" });
+    expect(r).toEqual({
+      ok: true,
+      data: {
+        cancelled: 1,
+        removedRows: 3,
+        removedLogLines: expect.any(Number),
+        keptLogLines: 4, // sending + sent, for a and b
+        suppressed: 2,
+        forgotten: 0,
+        checked: ["a@x.example", "b@x.example", "c@x.example"],
+        contacts: [
+          { email: "a@x.example", prior: "sent", at: expect.any(String) },
+          { email: "b@x.example", excluded: true, prior: "sent", at: expect.any(String) },
+        ],
+      },
+    });
+    expect(rt.queueRows().map((x) => x.id)).toEqual(["d"]);
+    // Nothing of the campaign's content is left anywhere.
+    const sheets = JSON.stringify(rt.snapshot().sheets);
+    for (const id of ["a", "b", "c"]) expect(sheets).not.toContain(`Hello from Sam (${id})`);
+    expect(body(rt, "SendLog").filter((l) => ["a", "b", "c"].some((id) => l[1] === id)).map((l) => `${l[1]}:${l[3]}`)).toEqual(["a:sending", "a:sent", "b:sending", "b:sent"]);
+    expect(body(rt, "Contacted").map((l) => [l[0], l[1]])).toEqual([
+      ["a@x.example", "sent"],
+      ["b@x.example", "sent"],
+    ]);
+    expect(body(rt, "Outcomes").map((l) => `${l[1]}:${l[3]}`)).toEqual(["b@x.example:opted_out"]);
+    expect(body(rt, "Exclusions").map((l) => l[0])).toEqual(["b@x.example"]);
+    // Duplicate prevention and the cap still work.
+    expect(call(rt, "checkContacts", { emails: ["a@x.example", "b@x.example", "c@x.example"] }).data.matches).toEqual(r.data.contacts);
+    expect(call(rt, "getStatus").data.sentToday).toBe(sentToday);
+    expect(call(rt, "listQueue").data.items.map((i: any) => i.id)).toEqual(["d"]);
+    // c never goes out; d does.
+    for (let i = 0; i < 30; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    expect(toOthers(rt).map((m) => m.to)).toEqual(["a@x.example", "b@x.example", "d@x.example"]);
+  });
+
+  it("removes send lines older than 7 days too", () => {
+    const rt = campaign(rebuilt);
+    rt.now += 8 * DAY;
+    expect(call(rt, "deleteCampaign", { campaignId: "c1" }).data).toMatchObject({ keptLogLines: 0, suppressed: 2 });
+    expect(body(rt, "SendLog").filter((l) => ["a", "b", "c"].includes(l[1]!))).toEqual([]);
+  });
+
+  it("forgets the addresses when asked (an earlier kept line too), never an opt-out", () => {
+    const rt = campaign(rebuilt);
+    expect(call(rt, "addToQueue", { batchId: "b2", approvedAt, items: [item("a2", "a@x.example", { campaignId: "c3" })] }).ok).toBe(true);
+    // c3's email to a is sent, then c3 is deleted and remembered.
+    for (let i = 0; i < 60 && rt.queueRows().find((x) => x.id === "a2")!.status !== "sent"; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    expect(call(rt, "deleteCampaign", { campaignId: "c3" }).data).toMatchObject({ suppressed: 1 });
+    const r = call(rt, "deleteCampaign", { campaignId: "c1", forgetContacts: true });
+    expect(r.data).toMatchObject({ suppressed: 0, forgotten: 3, contacts: [{ email: "b@x.example", excluded: true }] });
+    expect(r.data.contacts[0]).not.toHaveProperty("prior");
+    expect(body(rt, "Contacted")).toEqual([]);
+    expect(body(rt, "Exclusions").map((l) => l[0])).toEqual(["b@x.example"]);
+    expect(call(rt, "checkContacts", { emails: ["a@x.example", "b@x.example"] }).data.matches).toEqual([{ email: "b@x.example", excluded: true }]);
+  });
+
+  it("keeps reply outcomes of an address still in another campaign", () => {
+    const rt = campaign(rebuilt);
+    expect(call(rt, "addToQueue", { batchId: "b2", approvedAt, items: [item("a2", "a@x.example", { campaignId: "c3" })] }).ok).toBe(true);
+    call(rt, "deleteCampaign", { campaignId: "c1" });
+    expect(body(rt, "Outcomes").map((l) => `${l[1]}:${l[3]}`)).toEqual(["a@x.example:replied", "b@x.example:opted_out"]);
+  });
+
+  it("deletes every row of a full grid (Sheets refuses to delete all non-frozen rows)", () => {
+    const rt = campaign(rebuilt);
+    call(rt, "deleteCampaign", { campaignId: "c2" });
+    const q = rt.sheet("Queue")!;
+    q.maxRows = q.getLastRow();
+    expect(call(rt, "deleteCampaign", { campaignId: "c1" }).data).toMatchObject({ removedRows: 3 });
+    expect(rt.queueRows()).toEqual([]);
+    expect(q.data[0]![0]).toBe("id");
+  });
+
+  it("syncBounces still finds bounces of a deleted campaign's recent emails", () => {
+    const rt = campaign(rebuilt);
+    call(rt, "deleteCampaign", { campaignId: "c1" });
+    rt.addBounce("Address not found: <a@x.example>.");
+    expect(call(rt, "syncBounces").data).toEqual({ added: ["a@x.example"] });
+    expect(body(rt, "Exclusions").map((l) => l[0])).toEqual(["b@x.example", "a@x.example"]);
+    expect(body(rt, "Outcomes").at(-1)!.slice(1)).toEqual(["a@x.example", "", "bounced", "add", "auto"]);
   });
 });

@@ -23,13 +23,21 @@ export const QUEUE_COLUMNS = [
 export const LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"] as const;
 export const EXCLUSION_COLUMNS = ["value", "addedAt", "source"] as const;
 export const SETTINGS_COLUMNS = ["key", "value", "note"] as const;
+/**
+ * 1.6.0: addresses emailed by campaigns that were deleted, so duplicate
+ * prevention still knows them. No content: the address, "sent" or
+ * "uncertain", and when.
+ */
+export const CONTACTED_COLUMNS = ["to", "status", "at"] as const;
 
 export type QueueColumn = (typeof QUEUE_COLUMNS)[number];
 export type LogColumn = (typeof LOG_COLUMNS)[number];
+export type ContactedColumn = (typeof CONTACTED_COLUMNS)[number];
 
 /** All cells are read as display strings. */
 export type QueueRow = Record<QueueColumn, string>;
 export type LogEntry = Record<LogColumn, string>;
+export type ContactedEntry = Record<ContactedColumn, string>;
 
 export function rowToArray<C extends string>(columns: readonly C[], row: Partial<Record<C, string>>): string[] {
   return columns.map((c) => row[c] ?? "");

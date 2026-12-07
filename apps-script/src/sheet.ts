@@ -1,5 +1,7 @@
 import { escapeCell, unescapeCell } from "./logic/cells";
 import {
+  CONTACTED_COLUMNS,
+  type ContactedEntry,
   EXCLUSION_COLUMNS,
   LOG_COLUMNS,
   type LogEntry,
@@ -20,6 +22,7 @@ export const TABS = {
   exclusions: "Exclusions",
   settings: "Settings",
   outcomes: "Outcomes",
+  contacted: "Contacted",
 } as const;
 
 const HEADERS: Record<string, readonly string[]> = {
@@ -28,6 +31,7 @@ const HEADERS: Record<string, readonly string[]> = {
   [TABS.exclusions]: EXCLUSION_COLUMNS,
   [TABS.settings]: SETTINGS_COLUMNS,
   [TABS.outcomes]: OUTCOME_COLUMNS,
+  [TABS.contacted]: CONTACTED_COLUMNS,
 };
 
 /** Only the newest log rows are read (enough for the cap and bounce checks). */
@@ -129,6 +133,48 @@ export function readOutcomes(): OutcomeEntry[] {
 export function appendOutcomes(entries: readonly OutcomeEntry[]): void {
   const sheet = tab(TABS.outcomes);
   writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(OUTCOME_COLUMNS, e)));
+}
+
+export function readContacted(): ContactedEntry[] {
+  return readBody(tab(TABS.contacted), CONTACTED_COLUMNS.length).map((v) => arrayToRow(CONTACTED_COLUMNS, v));
+}
+
+export function appendContacted(entries: readonly ContactedEntry[]): void {
+  const sheet = tab(TABS.contacted);
+  writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(CONTACTED_COLUMNS, e)));
+}
+
+export type DeletableTab = typeof TABS.queue | typeof TABS.log | typeof TABS.outcomes | typeof TABS.contacted;
+const COLUMNS_OF: Record<DeletableTab, readonly string[]> = {
+  [TABS.queue]: QUEUE_COLUMNS,
+  [TABS.log]: LOG_COLUMNS,
+  [TABS.outcomes]: OUTCOME_COLUMNS,
+  [TABS.contacted]: CONTACTED_COLUMNS,
+};
+
+/**
+ * 1.6.0: deletes the body rows `goes` picks (the whole tab is read, not only
+ * the tail) and returns how many went. Rows go bottom-up in runs, so the
+ * positions still to delete never move. Sheets refuses to delete every
+ * non-frozen row, so a blank row is added first when the data reaches the
+ * last row of the grid.
+ */
+export function deleteRowsWhere(name: DeletableTab, goes: (row: Record<string, string>) => boolean): number {
+  const sheet = tab(name);
+  const columns = COLUMNS_OF[name];
+  const picked: number[] = [];
+  readBody(sheet, columns.length).forEach((values, i) => {
+    if (goes(arrayToRow(columns, values))) picked.push(i + 2);
+  });
+  if (picked.length === 0) return 0;
+  if (sheet.getMaxRows() <= sheet.getLastRow()) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+  for (let end = picked.length - 1; end >= 0; ) {
+    let start = end;
+    while (start > 0 && picked[start - 1] === picked[start] - 1) start--;
+    sheet.deleteRows(picked[start], end - start + 1);
+    end = start - 1;
+  }
+  return picked.length;
 }
 
 /** Settings tab as key → value. The first occurrence of a key wins. */

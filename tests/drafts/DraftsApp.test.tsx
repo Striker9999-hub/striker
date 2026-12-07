@@ -92,9 +92,8 @@ describe("Drafts page", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/^1 drafted\./);
   });
 
-  it("explains what's missing and discards a batch", async () => {
+  it("explains what's missing and deletes an unqueued campaign (= discard)", async () => {
     await seedDrafting({ template: false, key: false });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
     render(<DraftsApp />);
     expect(await screen.findByText(/No email template yet/)).toBeTruthy();
@@ -103,7 +102,10 @@ describe("Drafts page", () => {
     const bo = await screen.findByRole("listitem", { name: "Draft for Bo" });
     expect(bo.textContent).toContain("Save an email template on the Profile page first.");
     expect(screen.getByRole("button", { name: /Draft 1 remaining email/ })).toHaveProperty("disabled", true);
-    await user.click(screen.getByRole("button", { name: "Discard batch" }));
+    await user.click(screen.getByRole("button", { name: "Delete campaign" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this campaign? This can't be undone." });
+    expect(within(dialog).queryByRole("checkbox")).toBeNull(); // nothing was sent: nothing to forget
+    await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
     await screen.findByRole("button", { name: "Create 2 drafts" });
     expect(await loadCurrentBatch()).toBeNull();
   });
