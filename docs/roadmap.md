@@ -583,6 +583,10 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   out with their per-contact ticks saved (`ContactList.leftOut`, one rule
   `inCampaign`); unticking a list on the Contacts step does the same. While a campaign is in preparation, the
   button opens that campaign instead.
+  User guide planned 8 Dec 2026 (`docs/guide/README.md`): 12 pages, one
+  Markdown source for GitHub Pages and the in-app help, where each page
+  appears in the app, and a Pages workflow publishing only `docs/guide/`.
+  Docs only so far.
   Wizard, sender changes and store material come after M8. Updates never install silently (versions, "what changed",
   hash check, Undo).
   `docs/m11-polish-design.md`. Goal: from install to the first test email

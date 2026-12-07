@@ -297,7 +297,7 @@ Item 4 waits for the wizard (§1–§2).
 - **Description:**
   - what it does;
   - the review step;
-  - the safety limits (40 a day max, 5-minute gap, working hours);
+  - the safety limits (70 a day max, a gap of at least 5 minutes, working hours);
   - that the user owns everything;
   - the Gemini free-tier notice.
 - **Images:**

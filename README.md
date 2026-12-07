@@ -14,12 +14,16 @@ your own Gmail at a safe pace, and you review every email before it goes.
 - **[Setup guide](docs/setup-guide.md):** create the Sheet, add the
   sender, connect the extension (about 10–15 minutes).
 - Inside the extension, Home → Setup walks you through the same steps.
+- **Removing the extension does not stop emails already queued.** The
+  sender runs in your Google account: pause it in Striker first, or delete
+  its trigger (Sheet → Extensions → Apps Script → Triggers).
 
 ## For developers
 
 - Requirements: [docs/requirements.md](docs/requirements.md)
 - Progress: [docs/roadmap.md](docs/roadmap.md)
 - UI rules: [docs/design-system.md](docs/design-system.md)
+- User guide plan: [docs/guide/](docs/guide/README.md)
 - Commands and project rules: [CLAUDE.md](CLAUDE.md)
 
 ```
