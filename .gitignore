@@ -28,3 +28,6 @@ reference/.clasp.json
 # Personal files: never commit
 my-template.txt
 striker-templates/
+
+# AI test bench: the user's own shortlist companies (docs/ai-providers-design.md §9 Q7); never committed.
+*.local.json

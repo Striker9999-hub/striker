@@ -1,8 +1,8 @@
 # AI providers: design
 
-Status: **proposed 8 Dec 2026, design only, not built** (except the
-fallback model fix in §0). Planned before M11 (roadmap). The Connect AI
-screen is in §11, questions in §9, build order in §10.
+Status: **decided 8 Dec 2026, design only, not built** (except the
+fallback model fix in §0). It's built after M8 (roadmap). Decisions are in
+§9, the build order in §10, the Connect AI screen in §11.
 
 **Goal:** Striker never depends on one AI provider's free plan. If Gemini's
 free tier shrinks, changes models or stops, Striker keeps drafting:
@@ -103,6 +103,9 @@ which then fall back (§3.4).
    Contacts at the same company share it. The greeting, name and the rest
    of the email come from the template (FR30), with no AI. Research and
    drafting become one job instead of two.
+   - **Exception:** "Full AI draft" (Q2) writes the whole email by AI for
+     a contact you mark top priority. It uses more requests and is marked
+     on the draft.
 3. **Batching where it helps:** providers limited by **requests** per day
    (Gemini, OpenRouter's free models) get several companies per request
    (up to 4, as now). Providers limited by **tokens** (Groq) gain nothing
@@ -114,7 +117,7 @@ which then fall back (§3.4).
    - A failed check retries once on the same provider, then moves to the
      next one in the chain.
 
-**Size of one company job** (estimate, to be measured in §10 step 2):
+**Size of one company job** (estimate, to be measured with the §10 step 2 bench):
 - about 1,200 input tokens (snippets ~700, profile ~300, instructions
   ~200);
 - about 150 output tokens;
@@ -164,7 +167,7 @@ interface AiProvider {
   Bearer <key>`, `response_format: {type: "json_object"}` where supported,
   else JSON parsed from the text. This one adapter covers:
   - Groq, OpenRouter, Mistral, Cerebras and OpenAI;
-  - local servers such as Ollama or LM Studio (Q5).
+  - local servers such as Ollama or LM Studio, later (Q5: not now).
 - **Anthropic (optional, paid):** the Messages API with the
   `anthropic-dangerous-direct-browser-access` header, which lets an
   extension holding the user's own key call it directly
@@ -256,9 +259,9 @@ reports in plain words:
   computer" with the reason when the hardware doesn't qualify.
 - It writes the personal line only, from snippets code already chose (a
   simpler job than the cloud one), and the same checks apply.
-- **Skip WebLLM for now:** big downloads, GPU memory, the bundling work for
-  the store, and no clear quality gain. Revisit if Chrome's model
-  disappoints in the 5-company test.
+- **WebLLM is skipped (decided, Q6):** big downloads, GPU memory, the
+  bundling work for the store, and no clear quality gain. It's a later
+  option only if Chrome's model disappoints on the test bench.
 
 ## 5. Helping users choose
 
@@ -326,9 +329,9 @@ reports in plain words:
     requests (CORS). It's asked per origin, through the existing
     `optional_host_permissions: https://*/*`, so no manifest change for
     https.
-  - **New manifest entries for local servers** (Ollama, LM Studio, only if
-    Q5 is yes): `optional_host_permissions` gains `http://localhost/*` and
-    `http://127.0.0.1/*`.
+  - **Local servers** (Ollama, LM Studio): not now (Q5). A later option
+    would add `http://localhost/*` and `http://127.0.0.1/*` to
+    `optional_host_permissions`.
 - **Expected to work without any host permission** because they answer
   browser requests (CORS):
   - Gemini (works today);
@@ -337,40 +340,86 @@ reports in plain words:
     asked at Test connection.
 - **Chrome's built-in model** needs no permission.
 
-## 9. Questions for you
+## 9. Decisions (answered 8 Dec 2026)
 
-1. ~~Gemini fallback ID~~: **answered 8 Dec 2026, switched now** (§0).
-2. **One AI job per company** (research and drafting merged; the rest of
-   each email from your template): OK? Drafts become more alike across
-   contacts at the same company, but stay personal per company.
-3. **Sign in with OpenRouter** needs the optional `identity` permission
-   (asked when you click it). OK?
-4. **Paid providers** (OpenAI, Anthropic): offer them as presets, or leave
-   them to "Other (OpenAI-compatible)" only?
-5. **Local servers** (Ollama, LM Studio on your own computer): add the two
-   optional `localhost` host permissions?
-6. **WebLLM:** skip for now, as proposed?
-7. **The 5-company quality test:** pick 5 real companies you're happy to
-   use as the fixed test set, or should I choose 5 well-known public
-   ones?
+1. **Gemini fallback ID:** switched now to `gemini-3.5-flash-lite` (§0).
+2. **One AI step per company: yes** (§2). Research and drafting merge
+   into one job per company; the rest of each email comes from the
+   template.
+   - **Plus an optional "Full AI draft" per contact**, for top-priority
+     targets. The whole email is written by AI for that one person, as
+     drafting does today.
+   - It's off by default and turned on per contact (Review or Contacts).
+   - It costs about one extra request per contact. The estimate before a
+     run says so, and the draft carries a "Full AI draft" chip next to
+     "Written by …".
+   - The same checks apply.
+3. **`identity` permission for Sign in with OpenRouter: yes,** asked only
+   when the user clicks Sign in (§3.2, §8).
+4. **Paid AIs (OpenAI, Anthropic) as ready-made choices, marked "Paid":
+   yes** (§3.1, §11.5).
+5. **Ollama / LM Studio: not now.** A later option. The `localhost`
+   host permissions are not added (§8).
+6. **Skip WebLLM: yes.** Chrome's built-in model is the on-device option
+   (§4).
+7. **Test set:** 3 well-known public companies plus 2 small startups from
+   the user's shortlist. Drafting only: nothing is queued or sent.
+   - The startups' names are kept out of this public repository, in a
+     local gitignored file (`tests/fixtures/ai-test-set.local.json`, built
+     with step 2).
+   - The 3 public companies are chosen when that step is built.
+8. **"Paste from clipboard": dropped.** Ctrl+V into the key box is enough,
+   so no clipboard permission and no spike S3 (§11.3).
 
-## 10. Build order
+## 10. Build order (after M8; not built yet)
 
-1. **Provider interface + Gemini behind it**, with the fallback ID fix.
-   No behaviour change; tests prove it.
-2. **Layer 1:** code facts (snippets) and the one-job-per-company prompt;
-   measure tokens per company and quote-check pass rates on the 5-company
-   set. Gemini only.
-3. **OpenAI-compatible adapter**, presets, Test connection, the chain with
-   automatic fallback, the "written by" chip, per-provider learned limits.
-   Spike S1 (CORS for Groq and OpenAI).
-4. **Provider cards and "Use recommended"** from `shared/aiProviders.ts`;
-   run the 5-company test per provider and fill in quality and speed.
-5. **Sign in with OpenRouter** (spike S2 first: the identity callback).
-6. **Chrome's built-in model** as the on-device step, with the hardware
-   check and plain "not available" reasons.
-7. Anthropic preset and local servers, if Q4 and Q5 say so.
-8. **Connect AI screen** (§11), shared by Settings and the M11 wizard.
+Each step ships on its own with passing checks, and none changes the
+sender.
+
+0. **Done:** the Gemini fallback model (§0).
+1. **Provider interface, with Gemini behind it** (§3.1).
+   - `AiProvider`, `generate` and `test`, the provider store in
+     `chrome.storage.local`, and "Delete all data" covering it.
+   - No behaviour change: today's tests pass unchanged.
+2. **The 5-company test bench** (Q7).
+   - A script that drafts for the test set and records, per provider:
+     quote-check pass rate, invented claims, length, seconds per company,
+     tokens, plus your 1–5 read. It never queues or sends.
+   - Run it on today's drafting first, as the baseline.
+3. **Layer 1: one AI step per company** (§2, Q2), on Gemini only.
+   - Facts by code (numbered snippets), the one-job prompt and the
+     template merge.
+   - Measure it against the baseline from step 2. Ship only if the
+     quote-check pass rate is at least as good.
+4. **"Full AI draft" per contact** (Q2): the per-contact switch, the
+   extra-request estimate and the chip.
+5. **OpenAI-compatible adapter and the fallback chain** (§3.3–§3.5).
+   - Presets: Groq, OpenRouter (key), Mistral, Cerebras; OpenAI and
+     Anthropic marked "Paid" (Q4); Other.
+   - Test connection, automatic fallback, the "Written by …" chip and
+     per-provider learned limits.
+   - Spike S1 first: do Groq and OpenAI answer browser requests (CORS)?
+6. **Provider data and "Use recommended"** (§5, §6).
+   - `shared/aiProviders.ts` with "checked on" dates.
+   - Provider cards, filled with quality and speed from the step 2
+     bench.
+7. **Connect AI screen** (§11), shared by Settings and the M11 wizard:
+   - the Gemini card (open the page, Ctrl+V, format check, Test);
+   - "I have a key".
+8. **Sign in with OpenRouter** (§3.2, Q3).
+   - Spike S2 first: does OpenRouter accept the extension's
+     `chromiumapp.org` callback?
+   - Then the optional `identity` permission, asked at the click.
+9. **Chrome's built-in model** (§4, Q6): the on-device card, availability
+   checks, the download on click, and the plain "not available" reason.
+
+**Later, not planned:** local servers (Ollama, LM Studio, Q5); WebLLM
+(Q6).
+
+**Dependencies:**
+- The M11 wizard (after M8) uses the screen from step 7. If the wizard
+  comes first, its AI step keeps today's Gemini key box until step 7
+  lands.
 
 ## 11. The "Connect AI" screen
 
@@ -419,13 +468,9 @@ the wizard) or adds the provider to the fallback chain (in Settings, §3.3).
 1. **Get a key** opens `https://aistudio.google.com/apikey` in a new tab.
    Three screenshots show Create API key → choose the default project →
    Copy.
-2. Back on the Striker tab, the card shows two things:
-   - a key box (paste with Ctrl+V);
-   - a button, **Paste from clipboard**.
-
-   The clipboard is read **only when that button is clicked**, never on
-   its own and never in the background. The text is used only as the key
-   candidate and isn't kept if it doesn't look like a key.
+2. Back on the Striker tab, the card shows a key box, focused, with the
+   hint "Paste your key (Ctrl+V)". Striker never reads the clipboard
+   itself (Q8), so it needs no clipboard permission.
 3. **Format check** (`geminiKeyWarning`, already built). It accepts
    `AIza…` (39 characters) and `AQ.…` keys and flags:
    - spaces;
@@ -437,15 +482,6 @@ the wizard) or adds the provider to the fallback chain (in Settings, §3.3).
 4. **Test:** one tiny request (the existing Test key) before saving, with
    the existing plain messages. Then the free-tier privacy notice, shown
    once, with "I understand".
-
-**Reading the clipboard:**
-- In an extension page, `navigator.clipboard.readText()` may need the
-  `clipboardRead` permission. Spike S3 checks this.
-- If Chrome refuses without it, the button asks for `clipboardRead` as an
-  *optional* permission at that click, or is simply hidden. The paste box
-  always works with no permission.
-- Proposal: hide the button rather than add a permission, if S3 shows it
-  needs one.
 
 **Why Striker doesn't create the Gemini key automatically:** it would be
 possible in principle, but:
@@ -464,9 +500,9 @@ possible in principle, but:
   auth keys); an automatic flow would break whenever the console changes,
   while "open the page, copy, paste" keeps working.
 
-So Striker opens the right page, waits, reads the clipboard only when the
-user clicks, checks the format and tests the key. That's about a minute,
-with no new access to the user's Google account.
+So Striker opens the right page, the user pastes the key, and Striker
+checks the format and tests it. That's about a minute, with no new access
+to the user's Google account.
 
 ### 11.4 Use AI on this computer
 
@@ -511,8 +547,5 @@ with no new access to the user's Google account.
 
 ### 11.7 Build
 
-This comes after the provider interface (§10 steps 1 and 3):
-- the Gemini card and "I have a key" first;
-- OpenRouter after spike S2;
-- the on-device card with §10 step 6;
-- spike S3 (reading the clipboard) before the Paste button.
+This is §10 step 7 (the Gemini card and "I have a key"). OpenRouter's
+card comes with step 8 and the on-device card with step 9.

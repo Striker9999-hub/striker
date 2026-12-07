@@ -533,7 +533,8 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   - [x] Step 8: old pages forward to their routes (U10).
   - [x] Step 9: visual check of the built pages, light and dark (Home, a
         campaign step, Settings, side panel); your in-browser run next.
-- **AI providers (before M11), proposed 8 Dec 2026, design only:**
+- **AI providers (after M8), decided 8 Dec 2026, design only (build order
+  in §10):**
   `docs/ai-providers-design.md`. Goal: never depend on one provider's free
   plan. Four layers:
   - fewer AI calls: facts by code, one AI job per company;
@@ -550,7 +551,14 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
   8 Dec 2026 (Q1); the model list keeps picking the newest stable Flash
   (3.8 Flash today). Added a **Connect AI** screen (§11), shared with the
   M11 wizard: Sign in with OpenRouter, Get a Gemini key, AI on this
-  computer, and "I have a key". Questions in §9.
+  computer, and "I have a key". Decisions in §9:
+  - one AI step per company, plus an optional "Full AI draft" for top
+    targets;
+  - `identity` asked at sign-in only;
+  - OpenAI and Anthropic presets marked "Paid";
+  - no local servers or WebLLM for now;
+  - a 5-company drafting-only test bench;
+  - no clipboard reading.
 
 - **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
   must-fix polish **done 8 Dec 2026** as the concise, systematic UI
