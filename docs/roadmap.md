@@ -299,7 +299,15 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
       switch to template, skip, retry research later.
 - [x] Step 7: batch approval with send-schedule estimate, `addToQueue`,
       side-panel and Research entry points, `docs/data.md`.
-- [ ] In-browser run with a real key on a few contacts (DEV_MODE on).
+- [x] In-browser run, template path (7 Dec 2026, DEV_MODE on): template
+      drafts for 3 companies (one switched from AI when the Gemini quota
+      ran out), contact without a first name skipped, full email assembly,
+      approve → Queue → 3 emails received 5–6 min apart, plain text.
+      Fixes from the run: blank line before the signature, clearer "no
+      closing" warning, Gemini retries counted and the daily limit learned
+      from the refusal.
+- [ ] In-browser run, AI drafts with a real key on a few contacts
+      (DEV_MODE on), after the Gemini quota reset. M6 stays open until then.
 
 Planning notes kept from before the design:
 
@@ -335,9 +343,11 @@ Planning notes kept from before the design:
 
 ## Planned
 
-- **M7 – Campaign controls and outcomes (FR21, FR25–FR27, NFR21):** side-panel
-  progress, pause/resume/cancel, retries, outcome tracking, opt-outs to
-  exclusions.
+- **M7 – Campaign controls and outcomes (FR21, FR24–FR27, NFR21):** side-panel
+  progress, pause/resume/cancel, a Campaign page with per-email status,
+  retries, edit/remove queued emails, resolving uncertain rows, outcome
+  tracking with opt-outs to exclusions, simple stats. Design proposed
+  7 Dec 2026: `docs/m7-campaign-design.md` (decisions C1–C14 open).
 - **M8 – Cap ramp-up (NFR07):** raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
