@@ -93,6 +93,8 @@ beforeEach(() => {
   n = 0;
   draftTransport.lastAt = 0;
   draftTransport.sleep = async () => undefined;
+  // Usage is counted per Pacific day: keep requests on NOW's day, whatever the real date.
+  draftTransport.now = () => NOW;
 });
 afterEach(() => {
   Object.assign(draftTransport, original);
@@ -109,7 +111,8 @@ describe("what Gemini gets (§3, D5, D6, R5)", () => {
     expect(prompt).toContain("(opening, unknown) Hiring status unknown");
     expect(prompt).toContain(`${d1.id} at C1; job title: Engineering Manager`);
     expect(prompt).toContain('Call to action in this style: "Would you be open to a short chat?"');
-    expect(prompt).toContain("about 80 words in 3 paragraphs");
+    expect(prompt).toContain("about 80 words");
+    expect(prompt).toContain("Paragraphs: 3, separated by a blank line.");
     for (const secret of ["Ann", "Lee", "ann1@", "Rahul", "Contoso", "secret sample"]) expect(prompt).not.toContain(secret);
     // Person mentions name contacts: never sent.
     expect(facts.get("acme.example")!.map((f) => f.kind)).toEqual(["product", "technology", "opening"]);

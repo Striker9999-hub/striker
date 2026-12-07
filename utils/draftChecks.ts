@@ -5,7 +5,7 @@
  * identical subject and body warnings. Blocking flags stop approval.
  */
 import { checkDraft, IDENTICAL_BODY, identicalBodies, type EmailFlag } from "./emailAssembly";
-import { aiFlags } from "./drafting";
+import { aiFlags, companyNamesOf } from "./drafting";
 import type { Draft, DraftBatch } from "./draftStore";
 import { IDENTICAL_SUBJECT, identicalSubjects } from "./subjectChecks";
 
@@ -13,8 +13,9 @@ import { IDENTICAL_SUBJECT, identicalSubjects } from "./subjectChecks";
 export const toSend = (b: DraftBatch) => b.drafts.filter((d) => d.state === "drafted");
 
 export function draftFlags(d: Draft, signature: string, knownTerms: readonly string[] = []): EmailFlag[] {
-  const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields }, knownTerms);
-  if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai }));
+  const companyNames = companyNamesOf(d);
+  const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields, companyNames }, knownTerms);
+  if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai, companyNames }));
   return flags;
 }
 

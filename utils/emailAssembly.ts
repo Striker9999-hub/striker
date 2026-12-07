@@ -53,7 +53,7 @@ export function finalBody(text: string, signature: string): string {
 export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical";
 
 /** Flags only AI drafts get (drafting.ts). */
-export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research";
+export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research" | "familiarity";
 
 export interface EmailFlag {
   code: BodyCode | SubjectFlag["code"] | AiCode;
@@ -70,6 +70,8 @@ export interface DraftParts {
   text: string;
   signature: string;
   contact: ContactFields;
+  /** The contact's company name and website: written bare, they aren't links (linksInText). */
+  companyNames?: readonly (string | null | undefined)[];
 }
 
 /**
@@ -90,7 +92,7 @@ export function checkDraft(d: DraftParts, knownTerms: readonly string[] = []): E
   if (left.length) block("placeholder", `Placeholders left unfilled: ${left.join(", ")}. Replace them before approving.`);
 
   const body = finalBody(text, d.signature);
-  const links = linksInText(body);
+  const links = linksInText(body, [...(d.companyNames ?? []), d.contact.company]);
   if (links.length > PREFERENCE_LIMITS.emailLinks) block("too_many_links", `${links.length} links; at most ${PREFERENCE_LIMITS.emailLinks} per email, counting your signature.`);
   if (linksInText(d.signature).length > PREFERENCE_LIMITS.signatureLinks) block("signature_links", `At most ${PREFERENCE_LIMITS.signatureLinks} link in the signature.`);
   if (SHORTENER_IN_TEXT.test(body)) block("shortener", "Link shorteners aren't allowed; use the full link.");

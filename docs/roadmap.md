@@ -280,7 +280,7 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 - Backlog: read the company's own Greenhouse/Lever job board page
   (M5 only notes "Careers page hosted elsewhere"; R4).
 
-## M6 – Drafting and review · in progress
+## M6 – Drafting and review · done (7 Dec 2026)
 
 FR16–FR19 (with FR18 subjects), FR30 template mode with the weak-research
 fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
@@ -306,8 +306,15 @@ fallback, and the NFR22 quota plan. Design: `docs/m6-drafting-design.md`
       Fixes from the run: blank line before the signature, clearer "no
       closing" warning, Gemini retries counted and the daily limit learned
       from the refusal.
-- [ ] In-browser run, AI drafts with a real key on a few contacts
-      (DEV_MODE on), after the Gemini quota reset. M6 stays open until then.
+- [x] In-browser run, AI drafts (7 Dec 2026, DEV_MODE on): 2 drafted (one
+      timeout, then split and retried); emails used real research facts and
+      profile items, evidence matched, a fake "Re:" subject was blocked,
+      approve → Queue worked. Fixes from the run: company names that look
+      like domains ("Fly.io", "Linear.app") aren't links when they are the
+      contact's company or website; drafts follow the sample's paragraph
+      count (prompt, plus a sentence-boundary split as a fallback); Gemini
+      is told not to claim familiarity, and review warns when a draft does
+      (NFR03).
 
 Planning notes kept from before the design:
 
@@ -341,7 +348,7 @@ Planning notes kept from before the design:
   the rest in template mode (FR30) or wait for the reset. Contacts per
   request and the daily budget are set in the M6 design.
 
-## M7 – Campaign controls and outcomes · in progress
+## M7 – Campaign controls and outcomes · done (7 Dec 2026)
 
 FR21, FR24–FR27, NFR21. Design: `docs/m7-campaign-design.md` (C1–C14
 decided 7 Dec 2026; C11 and C12 changed from the proposal).
@@ -366,9 +373,9 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
       passed (list, get, edit refused without opt-out then saved, remove,
       restore, checkSent, outcomes with implied levels, cancel; nothing
       sent). Reference reset to 1.4.0, INTENDED_FIXES empty.
-- [ ] Step 7b: in-browser run with DEV_MODE on: side panel and Campaign
-      page controls, edit and remove a queued email, resolve an uncertain
-      row, opt-out → exclusion, pause alert.
+- [x] Step 7b: in-browser run (7 Dec 2026, DEV_MODE on): Campaign page,
+      Edit, Remove/Restore, Pause/Resume from the side panel, both emails
+      received, opt-out added the address to Exclusions.
 
 ## Planned
 

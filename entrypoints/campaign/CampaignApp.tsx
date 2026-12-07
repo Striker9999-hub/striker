@@ -158,6 +158,7 @@ export function CampaignApp() {
         <EditPanel
           item={item}
           firstName={data?.known[item.id]?.fields.firstName ?? ""}
+          companyNames={[data?.known[item.id]?.company.name ?? "", data?.known[item.id]?.company.domain ?? ""].filter(Boolean)}
           onClose={close}
           onSaved={async (subject, body) => {
             close();
@@ -375,7 +376,7 @@ function CampaignSection(props: {
  * changes, C4). Saving re-approves this one email, so it runs the review
  * checks first; the sender checks again.
  */
-function EditPanel(props: { item: QueueItemView; firstName: string; onClose: () => void; onSaved: (subject: string, body: string) => Promise<void> }) {
+function EditPanel(props: { item: QueueItemView; firstName: string; companyNames: string[]; onClose: () => void; onSaved: (subject: string, body: string) => Promise<void> }) {
   const { item } = props;
   const [subject, setSubject] = useState(item.subject);
   const [body, setBody] = useState<string | null>(null);
@@ -387,7 +388,7 @@ function EditPanel(props: { item: QueueItemView; firstName: string; onClose: () 
   }, [item.id]);
 
   // The body already holds the signature and opt-out line; checkDraft would add a missing opt-out line, so check it here.
-  const flags: EmailFlag[] = body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName } });
+  const flags: EmailFlag[] = body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName }, companyNames: props.companyNames });
   if (body !== null && body.trim() && !hasOptOutLine(body)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
   const blocking = flags.filter((f) => f.severity === "block");
 

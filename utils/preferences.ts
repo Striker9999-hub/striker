@@ -124,8 +124,27 @@ export function cleanLink(input: string): LinkResult {
 /** Links written in free text: https://…, www.…, or a bare domain with a path or common ending. */
 const TEXT_LINK = /(?<![@\w.-])(?:https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|dev|io|net|org|me|co|app|ai|de|uk|xyz|page|site|info|tech|eu|fr|nl|ch|at|ca|us)(?:\/[^\s<>()]*)?)(?![@\w-])/gi;
 
-export function linksInText(text: string): string[] {
-  return (text.match(TEXT_LINK) ?? []).map((l) => l.replace(/[.,;:!?)]+$/, ""));
+/**
+ * Links in free text. `names` are the contact's company name and website:
+ * a bare word equal to one of them ("Fly.io", "Linear.app") is the company's
+ * name, not a link. A scheme, "www." or a path still makes it a link.
+ */
+export function linksInText(text: string, names: readonly (string | null | undefined)[] = []): string[] {
+  const own = new Set(names.map(bareName).filter(Boolean));
+  return (text.match(TEXT_LINK) ?? [])
+    .map((l) => l.replace(/[.,;:!?)]+$/, ""))
+    .filter((l) => !(own.has(bareName(l)) && !/^(?:https?:\/\/|www\.)|\//i.test(l)));
+}
+
+/** "Fly.io", "https://www.fly.io/" and "fly.io" → "fly.io"; spaces removed. */
+function bareName(v: string | null | undefined): string {
+  return (v ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/\/+$/, "")
+    .replace(/\s+/g, "");
 }
 
 // ---------------------------------------------------------------------------
