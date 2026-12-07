@@ -280,6 +280,20 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 - Backlog: read the company's own Greenhouse/Lever job board page
   (M5 only notes "Careers page hosted elsewhere"; R4).
 
+### M5.1 – Find website · planned
+
+FR31: for companies whose contacts have only personal addresses and no
+Website column, suggest candidate domains from the company name (.com, .ai,
+.io, .co plus the contact's country TLD; at most 8), read each homepage with
+per-site permission, and run the existing identity check (name on the
+homepage, no off-domain redirect, not parked). Matches are shown on the
+Research page with "Use this website" / "None of these"; nothing is used
+without the user's confirmation. No search engines, LinkedIn or Gemini.
+Extension-only (no sender change). Reuses `readSite` (homepage only),
+`checkIdentity`, `requestSiteAccess` and website overrides. New pieces:
+candidate builder, country-to-TLD table, Research page panel. Small design
+note first (candidate rules, permission prompt size, common-name label).
+
 ## M6 – Drafting and review · done (7 Dec 2026)
 
 FR16–FR19 (with FR18 subjects), FR30 template mode with the weak-research
