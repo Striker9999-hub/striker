@@ -422,7 +422,14 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
 
 ## Planned
 
-- **M8 – Cap ramp-up (NFR07):** raise the daily cap from the starting value
+- **M8 – Reply detection and follow-ups (FR28), design proposed:**
+  `docs/m8-followups-design.md`, decisions F1–F16 waiting. Automatic
+  "replied" from Striker's own threads (flag only), auto-replies flagged,
+  one follow-up per contact as a real reply in the same thread, 4+ days
+  later, optional Fridays only, same review, approval, cap, gap and
+  window. No new OAuth scope.
+
+- **M9 – Cap ramp-up (NFR07)** (was M8; proposed move, F16): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
   - Backlog for M8 · **warm weekend note (FR29)**, not built: one warm,
