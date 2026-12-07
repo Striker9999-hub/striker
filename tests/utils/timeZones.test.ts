@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isValidTimeZone } from "@/shared/limits";
 import {
+  countryMainLabel,
   ianaZone,
   localWindowText,
   normalizePlace,
@@ -82,30 +83,55 @@ describe("resolvePlace: resolves when the place settles one zone", () => {
   });
 });
 
+describe("resolvePlace: a multi-zone country alone gets its main zone (FR03)", () => {
+  it.each([
+    ["Spain", "Europe/Madrid", "Spain"],
+    ["Portugal", "Europe/Lisbon", "Portugal"],
+    ["USA", "America/New_York", "United States"],
+    ["United States", "America/New_York", "United States"],
+    ["U.S.A., United States", "America/New_York", "United States"],
+    ["Canada", "America/Toronto", "Canada"],
+    ["Australia", "Australia/Sydney", "Australia"],
+    ["Brazil", "America/Sao_Paulo", "Brazil"],
+    ["Mexico", "America/Mexico_City", "Mexico"],
+    ["Russia", "Europe/Moscow", "Russia"],
+    ["Indonesia", "Asia/Jakarta", "Indonesia"],
+    ["New Zealand", "Pacific/Auckland", "New Zealand"],
+    ["Chile", "America/Santiago", "Chile"],
+  ])("%s → %s", (text, zone, country) => expect(resolvePlace(text)).toEqual({ ok: true, zone, via: "country_main", country }));
+
+  it("a city or settling region still wins", () => {
+    expect(resolvePlace("Las Palmas, Spain")).toMatchObject({ via: "place" });
+    expect(resolvePlace("Perth, Australia")).toEqual({ ok: true, zone: "Australia/Perth", via: "place" });
+  });
+
+  it("every multi-zone country has a main zone, and it's valid", () => {
+    for (const c of COUNTRIES.filter((x) => !x.zone)) {
+      expect(c.mainZone, c.names[0]).toBeTruthy();
+      expect(isValidTimeZone(c.mainZone!), c.mainZone).toBe(true);
+    }
+  });
+
+  it("labels it for the preview", () => {
+    expect(countryMainLabel("Spain")).toBe("Spain's main time zone — add a city to be exact");
+    expect(countryMainLabel("USA")).toBe("United States' main time zone — add a city to be exact");
+  });
+});
+
 describe("resolvePlace: unknown instead of a guess", () => {
   it.each([
     // Multi-zone countries and regions without a city.
-    ["United States", "several_zones"],
-    ["USA", "several_zones"],
     ["Texas", "several_zones"],
     ["TX", "several_zones"],
     ["Paris, TX", "several_zones"],
     ["Arizona", "several_zones"],
     ["Florida", "several_zones"],
-    ["Canada", "several_zones"],
     ["Ontario", "several_zones"],
     ["London, ON", "several_zones"],
-    ["Australia", "several_zones"],
     ["NSW", "several_zones"],
     ["Western Australia", "several_zones"],
-    ["Brazil", "several_zones"],
     ["Pernambuco", "several_zones"],
-    ["Mexico", "several_zones"],
     ["Chihuahua, Mexico", "several_zones"],
-    ["Russia", "several_zones"],
-    ["Indonesia", "several_zones"],
-    ["Spain", "several_zones"],
-    ["New Zealand", "several_zones"],
     // Names meaning several places.
     ["Georgia", "ambiguous"],
     ["Washington", "ambiguous"],

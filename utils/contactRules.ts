@@ -68,7 +68,8 @@ export interface ValidContact {
 }
 
 /** Where a contact's time zone came from (§3.3). The Sheet fallback is the absence of a zone. */
-export type TimeZoneSource = "time_zone" | "location" | "list_default";
+/** country_main: the location named only a multi-zone country; its main zone is used (FR03). */
+export type TimeZoneSource = "time_zone" | "location" | "country_main" | "list_default";
 
 export type RowVerdict = { ok: true; contact: ValidContact } | { ok: false; reject: Reject };
 
@@ -233,7 +234,7 @@ export function validateContact(input: ContactInput): RowVerdict {
   const zone = resolveTimeZone({ timeZone: clean(input.timeZone), places });
   if (zone?.ok) {
     contact.timeZone = zone.zone;
-    contact.timeZoneSource = zone.via === "time_zone" ? "time_zone" : "location";
+    contact.timeZoneSource = zone.via === "time_zone" ? "time_zone" : zone.via === "country_main" ? "country_main" : "location";
   } else if (zone) {
     contact.timeZoneIssue = zone;
     warn("location_unclear");

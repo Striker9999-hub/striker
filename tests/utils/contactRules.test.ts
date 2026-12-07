@@ -304,6 +304,17 @@ describe("validateContact: time zones (§3.1)", () => {
     expect(locationNote(c)).toBe('"Texas" spans more than one time zone; add a city to pin it down. The list default applies.');
   });
 
+  it("a multi-zone country alone gets its main zone, marked as such, with no warning (FR03)", () => {
+    expect(ok({ email: "a@acme.es", fullName: "Ann", country: "Spain", company: "Acme" })).toMatchObject({
+      location: "Spain",
+      timeZone: "Europe/Madrid",
+      timeZoneSource: "country_main",
+      warnings: [],
+    });
+    // A region that spans zones is still not a guess.
+    expect(ok({ email: "a@acme.com", fullName: "Ann", region: "Texas", country: "USA", company: "Acme" }).warnings).toEqual(["location_unclear"]);
+  });
+
   it("has no zone and no warning without location columns", () => {
     const c = ok({ email: "a@acme.com", fullName: "Ann", company: "Acme" });
     expect(c).not.toHaveProperty("timeZone");

@@ -294,6 +294,7 @@ describe("contacts page", () => {
           "Bob,bob@beta.com,Beta,\"Austin, TX\"",
           "Cy,cy@gamma.com,Gamma,Texas",
           "Di,di@delta.com,Delta,",
+          "Ed,ed@epsilon.es,Epsilon,Spain",
         ].join("\n"),
         "ceos.csv",
       ),
@@ -311,10 +312,13 @@ describe("contacts page", () => {
     expect(screen.getByText("Mon–Fri 09:00–17:00 Chicago")).toBeTruthy();
     expect(screen.getAllByText("from the location")).toHaveLength(2);
     expect(screen.getAllByText("list default")).toHaveLength(2);
-    expect(screen.getByText(/^Time zones: 2 from their own columns · 2 on the list default \(New York\) · 1 with a location/)).toBeTruthy();
+    // A multi-zone country alone: its main zone, labelled (FR03).
+    expect(screen.getByText("Spain's main time zone — add a city to be exact")).toBeTruthy();
+    expect(screen.getByText("Mon–Fri 09:00–17:00 Madrid")).toBeTruthy();
+    expect(screen.getByText(/^Time zones: 3 from their own columns · 2 on the list default \(New York\) · 1 with a location/)).toBeTruthy();
     expect(screen.getByText(/"Texas" spans more than one time zone/)).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
+    await user.click(screen.getByRole("button", { name: /^Import 5 contacts/ }));
     await screen.findByRole("heading", { name: "Imported" });
     const [list] = await loadLists();
     expect(list!.defaultTimeZone).toBe("America/New_York");
@@ -323,6 +327,7 @@ describe("contacts page", () => {
       ["bob@beta.com", "America/Chicago", "location"],
       ["cy@gamma.com", "America/New_York", "list_default"],
       ["di@delta.com", "America/New_York", "list_default"],
+      ["ed@epsilon.es", "Europe/Madrid", "country_main"],
     ]);
   });
 

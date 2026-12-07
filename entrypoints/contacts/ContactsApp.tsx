@@ -1,7 +1,7 @@
 import { openResearchPage } from "@/utils/researchStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
-import { ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
+import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
 import { loadSendSettings } from "@/utils/settings";
 import type { SendWindow } from "@/shared/limits";
 import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField } from "@/utils/columnMapping";
@@ -785,16 +785,19 @@ function useZoneContext(): ZoneContext | null {
   return ctx;
 }
 
-const ZONE_SOURCE_LABELS = { time_zone: "from the time zone column", location: "from the location", list_default: "list default" } as const;
+const ZONE_SOURCE_LABELS = { time_zone: "from the time zone column", location: "from the location", country_main: "the country's main time zone", list_default: "list default" } as const;
+
+const zoneSourceLabel = (contact: Pick<ValidContact, "timeZoneSource" | "location">): string =>
+  contact.timeZoneSource === "country_main" ? countryMainLabel(contact.location) : ZONE_SOURCE_LABELS[contact.timeZoneSource ?? "location"];
 
 /** §3.3: the zone, why, and the local send window. */
-function ZoneCell({ contact, ctx }: { contact: Pick<ValidContact, "timeZone" | "timeZoneSource">; ctx: ZoneContext | null }) {
+function ZoneCell({ contact, ctx }: { contact: Pick<ValidContact, "timeZone" | "timeZoneSource" | "location">; ctx: ZoneContext | null }) {
   const zone = contact.timeZone;
   if (zone) {
     return (
       <>
         <span title={zone}>{zoneCity(zone)}</span>
-        <div className="muted">{ZONE_SOURCE_LABELS[contact.timeZoneSource ?? "location"]}</div>
+        <div className="muted">{zoneSourceLabel(contact)}</div>
         {ctx && <div className="muted">{localWindowText(ctx.window, zone)}</div>}
       </>
     );

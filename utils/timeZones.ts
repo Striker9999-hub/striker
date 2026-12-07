@@ -11,6 +11,8 @@ import { AMBIGUOUS_ALONE, COMMON_ZONES, COUNTRIES, type CountryTz } from "./tzDa
 
 export type ZoneResult =
   | { ok: true; zone: string; via: "time_zone" | "place" }
+  /** The location named only a multi-zone country: its main zone (tzData mainZone). */
+  | { ok: true; zone: string; via: "country_main"; country: string }
   | { ok: false; reason: "several_zones" | "ambiguous" | "unrecognized" | "invalid_time_zone"; place?: string };
 
 /** Lower-case, no accents or dots, "saint" → "st", "Greater …"/"… Area" removed. */
@@ -186,6 +188,10 @@ export function resolvePlace(text: string | undefined): ZoneResult {
   }
   const only = answers[0]!;
   if (only.zone) return { ok: true, zone: only.zone, via: "place" };
+  // Only the country named ("Spain", "USA, United States"): its main zone.
+  // A region or city that doesn't settle it ("Texas", "Paris, TX") stays unknown.
+  const country = only.r.entry.country;
+  if (country.mainZone && parts.every((p) => BY_COUNTRY_NAME.get(p) === only.r.entry)) return { ok: true, zone: country.mainZone, via: "country_main", country: country.names[0]! };
   return { ok: false, reason: "several_zones", place: raw };
 }
 
@@ -213,6 +219,13 @@ export function resolveTimeZone(input: ZoneInputs): ZoneResult | null {
     return resolvePlace(places.join(", "));
   }
   return tz ? { ok: false, reason: "invalid_time_zone", place: tz } : null;
+}
+
+/** "Spain's main time zone — add a city to be exact" (FR03, preview label for country_main). */
+export function countryMainLabel(location: string | undefined): string {
+  const country = countryOf(location);
+  if (!country) return "The country's main time zone — add a city to be exact";
+  return `${country}${country.endsWith("s") ? "'" : "'s"} main time zone — add a city to be exact`;
 }
 
 /** "America/New_York" → "New York"; "America/Argentina/Buenos_Aires" → "Buenos Aires". */

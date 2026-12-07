@@ -15,7 +15,7 @@ import { ianaZone } from "./timeZones";
 
 const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start", "location_unclear"];
 const TEXT_FIELDS = ["firstName", "lastName", "fullName", "company", "title", "website", "profileUrl", "location"] as const;
-const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "list_default"];
+const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "country_main", "list_default"];
 const ISSUE_REASONS = ["several_zones", "ambiguous", "unrecognized", "invalid_time_zone"] as const;
 const INFOS: readonly InfoCode[] = ["personal_address", "address_extracted"];
 

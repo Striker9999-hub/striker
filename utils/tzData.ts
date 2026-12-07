@@ -16,6 +16,12 @@ export interface CountryTz {
   /** Display name first, then aliases. */
   names: readonly string[];
   zone?: string;
+  /**
+   * Multi-zone countries: the zone used when the location names only the
+   * country (most of the population or the capital). Shown as "<Country>'s
+   * main time zone — add a city to be exact".
+   */
+  mainZone?: string;
   regions?: Readonly<Record<string, string | null>>;
   cities?: Readonly<Record<string, string>>;
 }
@@ -27,6 +33,7 @@ const PT = "America/Los_Angeles";
 
 const US: CountryTz = {
   names: ["United States", "United States of America", "USA", "US", "U.S.", "U.S.A."],
+  mainZone: "America/New_York",
   regions: {
     // Single-zone states.
     "Connecticut": ET, CT: ET, "Delaware": ET, DE: ET, "District of Columbia": ET, DC: ET, "Washington DC": ET, "Washington D.C.": ET,
@@ -82,6 +89,7 @@ const US: CountryTz = {
 
 const CANADA: CountryTz = {
   names: ["Canada"],
+  mainZone: "America/Toronto",
   regions: {
     "Alberta": "America/Edmonton", AB: "America/Edmonton", "Manitoba": "America/Winnipeg", MB: "America/Winnipeg",
     "New Brunswick": "America/Moncton", NB: "America/Moncton", "Nova Scotia": "America/Halifax", NS: "America/Halifax",
@@ -104,6 +112,7 @@ const CANADA: CountryTz = {
 
 const AUSTRALIA: CountryTz = {
   names: ["Australia"],
+  mainZone: "Australia/Sydney",
   regions: {
     "Victoria": "Australia/Melbourne", VIC: "Australia/Melbourne", "Queensland": "Australia/Brisbane", QLD: "Australia/Brisbane",
     "South Australia": "Australia/Adelaide", SA: "Australia/Adelaide", "Tasmania": "Australia/Hobart", TAS: "Australia/Hobart",
@@ -120,6 +129,7 @@ const AUSTRALIA: CountryTz = {
 
 const BRAZIL: CountryTz = {
   names: ["Brazil", "Brasil"],
+  mainZone: "America/Sao_Paulo",
   regions: {
     "Sao Paulo": "America/Sao_Paulo", SP: "America/Sao_Paulo", "Rio de Janeiro": "America/Sao_Paulo", RJ: "America/Sao_Paulo",
     "Minas Gerais": "America/Sao_Paulo", MG: "America/Sao_Paulo", "Espirito Santo": "America/Sao_Paulo", ES: "America/Sao_Paulo",
@@ -146,6 +156,7 @@ const BRAZIL: CountryTz = {
 
 const MEXICO: CountryTz = {
   names: ["Mexico"],
+  mainZone: "America/Mexico_City",
   regions: {
     "Ciudad de Mexico": "America/Mexico_City", CDMX: "America/Mexico_City", "Mexico City": "America/Mexico_City",
     "Jalisco": "America/Mexico_City", "Aguascalientes": "America/Mexico_City", "Chiapas": "America/Mexico_City",
@@ -169,6 +180,7 @@ const MEXICO: CountryTz = {
 
 const RUSSIA: CountryTz = {
   names: ["Russia", "Russian Federation"],
+  mainZone: "Europe/Moscow",
   regions: { "Moscow Oblast": "Europe/Moscow", "Leningrad Oblast": "Europe/Moscow" },
   cities: {
     "Moscow": "Europe/Moscow", "St Petersburg Russia": "Europe/Moscow", "Saint Petersburg": "Europe/Moscow", "Kazan": "Europe/Moscow",
@@ -181,6 +193,7 @@ const RUSSIA: CountryTz = {
 
 const INDONESIA: CountryTz = {
   names: ["Indonesia"],
+  mainZone: "Asia/Jakarta",
   regions: {
     "Jakarta": "Asia/Jakarta", "DKI Jakarta": "Asia/Jakarta", "West Java": "Asia/Jakarta", "Central Java": "Asia/Jakarta",
     "East Java": "Asia/Jakarta", "Banten": "Asia/Jakarta", "Yogyakarta": "Asia/Jakarta", "North Sumatra": "Asia/Jakarta",
@@ -196,6 +209,7 @@ const INDONESIA: CountryTz = {
 /** Countries with outlying islands in another zone: cities only. */
 const SPAIN: CountryTz = {
   names: ["Spain", "Espana"],
+  mainZone: "Europe/Madrid",
   regions: { "Canary Islands": "Atlantic/Canary", "Catalonia": "Europe/Madrid", "Community of Madrid": "Europe/Madrid", "Andalusia": "Europe/Madrid" },
   cities: {
     "Madrid": "Europe/Madrid", "Barcelona": "Europe/Madrid", "Valencia": "Europe/Madrid", "Seville": "Europe/Madrid", "Sevilla": "Europe/Madrid",
@@ -205,6 +219,7 @@ const SPAIN: CountryTz = {
 };
 const PORTUGAL: CountryTz = {
   names: ["Portugal"],
+  mainZone: "Europe/Lisbon",
   regions: { "Azores": "Atlantic/Azores", "Madeira": "Atlantic/Madeira" },
   cities: {
     "Lisbon": "Europe/Lisbon", "Lisboa": "Europe/Lisbon", "Porto": "Europe/Lisbon", "Braga": "Europe/Lisbon", "Coimbra": "Europe/Lisbon",
@@ -213,14 +228,17 @@ const PORTUGAL: CountryTz = {
 };
 const CHILE: CountryTz = {
   names: ["Chile"],
+  mainZone: "America/Santiago",
   cities: { "Santiago": "America/Santiago", "Valparaiso": "America/Santiago", "Vina del Mar": "America/Santiago", "Concepcion": "America/Santiago", "Punta Arenas": "America/Punta_Arenas" },
 };
 const ECUADOR: CountryTz = {
   names: ["Ecuador"],
+  mainZone: "America/Guayaquil",
   cities: { "Quito": "America/Guayaquil", "Guayaquil": "America/Guayaquil", "Cuenca": "America/Guayaquil" },
 };
 const NEW_ZEALAND: CountryTz = {
   names: ["New Zealand", "NZ", "Aotearoa"],
+  mainZone: "Pacific/Auckland",
   cities: {
     "Auckland": "Pacific/Auckland", "Wellington": "Pacific/Auckland", "Christchurch": "Pacific/Auckland", "Hamilton NZ": "Pacific/Auckland",
     "Tauranga": "Pacific/Auckland", "Dunedin": "Pacific/Auckland", "Queenstown": "Pacific/Auckland",
@@ -228,9 +246,10 @@ const NEW_ZEALAND: CountryTz = {
 };
 const DR_CONGO: CountryTz = {
   names: ["Democratic Republic of the Congo", "DR Congo", "DRC", "Congo-Kinshasa"],
+  mainZone: "Africa/Kinshasa",
   cities: { "Kinshasa": "Africa/Kinshasa", "Lubumbashi": "Africa/Lubumbashi" },
 };
-const MONGOLIA: CountryTz = { names: ["Mongolia"], cities: { "Ulaanbaatar": "Asia/Ulaanbaatar", "Ulan Bator": "Asia/Ulaanbaatar" } };
+const MONGOLIA: CountryTz = { names: ["Mongolia"], mainZone: "Asia/Ulaanbaatar", cities: { "Ulaanbaatar": "Asia/Ulaanbaatar", "Ulan Bator": "Asia/Ulaanbaatar" } };
 
 /** Single-zone countries: [names, zone, notable cities]. */
 type SingleCountry = [names: readonly string[], zone: string, cities?: readonly string[]];

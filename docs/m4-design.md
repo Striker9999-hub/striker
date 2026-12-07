@@ -134,6 +134,18 @@ Resolution (`utils/timeZones.ts`, data in `utils/tzData.ts`), per contact:
      NSW", "El Paso, Texas", "Madrid, Spain") settles it. States that span
      zones (Texas, Florida, Arizona, NSW, Western Australia, Ontario, BC,
      Pernambuco, Chihuahua, …) need a city.
+   - **The country alone** (7 Dec 2026, user decision): a location that
+     names only a multi-zone country ("Spain", "USA") gets that country's
+     main zone (Spain → Europe/Madrid, Portugal → Europe/Lisbon, US →
+     America/New_York, Canada → America/Toronto, Australia →
+     Australia/Sydney, Brazil → America/Sao_Paulo, Mexico →
+     America/Mexico_City, Russia → Europe/Moscow, Indonesia → Asia/Jakarta,
+     New Zealand → Pacific/Auckland, Chile → America/Santiago, Ecuador →
+     America/Guayaquil, DR Congo → Africa/Kinshasa, Mongolia →
+     Asia/Ulaanbaatar), source `country_main`. The preview labels it
+     "<Country>'s main time zone — add a city to be exact". A state or city
+     that doesn't settle the zone ("Texas", "Paris, TX") is still not
+     guessed.
    - Two-letter codes are read in context: "Boston, MA" is Massachusetts
      (Boston is a known US city), "Belém, PA" is Pará in Brazil, "PA" alone
      is ambiguous. ISO country codes are not read (they clash with US state

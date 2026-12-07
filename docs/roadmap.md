@@ -189,6 +189,13 @@ sample email (FR07) and preferences (FR08) with their own design
       for Texas, Australia, Portland, Spain and PST; checked against the
       Sheet. Fixture: `tests/fixtures/test-contacts-timezones.csv` (16 rows,
       expected zones listed in the commit).
+- [x] Country-only locations (7 Dec 2026): a location naming only a
+      multi-zone country gets its main time zone (Spain → Europe/Madrid,
+      USA → America/New_York, …; source `country_main`), labelled in the
+      preview "<Country>'s main time zone — add a city to be exact". The
+      list default applies only when no country is given; a state or city
+      that doesn't settle the zone is still unknown. Contacts imported
+      before this keep their stored zone until re-imported.
 - Backlog: edit rejected rows directly in the preview (design §Backlog).
 
 Resume, sample email and preferences (FR05–FR08; `docs/m4-profile-design.md`,
