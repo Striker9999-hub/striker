@@ -6,6 +6,9 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import type { ListQueueResult, QueueItemView } from "@/shared/types";
 import { connectSender } from "@/utils/connection";
+import { OPT_OUT_LINE } from "@/shared/optout";
+import { loadBatch } from "@/utils/draftStore";
+import { savePreferences } from "@/utils/profileStore";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
 export const row = (over: Partial<QueueItemView>): QueueItemView => ({
@@ -107,5 +110,88 @@ describe("Campaign page (M7)", () => {
     const cell = (await screen.findByText("queued@x.co")).closest("tr")!;
     expect(within(cell).getByText("Ann Lee")).toBeTruthy();
     expect(within(cell).getByText("Acme")).toBeTruthy();
+  });
+
+  describe("edit, retry and uncertain (M7 §5–§6)", () => {
+    const BODY = `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\n\n${OPT_OUT_LINE}`;
+
+    it("edits a queued email: loads its body, blocks a missing opt-out line, saves and updates the local copy", async () => {
+      await savePreferences({
+        yourName: "Jane Doe",
+        targetRoles: ["Backend Engineer"],
+        seniority: "senior",
+        opportunityType: "speculative",
+        locations: ["Berlin"],
+        openToRelocation: false,
+        remote: "hybrid",
+        availability: { kind: "now" },
+        signature: "Jane Doe",
+      });
+      await browser.storage.local.set({
+        "draftBatch:c1": {
+          id: "c1", campaignId: "c1", createdAt: "2026-12-07T00:00:00.000Z", updatedAt: "2026-12-07T00:00:00.000Z",
+          drafts: [{ id: "q", listId: "l", contactId: "k", email: "queued@x.co", fields: { firstName: "Ann" }, company: { key: "acme", name: "Acme", domain: null }, mode: "template", state: "queued", subject: "Hello", text: "Hi Ann,\n\nI follow Acme.\n\nBest regards,", edited: false }],
+        },
+      });
+      const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS), { ok: true, data: { ...ITEMS[1], body: BODY } }]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click(await screen.findByRole("button", { name: "Edit: email to queued@x.co" }));
+      const box = (await screen.findByLabelText(/Email \(with your signature/)) as HTMLTextAreaElement;
+      expect(box.value).toBe(BODY);
+      await user.clear(box);
+      await user.type(box, "Hi Ann,{enter}{enter}Short note.");
+      expect(screen.getByText("The opt-out line is missing.")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Save and approve" }) as HTMLButtonElement).disabled).toBe(true);
+      const edited = `Hi Ann,\n\nI follow Acme closely.\n\nBest regards,\n\nJane Doe\n\n${OPT_OUT_LINE}`;
+      await user.clear(box);
+      await user.click(box);
+      await user.paste(edited);
+      const subject = screen.getByLabelText("Subject");
+      await user.clear(subject);
+      await user.type(subject, "New subject");
+      t.replies.push({ ok: true, data: { ...ITEMS[1], subject: "New subject" } }, { ok: true, data: S14 }, list(ITEMS));
+      await user.click(screen.getByRole("button", { name: "Save and approve" }));
+      expect(await screen.findByText(/replaces the approved one/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "editQueued")?.body).toMatchObject({ payload: { id: "q", subject: "New subject", body: edited } });
+      const draft = (await loadBatch("c1"))!.drafts[0]!;
+      expect(draft).toMatchObject({ subject: "New subject", text: "Hi Ann,\n\nI follow Acme closely.\n\nBest regards,", edited: true });
+    });
+
+    it("retries a failed email that ran out of attempts, never an invalid recipient", async () => {
+      const items = [row({ id: "t", to: "temp@x.co", status: "failed", statusReason: "temporary errors: retries exhausted" }), ITEMS[2]!];
+      const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(items)]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      expect(screen.queryByRole("button", { name: "Retry: email to failed@x.co" })).toBeNull();
+      t.replies.push({ ok: true, data: row({ id: "t", status: "queued" }) }, { ok: true, data: S14 }, list(items));
+      await user.click(await screen.findByRole("button", { name: "Retry: email to temp@x.co" }));
+      expect(await screen.findByText(/Gmail Sent is checked first, so it can't go out twice/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "retryFailed")?.body).toMatchObject({ payload: { id: "t" } });
+    });
+
+    it("checks an uncertain email in Gmail Sent, then marks it sent; not sent needs a confirmation", async () => {
+      const items = [row({ id: "u", to: "unsure@x.co", status: "uncertain", statusReason: "unknown send error" })];
+      const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(items)]);
+      const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click(await screen.findByRole("button", { name: "Check: email to unsure@x.co" }));
+      t.replies.push({ ok: true, data: { found: false } });
+      await user.click(screen.getByRole("button", { name: "Check Gmail Sent again" }));
+      expect(await screen.findByText(/Not found in Gmail Sent/)).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Mark not sent" }));
+      expect(ask).toHaveBeenCalled();
+      expect(t.calls.some((c) => c.body?.action === "resolveUncertain")).toBe(false);
+      t.replies.push({ ok: true, data: { found: true } });
+      await user.click(screen.getByRole("button", { name: "Check Gmail Sent again" }));
+      expect(await screen.findByText("Found in Gmail Sent: it went out.")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Mark not sent" }) as HTMLButtonElement).disabled).toBe(true);
+      t.replies.push({ ok: true, data: row({ id: "u", status: "sent" }) }, { ok: true, data: S14 }, list([row({ id: "u", to: "unsure@x.co", status: "sent" })]));
+      await user.click(screen.getByRole("button", { name: "Mark sent" }));
+      expect(await screen.findByText(/Marked as sent/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "resolveUncertain")?.body).toMatchObject({ payload: { id: "u", as: "sent" } });
+      ask.mockRestore();
+    });
   });
 });

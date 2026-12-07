@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QueueItemView } from "@/shared/types";
-import { canResume, groupCampaigns, itemActions, outcomeMap, percent, progressText, reasonText, resumeConfirmation, stats } from "@/utils/campaign";
+import { OPT_OUT_LINE } from "@/shared/optout";
+import { canResume, draftTextOf, groupCampaigns, itemActions, outcomeMap, percent, progressText, reasonText, resumeConfirmation, stats } from "@/utils/campaign";
 
 const row = (over: Partial<QueueItemView>): QueueItemView => ({
   id: "x",
@@ -79,5 +80,11 @@ describe("campaign helpers (M7)", () => {
     expect(canResume({ paused: true, pauseReason: "auth", needsAuthorization: true })).toBe(false);
     expect(canResume({ paused: true, pauseReason: "auth", needsAuthorization: false })).toBe(true);
     expect(canResume({ paused: false, pauseReason: null, needsAuthorization: false })).toBe(false);
+  });
+
+  it("finds the draft text inside a queued body only when the signature and opt-out are as added", () => {
+    expect(draftTextOf(`Hi Ann,\n\nText.\n\nBest,\n\nJane\n\n${OPT_OUT_LINE}`, "Jane")).toBe("Hi Ann,\n\nText.\n\nBest,");
+    expect(draftTextOf(`Hi Ann,\n\nText.\n\n${OPT_OUT_LINE}`, "")).toBe("Hi Ann,\n\nText.");
+    expect(draftTextOf(`Hi Ann,\n\nText.\n\nJ.\n\n${OPT_OUT_LINE}`, "Jane")).toBeNull();
   });
 });

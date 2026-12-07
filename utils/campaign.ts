@@ -7,6 +7,8 @@
 import type { ContactOutcomes, Outcome, PauseReason, QueueItemView, SenderStatus } from "@/shared/types";
 import { STATUS_REASONS } from "@/shared/types";
 import { isSenderVersionSupported, loadSender } from "./connection";
+import { loadBatch, saveBatch } from "./draftStore";
+import { cleanText, finalBody } from "./emailAssembly";
 import { type ActionData, type SenderAction, type SenderResult, callSender } from "./sender";
 
 /** The Campaign page's actions need this sender; Pause/Resume work with any. */
@@ -210,4 +212,30 @@ export function stats(items: readonly QueueItemView[], outcomes: Map<string, Set
 /** "25%" of `of`; "–" when nothing was sent. */
 export function percent(n: number, of: number): string {
   return of > 0 ? `${Math.round((n / of) * 100)}%` : "–";
+}
+
+// ---------------------------------------------------------------------------
+// Editing a queued email (M7 §5).
+
+/**
+ * The draft text (greeting to closing) inside a queued body: the body
+ * without the signature and opt-out line that finalBody added, when they
+ * are still there as added. Null when the user changed them, so the local
+ * copy keeps its old text rather than a guess.
+ */
+export function draftTextOf(body: string, signature: string): string | null {
+  const clean = cleanText(body);
+  const tail = cleanText(finalBody("x", signature)).slice(1);
+  if (!clean.endsWith(tail)) return null;
+  const text = clean.slice(0, clean.length - tail.length).trim();
+  return text || null;
+}
+
+/** Keeps this browser's batch copy in step with an edit made from the Campaign page. */
+export async function updateLocalDraft(campaignId: string, id: string, subject: string, body: string, signature: string): Promise<void> {
+  const batch = await loadBatch(campaignId);
+  if (!batch) return;
+  const text = draftTextOf(body, signature);
+  const drafts = batch.drafts.map((d) => (d.id === id ? { ...d, subject, ...(text !== null ? { text } : {}), edited: true } : d));
+  await saveBatch({ ...batch, drafts });
 }
