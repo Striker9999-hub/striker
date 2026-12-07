@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
+import type { ListQueueResult, QueueItemView } from "@/shared/types";
+import { connectSender } from "@/utils/connection";
+import { CODE, fakeTransport, status } from "../utils/fakeSender";
+
+export const row = (over: Partial<QueueItemView>): QueueItemView => ({
+  id: "x",
+  campaignId: "c1",
+  batchId: "c1",
+  approvedAt: "2026-12-07T01:00:00.000Z",
+  to: "a@x.co",
+  recipientTimeZone: "",
+  subject: "Hello",
+  status: "queued",
+  statusReason: "",
+  attempts: "0",
+  scheduledAt: "",
+  sentAt: "",
+  updatedAt: "2026-12-07T01:00:00.000Z",
+  ...over,
+});
+
+const S14 = status({ version: "1.4.0" });
+const list = (items: QueueItemView[], outcomes: ListQueueResult["outcomes"] = []) => ({ ok: true, data: { items, outcomes } });
+const ITEMS = [
+  row({ id: "s", to: "sent@x.co", status: "sent", sentAt: "2026-12-07T02:00:00.000Z" }),
+  row({ id: "q", to: "queued@x.co" }),
+  row({ id: "f", to: "failed@x.co", status: "failed", statusReason: "invalid recipient" }),
+  row({ id: "o", campaignId: "old", to: "old@x.co", status: "skipped", statusReason: "cancelled", approvedAt: "2026-12-01T01:00:00.000Z" }),
+];
+
+beforeEach(async () => {
+  fakeBrowser.reset();
+  fakeTransport([]);
+  await connectSender({ code: CODE });
+});
+afterEach(cleanup);
+
+describe("Campaign page (M7)", () => {
+  it("syncs bounces once, then lists campaigns newest first with status words and reasons", async () => {
+    const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+    render(<CampaignApp />);
+    const sections = await screen.findAllByRole("heading", { level: 2, name: /^Campaign of/ });
+    expect(sections.map((h) => h.textContent)).toEqual([expect.stringMatching(/7 Dec/), expect.stringMatching(/1 Dec/)]);
+    expect(screen.getByText(/1 of 3 sent · 1 failed · 1 waiting/)).toBeTruthy();
+    expect(screen.getByText("Gmail said the address is invalid")).toBeTruthy();
+    expect(screen.getByText("Campaign cancelled")).toBeTruthy();
+    expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus", "syncBounces", "listQueue"]);
+  });
+
+  it("removes and restores one email, then reloads", async () => {
+    const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+    const user = userEvent.setup();
+    render(<CampaignApp />);
+    const removed = row({ id: "q", to: "queued@x.co", status: "skipped", statusReason: "removed by user" });
+    t.replies.push({ ok: true, data: removed }, { ok: true, data: S14 }, list([ITEMS[0]!, removed, ITEMS[2]!, ITEMS[3]!]));
+    await user.click(await screen.findByRole("button", { name: "Remove: email to queued@x.co" }));
+    expect(await screen.findByText(/Removed the email to queued@x.co/)).toBeTruthy();
+    expect(screen.getByText("Removed by you")).toBeTruthy();
+    expect(t.calls.at(-3)?.body).toMatchObject({ action: "removeQueued", payload: { id: "q" } });
+    t.replies.push({ ok: true, data: ITEMS[1] }, { ok: true, data: S14 }, list(ITEMS));
+    await user.click(screen.getByRole("button", { name: "Restore: email to queued@x.co" }));
+    expect(await screen.findByText(/queued again/)).toBeTruthy();
+  });
+
+  it("cancels a campaign after confirming, naming how many emails are skipped", async () => {
+    const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const user = userEvent.setup();
+    render(<CampaignApp />);
+    const cancel = await screen.findByRole("button", { name: "Cancel campaign" });
+    await user.click(cancel);
+    expect(ask).toHaveBeenLastCalledWith("Skip the email not sent yet? Sent emails stay sent.");
+    expect(t.calls.some((c) => c.body?.action === "cancel")).toBe(false);
+    t.replies.push({ ok: true, data: { cancelled: 1 } }, { ok: true, data: S14 }, list(ITEMS));
+    await user.click(cancel);
+    expect(await screen.findByText(/Campaign cancelled: 1 email skipped/)).toBeTruthy();
+    expect(t.calls.find((c) => c.body?.action === "cancel")?.body).toMatchObject({ payload: { campaignId: "c1" } });
+    ask.mockRestore();
+  });
+
+  it("asks to update an older sender, and doesn't call the new actions", async () => {
+    const t = fakeTransport([{ ok: true, data: status({ version: "1.3.0" }) }]);
+    render(<CampaignApp />);
+    expect(await screen.findByText(/Update your sender to 1.4.0/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pause sending" })).toBeTruthy();
+    expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus"]);
+  });
+
+  it("names recipients and companies from this browser's batch", async () => {
+    await browser.storage.local.set({
+      "draftBatch:c1": {
+        id: "c1",
+        campaignId: "c1",
+        createdAt: "2026-12-07T00:00:00.000Z",
+        updatedAt: "2026-12-07T00:00:00.000Z",
+        drafts: [{ id: "q", listId: "l", contactId: "k", email: "queued@x.co", fields: { firstName: "Ann", lastName: "Lee" }, company: { key: "acme", name: "Acme", domain: "acme.com" }, mode: "template", state: "queued", subject: "Hello", text: "Hi", edited: false }],
+      },
+    });
+    fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
+    render(<CampaignApp />);
+    const cell = (await screen.findByText("queued@x.co")).closest("tr")!;
+    expect(within(cell).getByText("Ann Lee")).toBeTruthy();
+    expect(within(cell).getByText("Acme")).toBeTruthy();
+  });
+});
