@@ -31,7 +31,8 @@ async function seed() {
       contact("ann@acme.example", { company: "Acme Robotics", firstName: "Ann", lastName: "Lee" }),
       contact("bob@acme.example", { company: "Acme Robotics" }),
       contact("bo@beta.example", { company: "Beta" }),
-      contact("cy@gmail.com", { company: "Gamma" }),
+      // A common name with a personal address: never looked for (M5.1 W8).
+      contact("cy@gmail.com", { company: "Blue Ocean" }),
     ],
   });
 }
@@ -79,8 +80,8 @@ describe("Research page", () => {
     render(<ResearchApp />);
     await screen.findByText("Acme Robotics", { selector: "strong" });
     expect(within(row("Acme Robotics")).getByText(/acme\.example · 2 contacts/)).toBeTruthy();
-    expect(within(row("Gamma")).getByText("No website")).toBeTruthy();
-    expect((within(row("Gamma")).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect(within(row("Blue Ocean")).getByText("Common name · template")).toBeTruthy();
+    expect((within(row("Blue Ocean")).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
     const estimate = await screen.findByLabelText("Estimate");
     expect(estimate.textContent).toContain("Research: about 1 request (2 companies, 4 per request).");
     expect(estimate.textContent).toContain("Drafting these 3 contacts later (M6): about 1 request (estimate).");
@@ -166,23 +167,23 @@ describe("Research page", () => {
   it("adds a note and a website for a company without one", async () => {
     const user = userEvent.setup();
     render(<ResearchApp />);
-    await screen.findByText("Gamma", { selector: "strong" });
-    const gamma = row("Gamma");
+    await screen.findByText("Blue Ocean", { selector: "strong" });
+    const gamma = row("Blue Ocean");
     await user.click(within(gamma).getByText("Details"));
-    await user.type(within(gamma).getByLabelText("Add a note about Gamma"), "They sell to hospitals.");
+    await user.type(within(gamma).getByLabelText("Add a note about Blue Ocean"), "They sell to hospitals.");
     await user.click(within(gamma).getByRole("button", { name: "Add note" }));
-    await waitFor(() => expect(within(row("Gamma")).getByText("They sell to hospitals.")).toBeTruthy());
+    await waitFor(() => expect(within(row("Blue Ocean")).getByText("They sell to hospitals.")).toBeTruthy());
 
-    await user.click(within(row("Gamma")).getByRole("button", { name: "Add a website" }));
-    await user.type(within(row("Gamma")).getByLabelText("Website for Gamma"), "linkedin.com/company/gamma");
-    await user.click(within(row("Gamma")).getByRole("button", { name: "Save website" }));
-    expect(within(row("Gamma")).getByRole("alert").textContent).toContain("doesn't read social");
-    await user.clear(within(row("Gamma")).getByLabelText("Website for Gamma"));
-    await user.type(within(row("Gamma")).getByLabelText("Website for Gamma"), "www.gamma.example/de");
-    await user.click(within(row("Gamma")).getByRole("button", { name: "Save website" }));
-    await waitFor(() => expect(within(row("Gamma")).getByText(/gamma\.example · 1 contact/)).toBeTruthy());
-    expect(await loadOverrides()).toEqual({ "name:gamma": "gamma.example" });
-    expect((within(row("Gamma")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    await user.click(within(row("Blue Ocean")).getByRole("button", { name: "Add a website" }));
+    await user.type(within(row("Blue Ocean")).getByLabelText("Website for Blue Ocean"), "linkedin.com/company/blueocean");
+    await user.click(within(row("Blue Ocean")).getByRole("button", { name: "Save website" }));
+    expect(within(row("Blue Ocean")).getByRole("alert").textContent).toContain("doesn't read social");
+    await user.clear(within(row("Blue Ocean")).getByLabelText("Website for Blue Ocean"));
+    await user.type(within(row("Blue Ocean")).getByLabelText("Website for Blue Ocean"), "www.blueocean.example/de");
+    await user.click(within(row("Blue Ocean")).getByRole("button", { name: "Save website" }));
+    await waitFor(() => expect(within(row("Blue Ocean")).getByText(/blueocean\.example · 1 contact/)).toBeTruthy());
+    expect(await loadOverrides()).toEqual({ "name:blue ocean": "blueocean.example" });
+    expect((within(row("Blue Ocean")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
   });
 
   it("marks a timed-out company Failed, keeps it ticked, and retries from the kept pages without a new Chrome prompt", async () => {

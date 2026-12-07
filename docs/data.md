@@ -27,6 +27,8 @@ to other devices.
 | `research:<company>` | One company's research: its status (ready, thin, none, held, failed), the facts found (each with the page URL, a short quote, the page's date, when Striker read it, and a label: confirmed, inferred or unknown), the list of pages read (URL, kind, title, date), the identity check result, and notes you typed. Mentions of a contact's name on the company's pages are kept with that contact's email | Drafting (M6) uses only these facts. |
 | `researchIndex` | Per company: name, status, date, number of facts | The Research page and side panel. |
 | `researchOverrides` | Websites you typed for a company, or "No website" | Research uses your choice instead of the list's. |
+| `websiteFinds` | Per company without a website (M5.1): when Striker looked, the possible websites it tried and what each gave (exact match, uncertain, not this company, no site), the exact match's domain, the name it showed and its page title, and whether you confirmed, the setting used it, or you unticked it. No page text | Reused for 30 days so a run doesn't look again; "Found websites" list. |
+| `useExactWebsiteMatches` | "Use exact matches without asking" (on or off; off unless you turn it on) | Settings → Finding company websites. |
 | `geminiUsage`, `geminiBudget` | Today's count of Gemini requests (research, drafting, resume) and your daily budget | Estimates and stopping at the budget. Counts only, no text. |
 | `draftBatch:<id>` | One batch of drafts: per contact the email address, first and last name, company and job title from your list, whether it's an AI or template draft and why, its state, the subject and text (greeting to closing), whether you edited it, the personal line, and for AI drafts the facts and profile items it could use, the connections and match explanation, and the terms you accepted. After approval: when you approved it and what your Sheet answered | Review and approval (M6). The signature and opt-out line are added when queued. |
 | `draftBatches`, `draftCurrent`, `draftUseTemplate` | Per batch: dates and counts by state; which batch is open; companies you sent to the template although not researched | The Drafts page and side panel. |
@@ -84,7 +86,10 @@ never sends back the Exclusions or Queue lists.
 - **Company websites** (from M5): ordinary page requests (homepage,
   robots.txt and up to 5 more pages) when you research a company, after you
   allow that site in Chrome's prompt. No cookies are sent, and Striker gives
-  the site access back when the company is done.
+  the site access back when the company is done. From M5.1, for companies whose
+  contacts have only personal addresses and no website: a homepage request
+  (and robots.txt) to each of up to 8 possible websites built from the
+  company name, after the same Chrome prompt. Only the homepage is read.
 
 ## Deleting it
 

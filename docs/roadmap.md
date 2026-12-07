@@ -280,17 +280,26 @@ FR09–FR15 with the quota plan (NFR22). Design: `docs/m5-research-design.md`
 - Backlog: read the company's own Greenhouse/Lever job board page
   (M5 only notes "Careers page hosted elsewhere"; R4).
 
-### M5.1 – Find website · planned
+### M5.1 – Find website · done (built 7 Dec 2026; in-browser run pending)
 
-FR31. Design: `docs/m5.1-find-website-design.md` (W1–W6 decided by the user
-7 Dec 2026; W7–W9 open). For companies whose contacts have only personal
-addresses and no Website column: candidate domains from the company name
-(.com, .ai, .io, .co plus the contact's country domain; at most 8), homepage
-read with per-site access, existing identity check. Only clear exact matches
-are shown, on one "Found websites" list per run with "Confirm all"; no
-match, several, uncertain or common name → template automatically, no
-question. Optional setting "Use exact matches without asking" (off). No
-search engines, LinkedIn or Gemini; extension-only.
+FR31. Design: `docs/m5.1-find-website-design.md` (W1–W9 decided 7 Dec
+2026). For companies whose contacts have only personal addresses and no
+Website column. No search engines, LinkedIn or Gemini; extension-only.
+
+- [x] Step 1: candidates from the company name (.com, .ai, .io, .co plus
+      the country domain from the contact's own location; a name written
+      as a domain tried as is; at most 8), common-name list (never looked
+      for, W8), exact-match rule.
+- [x] Step 2: homepage-only read, finder (identity check per candidate,
+      access given back per company), stored results reused for 30 days.
+- [x] Step 3 (W7): held companies get the template instead of being left
+      out.
+- [x] Step 4: Research page (one prompt per run with research, W9; "Found
+      websites" list with Confirm all and per-row untick, W2; statuses and
+      candidates tried), Settings → "Use exact matches without asking"
+      (off, W3), `docs/data.md`.
+- [ ] In-browser run with real company names (exact, common, several,
+      none; setting on and off).
 
 ## M6 – Drafting and review · done (7 Dec 2026)
 

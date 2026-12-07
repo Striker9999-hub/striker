@@ -29,6 +29,19 @@ import { loadGeminiKey } from "@/utils/settings";
 import { requestsLine } from "@/utils/requestsLine";
 import { openDraftsPage } from "@/utils/draftStore";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
+import { FIND_RESULT_TEXT, notSearched, type CandidateOutcome } from "@/utils/findWebsite";
+import {
+  awaitingConfirmation,
+  confirmFound,
+  findWebsites,
+  isFreshFind,
+  loadFinds,
+  loadUseExactMatches,
+  targetDomains,
+  type FindRunResult,
+  type FindTarget,
+  type WebsiteFind,
+} from "@/utils/websiteFinder";
 
 interface Data {
   lists: ContactList[];
@@ -40,6 +53,11 @@ interface Data {
   budget: number;
   /** Companies whose pages from a failed try are still kept: no new site access needed. */
   kept: Set<string>;
+  /** Looking for websites (M5.1). */
+  finds: Record<string, WebsiteFind>;
+  useExact: boolean;
+  /** "listId:contactId" → the contact's location, for the country ending. */
+  locations: Map<string, string | undefined>;
 }
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -56,15 +74,33 @@ function currentRecord(c: ResearchCompany, rec: CompanyResearch | null | undefin
   return rec && rec.domain === c.domain ? rec : null;
 }
 
-/** Ticked by default: has a website and is not researched, failed, stale, or a held company the user confirmed. */
-function wantsResearch(c: ResearchCompany, rec: CompanyResearch | null, now: Date): boolean {
-  if (!c.domain) return false;
+/** No website from the list, but one can be looked for (M5.1). */
+const findable = (c: ResearchCompany) => notSearched(c) === null;
+
+/**
+ * Ticked by default: has a website and is not researched, failed, stale, or
+ * a held company the user confirmed; or no website, and none looked for in
+ * the last 30 days.
+ */
+function wantsResearch(c: ResearchCompany, rec: CompanyResearch | null, find: WebsiteFind | undefined, now: Date): boolean {
+  if (!c.domain) return findable(c) && !(find && isFreshFind(find, now));
   if (!rec || !rec.researchedAt || rec.status === "failed") return true;
   if (rec.status === "held") return !!rec.userConfirmed;
   return isStale(rec, now);
 }
 
-const canTick = (c: ResearchCompany, rec: CompanyResearch | null) => !!c.domain && !(rec?.status === "held" && !rec.userConfirmed);
+const canTick = (c: ResearchCompany, rec: CompanyResearch | null) => (c.domain ? !(rec?.status === "held" && !rec.userConfirmed) : findable(c));
+
+const findTarget = (c: ResearchCompany, locations: Map<string, string | undefined>): FindTarget => ({
+  company: { key: c.key, name: c.name },
+  locations: c.contacts.map((x) => locations.get(`${x.listId}:${x.contactId}`)),
+});
+
+function runButtonLabel(research: number, find: number): string {
+  if (research && find) return `Research ${plural(research, "company", "companies")} and look for ${plural(find, "website")}`;
+  if (find) return `Look for ${plural(find, "website")}`;
+  return `Research ${plural(research, "company", "companies")}`;
+}
 
 export function ResearchApp() {
   const [data, setData] = useState<Data | null>(null);
@@ -79,14 +115,23 @@ export function ResearchApp() {
   const cancel = useRef(false);
 
   const refresh = useCallback(async () => {
-    const [all, overrides, key, usage, budget] = await Promise.all([loadAllContacts(), loadOverrides(), loadGeminiKey(), loadUsage(), loadBudget()]);
+    const [all, overrides, key, usage, budget, finds, useExact] = await Promise.all([
+      loadAllContacts(),
+      loadOverrides(),
+      loadGeminiKey(),
+      loadUsage(),
+      loadBudget(),
+      loadFinds(),
+      loadUseExactMatches(),
+    ]);
     const contacts = all.filter((x) => x.contact.selected);
     const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];
     const companies = groupCompanies(contacts.map(toGroupable), overrides);
     const records: Record<string, CompanyResearch | null> = {};
     await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
     const kept = await companiesWithKeptPages(companies);
-    setData({ lists, contacts, overrides, records, key, usage, budget, kept });
+    const locations = new Map(contacts.map((x) => [`${x.list.id}:${x.contact.id}`, x.contact.location]));
+    setData({ lists, contacts, overrides, records, key, usage, budget, kept, finds, useExact, locations });
   }, []);
 
   useEffect(() => {
@@ -103,7 +148,7 @@ export function ResearchApp() {
     (c: ResearchCompany) => {
       const rec = currentRecord(c, data?.records[c.key]);
       if (!canTick(c, rec)) return false;
-      return manual.get(c.key) ?? wantsResearch(c, rec, new Date());
+      return manual.get(c.key) ?? wantsResearch(c, rec, data?.finds[c.key], new Date());
     },
     [data, manual],
   );
@@ -114,7 +159,10 @@ export function ResearchApp() {
       return n;
     });
 
-  const chosen = useMemo(() => companies.filter(isTicked), [companies, isTicked]);
+  const ticked = useMemo(() => companies.filter(isTicked), [companies, isTicked]);
+  /** Companies to research (they have a website) and to look for a website (M5.1). */
+  const chosen = useMemo(() => ticked.filter((c) => !!c.domain), [ticked]);
+  const toFind = useMemo(() => ticked.filter((c) => !c.domain), [ticked]);
   const contactsInChosen = chosen.reduce((n, c) => n + c.contacts.length, 0);
 
   useEffect(() => {
@@ -136,39 +184,93 @@ export function ResearchApp() {
     return r?.status === "held" && !r.userConfirmed;
   });
 
-  const onResearch = () => {
+  const found = companies.filter((c) => !c.domain && awaitingConfirmation(data.finds[c.key]));
+
+  /**
+   * One run: look for websites, then research. Must be called straight from
+   * a click: Chrome needs the user gesture for its single prompt (R2, W9).
+   */
+  const startRun = (research: ResearchCompany[], find: ResearchCompany[], prefix = "") => {
     setMessage(null);
-    const run = [...chosen];
+    const targets = find.map((c) => findTarget(c, data.locations));
     // Companies with pages kept from a failed try need no site access.
-    const needAccess = run.filter((c) => !data.kept.has(c.key)).map((c) => c.domain!);
-    // Straight from the click, before any await: Chrome needs the user gesture for its prompt (R2).
+    const needAccess = [...research.filter((c) => !data.kept.has(c.key)).map((c) => c.domain!), ...targets.flatMap(targetDomains)];
     const asked: Promise<AccessResult> = needAccess.length > 0 ? requestSiteAccess(needAccess) : Promise.resolve({ ok: true });
     void asked.then(async (access) => {
       if (!access.ok) {
-        setMessage({ ok: false, text: access.message });
+        setMessage({ ok: false, text: `${prefix}${access.message}` });
         return;
       }
       cancel.current = false;
       setRunning(true);
       setEvents(new Map());
-      let r: RunResult;
+      const onEvent = (e: RunEvent) => setEvents((m) => new Map(m).set(e.key, e));
+      let f: FindRunResult | null = null;
+      let r: RunResult | null = null;
+      const run = [...research];
       try {
-        r = await runResearch(data.key, run, { onEvent: (e) => setEvents((m) => new Map(m).set(e.key, e)), cancelled: () => cancel.current });
+        if (targets.length > 0) {
+          f = await findWebsites(targets, { useExact: data.useExact, onEvent, cancelled: () => cancel.current });
+          // Setting on: exact matches are researched in this run, with the access already given.
+          for (const u of f.used) {
+            const c = find.find((x) => x.key === u.key);
+            if (c) run.push({ ...c, domain: u.domain, source: "override" });
+          }
+        }
+        if (run.length > 0 && data.key && !cancel.current) r = await runResearch(data.key, run, { onEvent, cancelled: () => cancel.current });
       } finally {
         setRunning(false);
       }
-      setMessage(runSummary(r));
+      const parts = [f ? findSummary(f) : "", r ? runSummary(r).text : ""].filter(Boolean);
+      if (f && f.used.length > 0 && !data.key) parts.push("Add your Gemini API key in Settings to research the websites found.");
+      setMessage({ ok: (r ? runSummary(r).ok : true) && (!f || f.noAccess.length === 0), text: prefix + parts.join(" ") });
       // Done companies go back to the default (fresh, so unticked); failed and
       // not-done ones are ticked for the next try.
-      const again = new Set([...r.failed, ...r.notDone]);
+      const again = new Set([...(r?.failed ?? []), ...(r?.notDone ?? []), ...(f?.noAccess ?? []), ...(f?.notDone ?? [])]);
       setManual((m) => {
         const n = new Map(m);
-        for (const c of run) {
+        for (const c of [...research, ...find]) {
           if (again.has(c.key)) n.set(c.key, true);
           else n.delete(c.key);
         }
         return n;
       });
+      await refresh();
+      setEvents(new Map());
+    });
+  };
+
+  const onResearch = () => startRun([...chosen], [...toFind]);
+
+  /** W2: ticked rows become the website and are researched now; unticked ones get the template. */
+  const onConfirmFound = (keep: ResearchCompany[], drop: ResearchCompany[]) => {
+    const research = keep.map((c) => ({ ...c, domain: data.finds[c.key]!.match!.domain, source: "override" as const }));
+    // Asked from the click, before saving (Chrome needs the gesture).
+    const asked: Promise<AccessResult> = research.length > 0 && data.key ? requestSiteAccess(research.map((c) => c.domain)) : Promise.resolve({ ok: false, reason: "nothing_to_ask", message: "" });
+    void confirmFound(
+      keep.map((c) => c.key),
+      drop.map((c) => c.key),
+    ).then(async () => {
+      const saved = keep.length ? `${plural(keep.length, "website")} saved. ` : "";
+      const access = await asked;
+      if (research.length === 0 || !data.key || !access.ok) {
+        setMessage({
+          ok: research.length === 0 || !data.key || access.ok,
+          text: `${saved}${drop.length ? `${plural(drop.length, "company", "companies")} will get your template. ` : ""}${research.length && !data.key ? "Add your Gemini API key in Settings, then research them." : research.length && !access.ok ? `${access.message} They're ticked for the next run.` : ""}`.trim(),
+        });
+        await refresh();
+        return;
+      }
+      cancel.current = false;
+      setRunning(true);
+      let r: RunResult;
+      try {
+        r = await runResearch(data.key, research, { onEvent: (e) => setEvents((m) => new Map(m).set(e.key, e)), cancelled: () => cancel.current });
+      } finally {
+        setRunning(false);
+      }
+      const s = runSummary(r);
+      setMessage({ ok: s.ok, text: `${saved}${s.text}` });
       await refresh();
       setEvents(new Map());
     });
@@ -194,6 +296,7 @@ export function ResearchApp() {
         </section>
       ) : (
         <>
+          {found.length > 0 && <FoundSection companies={found} finds={data.finds} disabled={running} onConfirm={onConfirmFound} />}
           {held.length > 0 && <HeldSection companies={held} records={data.records} onChanged={refresh} onConfirmed={forget} />}
           <section aria-labelledby="companies-h">
             <h2 id="companies-h">Companies</h2>
@@ -216,6 +319,7 @@ export function ResearchApp() {
                   key={c.key}
                   company={c}
                   record={data.records[c.key] ?? null}
+                  find={data.finds[c.key]}
                   ticked={isTicked(c)}
                   onTick={(on) => toggle(c.key, on)}
                   event={events.get(c.key)}
@@ -246,7 +350,14 @@ export function ResearchApp() {
                 )}
               </div>
             )}
-            {!data.key && (
+            {toFind.length > 0 && (
+              <p className="muted">
+                {plural(toFind.length, "company", "companies")} without a website: Striker will look for {toFind.length === 1 ? "its" : "theirs"} from the
+                company name (homepages only, no Gemini requests).{" "}
+                {data.useExact ? "Exact matches are used and researched without asking (Settings)." : "Exact matches are listed for you to confirm; anything else gets your template."}
+              </p>
+            )}
+            {!data.key && chosen.length > 0 && (
               <p className="warning">
                 Add your Gemini API key in{" "}
                 <button type="button" className="link" onClick={() => void browser.runtime.openOptionsPage()}>
@@ -256,8 +367,8 @@ export function ResearchApp() {
               </p>
             )}
             <div className="row">
-              <button type="button" className="primary" disabled={running || chosen.length === 0 || !data.key} onClick={onResearch}>
-                Research {plural(chosen.length, "company", "companies")}
+              <button type="button" className="primary" disabled={running || ticked.length === 0 || (!data.key && chosen.length > 0)} onClick={onResearch}>
+                {runButtonLabel(chosen.length, toFind.length)}
               </button>
               {running && (
                 <button type="button" onClick={() => (cancel.current = true)}>
@@ -295,6 +406,16 @@ function runSummary(r: RunResult): { ok: boolean; text: string } {
   return { ok: (!r.stopped || r.stopped === "cancelled") && r.failed.length === 0, text };
 }
 
+function findSummary(f: FindRunResult): string {
+  const parts: string[] = [];
+  if (f.found.length) parts.push(`${plural(f.found.length, "website")} found for you to confirm`);
+  if (f.used.length) parts.push(`${plural(f.used.length, "website")} found and used`);
+  if (f.template.length) parts.push(`${plural(f.template.length, "company", "companies")} without a clear match get your template`);
+  if (f.noAccess.length) parts.push(`${f.noAccess.length} not checked (no access) and stay ticked`);
+  if (f.notDone.length) parts.push(`${f.notDone.length} not looked for yet`);
+  return parts.length ? `Websites: ${parts.join(", ")}.` : "";
+}
+
 function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
   const { research, drafting, profile } = usage.byKind;
   return (
@@ -305,12 +426,23 @@ function UsageLine({ usage, budget }: { usage: Usage; budget: number }) {
   );
 }
 
-function statusText(c: ResearchCompany, rec: CompanyResearch | null, event: RunEvent | undefined): string {
+/** A company without a website: what happened when Striker looked (M5.1). */
+function noWebsiteText(c: ResearchCompany, find: WebsiteFind | undefined): string {
+  if (c.problem === "set_to_none") return "No website (your choice) · template";
+  const why = notSearched(c);
+  if (why === "common") return FIND_RESULT_TEXT.common;
+  if (why) return "No website · template";
+  if (!find) return "No website · Striker will look for it";
+  if (find.result === "exact") return awaitingConfirmation(find) ? `Found ${find.match!.domain} · confirm above` : "Not used (unticked) · template";
+  return FIND_RESULT_TEXT[find.result];
+}
+
+function statusText(c: ResearchCompany, rec: CompanyResearch | null, event: RunEvent | undefined, find?: WebsiteFind): string {
   if (event) {
     const stage = { reading: "Reading the site…", summarising: "Summarising…", done: "Done", held: "Held", none: "Nothing found", failed: "Failed", not_done: "Not done", finding: "Looking for its website…", found: "Website found", template: "Template" }[event.stage];
     return event.message ? `${stage}: ${event.message}` : stage;
   }
-  if (!c.domain) return "No website";
+  if (!c.domain) return noWebsiteText(c, find);
   if (!rec || !rec.researchedAt) return "Not researched";
   if (rec.status === "held") return rec.userConfirmed ? "Held · confirmed by you, research again to finish" : "Held";
   return `${STATUS_LABELS[rec.status]} · ${shortDate(rec.researchedAt)}${isStale(rec) ? " · stale" : ""}`;
@@ -319,6 +451,7 @@ function statusText(c: ResearchCompany, rec: CompanyResearch | null, event: RunE
 function CompanyRow(props: {
   company: ResearchCompany;
   record: CompanyResearch | null;
+  find: WebsiteFind | undefined;
   ticked: boolean;
   onTick: (on: boolean) => void;
   event: RunEvent | undefined;
@@ -340,18 +473,30 @@ function CompanyRow(props: {
           {c.domain ?? "no website"} · {plural(c.contacts.length, "contact")}
         </span>{" "}
         <span className="tag" id={`${id}-status`}>
-          {statusText(c, rec, event)}
+          {statusText(c, rec, event, props.find)}
         </span>
       </div>
       <details>
         <summary>Details</summary>
-        <CompanyDetails company={c} record={record} current={rec} onChanged={props.onChanged} />
+        <CompanyDetails company={c} record={record} current={rec} find={props.find} onChanged={props.onChanged} />
       </details>
     </li>
   );
 }
 
-function CompanyDetails({ company: c, record, current, onChanged }: { company: ResearchCompany; record: CompanyResearch | null; current: CompanyResearch | null; onChanged: () => Promise<void> }) {
+function CompanyDetails({
+  company: c,
+  record,
+  current,
+  find,
+  onChanged,
+}: {
+  company: ResearchCompany;
+  record: CompanyResearch | null;
+  current: CompanyResearch | null;
+  find?: WebsiteFind | undefined;
+  onChanged: () => Promise<void>;
+}) {
   const id = useId();
   const [note, setNote] = useState("");
   const notes = record?.facts.filter((f) => f.origin === "own") ?? [];
@@ -361,6 +506,14 @@ function CompanyDetails({ company: c, record, current, onChanged }: { company: R
   return (
     <div className="company-details">
       {!c.domain && c.problem && <p className="muted">{NO_DOMAIN_MESSAGES[c.problem]}</p>}
+      {!c.domain && notSearched(c) === "common" && (
+        <p className="muted">"{c.name}" is made of everyday words, so a homepage showing it could belong to anyone. Striker doesn't look for its website; add one if you know it.</p>
+      )}
+      {!c.domain && find && find.candidates.length > 0 && (
+        <p className="muted">
+          Looked for its website {shortDate(find.checkedAt)}: {find.candidates.map((x) => `${x.domain} (${CANDIDATE_TEXT[x.outcome]})`).join(", ")}. Tick it to look again.
+        </p>
+      )}
       {c.mismatch && <p className="warning">A contact's website and work email point at different domains. Check this is the right company.</p>}
       {current?.status === "none" && current.note && <p className="muted">Nothing found: {current.note}</p>}
       {current?.status === "failed" && (
@@ -432,6 +585,13 @@ function CompanyDetails({ company: c, record, current, onChanged }: { company: R
     </div>
   );
 }
+
+const CANDIDATE_TEXT: Record<CandidateOutcome, string> = {
+  exact: "exact match",
+  uncertain: "uncertain match",
+  failed_check: "not this company",
+  unreachable: "no site",
+};
 
 function droppedText(d: Partial<Record<DropReason, number>>): string {
   const total = Object.values(d).reduce((n, v) => n + (v ?? 0), 0);
@@ -513,6 +673,61 @@ function WebsiteForm({ company: c, onChanged }: { company: ResearchCompany; onCh
         )
       )}
     </div>
+  );
+}
+
+/** W2: one list per run of exact matches, all ticked; "Confirm all" saves the ticked ones. */
+function FoundSection(props: {
+  companies: ResearchCompany[];
+  finds: Record<string, WebsiteFind>;
+  disabled: boolean;
+  onConfirm: (keep: ResearchCompany[], drop: ResearchCompany[]) => void;
+}) {
+  const { companies, finds } = props;
+  const [unticked, setUnticked] = useState<Set<string>>(new Set());
+  const keep = companies.filter((c) => !unticked.has(c.key));
+  const drop = companies.filter((c) => unticked.has(c.key));
+  return (
+    <section aria-labelledby="found-h">
+      <h2 id="found-h">Found websites</h2>
+      <p className="muted">
+        Striker found these websites by the exact company name. Ticked ones become the company's website and are researched; unticked ones get your
+        template. You can also ignore this list: until you confirm, these contacts get your template.
+      </p>
+      <ul className="lists">
+        {companies.map((c) => {
+          const m = finds[c.key]!.match!;
+          return (
+            <li key={c.key}>
+              <label className="inline">
+                <input
+                  type="checkbox"
+                  checked={!unticked.has(c.key)}
+                  onChange={(e) =>
+                    setUnticked((s) => {
+                      const n = new Set(s);
+                      if (e.target.checked) n.delete(c.key);
+                      else n.add(c.key);
+                      return n;
+                    })
+                  }
+                />
+                <strong>{c.name}</strong>
+              </label>{" "}
+              <a href={`https://${m.domain}/`} target="_blank" rel="noopener noreferrer">
+                {m.domain}
+              </a>{" "}
+              <span className="muted">
+                · homepage shows "{m.matched}"{m.title && m.title !== m.matched ? ` · title "${m.title}"` : ""} · {plural(c.contacts.length, "contact")}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <button type="button" className="primary" disabled={props.disabled} onClick={() => props.onConfirm(keep, drop)}>
+        Confirm all{drop.length ? ` (${keep.length} of ${companies.length})` : ""}
+      </button>
+    </section>
   );
 }
 

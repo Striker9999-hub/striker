@@ -16,6 +16,7 @@ import type { SenderError } from "@/utils/sender";
 import { openContactsPage } from "@/utils/contacts";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { ConnectionSection } from "./ConnectionSection";
+import { useExactMatchesItem } from "@/utils/websiteFinder";
 import {
   deleteAllLocalData,
   geminiKeyWarning,
@@ -71,10 +72,51 @@ export function OptionsApp() {
       </section>
       <GeminiKeySection />
       <GeminiBudgetSection />
+      <FindWebsiteSection />
       <SendingSection conn={conn} />
       <PauseAlertSection conn={conn} />
       <DeleteSection />
     </main>
+  );
+}
+
+/** M5.1 W3: use exact website matches without the found-websites list. Off by default. */
+export function FindWebsiteSection() {
+  const id = useId();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void useExactMatchesItem.getValue().then((v) => setOn(v === true));
+  }, []);
+  if (on === null) return null;
+  return (
+    <section aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Finding company websites</h2>
+      <p className="muted">
+        For contacts with a personal address and no website, research looks for the company's website from its name. Only an exact match is
+        ever used: the full company name on the homepage, an address built from that name, and no other possible website. Anything else gets
+        your template.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={async (e) => {
+            const v = e.target.checked;
+            await useExactMatchesItem.setValue(v);
+            setOn(v);
+            setNote(v ? "Exact matches will be used without asking." : "Exact matches will be listed for you to confirm.");
+          }}
+        />{" "}
+        Use exact matches without asking
+      </label>
+      <p className="muted">This skips the "Found websites" list. Every email is still reviewed and approved by you before it's sent.</p>
+      {note && (
+        <p role="status" className="status">
+          {note}
+        </p>
+      )}
+    </section>
   );
 }
 
