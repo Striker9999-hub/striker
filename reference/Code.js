@@ -240,10 +240,17 @@ var Striker = (() => {
     stuckSending: "interrupted while sending; not found in Sent",
     contentChanged: "content_changed",
     // subject/body no longer match what was approved
-    sheetsError: "sheets_error_value"
+    sheetsError: "sheets_error_value",
     // subject/body is a Sheets error such as #ERROR!
+    removedByUser: "removed by user",
+    // M7: Remove on the Campaign page
+    resolvedNotSent: "resolved: not sent",
+    // M7: an uncertain row the user marked not sent
+    retryRequested: "retry requested"
+    // M7: a failed row queued again; Gmail Sent is checked first
   };
   var CHECK_CONTACTS_MAX = 500;
+  var OUTCOMES = ["replied", "positive", "interview", "opted_out", "bounced"];
 
   // shared/email.ts
   function normalizeEmail(value) {
@@ -254,23 +261,500 @@ var Striker = (() => {
     return typeof value === "string" && value.length <= 254 && EMAIL_RE.test(value.trim());
   }
 
+  // apps-script/src/logic/cap.ts
+  function dayKey(date, timeZone) {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(date);
+  }
+  var COUNTED = /* @__PURE__ */ new Set(["sending", "sent", "uncertain"]);
+  function countSendsToday(log2, now, timeZone) {
+    const today = dayKey(now, timeZone);
+    const ids = /* @__PURE__ */ new Set();
+    for (const entry of log2) {
+      if (!COUNTED.has(entry.status)) continue;
+      const at = new Date(entry.timestamp);
+      if (Number.isNaN(at.getTime())) continue;
+      if (dayKey(at, timeZone) === today) ids.add(entry.queueId);
+    }
+    return ids.size;
+  }
+  function capReached(sendsToday, dailyCap) {
+    const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
+    return sendsToday >= cap;
+  }
+
+  // shared/optout.ts
+  var OPT_OUT_LINE = "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further.";
+  function normalize(text) {
+    return text.replace(/\s+/g, " ").trim();
+  }
+  function hasOptOutLine(body) {
+    if (typeof body !== "string") return false;
+    const wanted = normalize(OPT_OUT_LINE);
+    return body.split(/\r?\n/).some((line) => normalize(line) === wanted);
+  }
+
+  // apps-script/src/logic/pauseAlert.ts
+  var PAUSE_ALERT_CODE = "pause_alert";
+  function pauseAlertId(now) {
+    return `alert-${now.toISOString()}`;
+  }
+  var WHY = {
+    quota: "Gmail's sending limit was reached.",
+    auth: "The sender lost permission to send from this account.",
+    bounces: "Several recent emails bounced."
+  };
+  function buildPauseAlert(reason) {
+    return {
+      subject: "Striker paused sending",
+      body: [
+        `Your Striker sender paused itself. ${WHY[reason]}`,
+        "",
+        "Nothing more will be sent until you resume. Open the Striker extension to see what happened and what to do.",
+        "",
+        "You get at most one of these emails per pause. Turn them off with ALERT_EMAIL in your Sheet's Settings tab or in the extension's Settings.",
+        "",
+        OPT_OUT_LINE
+      ].join("\n")
+    };
+  }
+
+  // apps-script/src/sender.ts
+  function sendPlainText(to, subject, body) {
+    GmailApp.sendEmail(to, subject, body);
+  }
+  function ownerEmail() {
+    try {
+      return Session.getEffectiveUser().getEmail() ?? "";
+    } catch {
+      return null;
+    }
+  }
+  function gmailDate(ms) {
+    const d = new Date(ms - 24 * 60 * 60 * 1e3);
+    return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+  }
+  function foundInSent(to, subject, sinceMs) {
+    const addr = to.toLowerCase();
+    const threads = GmailApp.search(`in:sent to:${addr} after:${gmailDate(sinceMs)}`, 0, 20);
+    return threads.some(
+      (thread) => thread.getMessages().some(
+        (m) => m.getDate().getTime() >= sinceMs - 6e4 && m.getSubject() === subject && m.getTo().toLowerCase().includes(addr)
+      )
+    );
+  }
+  function recentBounces() {
+    const threads = GmailApp.search("from:(mailer-daemon OR postmaster) newer_than:7d", 0, 30);
+    const out = [];
+    for (const thread of threads) {
+      for (const m of thread.getMessages()) {
+        if (!/mailer-daemon|postmaster/i.test(m.getFrom())) continue;
+        out.push({ date: m.getDate().getTime(), text: m.getPlainBody().slice(0, 2e4) });
+      }
+    }
+    return out;
+  }
+
+  // apps-script/src/logic/cells.ts
+  var RISKY_START = /^[=+\-@\t\r]/;
+  function escapeCell(value) {
+    return RISKY_START.test(value) ? `'${value}` : value;
+  }
+  function unescapeCell(value) {
+    return value.startsWith("'") && RISKY_START.test(value.slice(1)) ? value.slice(1) : value;
+  }
+  var SHEETS_ERROR = /^#(ERROR!|REF!|NAME\?|VALUE!|N\/A|DIV\/0!|NUM!|NULL!|SPILL!|CALC!)$/;
+  function isSheetsError(value) {
+    return typeof value === "string" && SHEETS_ERROR.test(value.trim());
+  }
+
+  // apps-script/src/logic/rows.ts
+  var QUEUE_COLUMNS = [
+    "id",
+    "campaignId",
+    "batchId",
+    "approvedAt",
+    "to",
+    "recipientTimeZone",
+    "subject",
+    "body",
+    "status",
+    "statusReason",
+    "attempts",
+    "scheduledAt",
+    "sentAt",
+    "updatedAt",
+    "contentHash"
+    // FR19: hash of the approved subject + body
+  ];
+  var LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"];
+  var EXCLUSION_COLUMNS = ["value", "addedAt", "source"];
+  var SETTINGS_COLUMNS = ["key", "value", "note"];
+  function rowToArray(columns, row) {
+    return columns.map((c) => row[c] ?? "");
+  }
+  function arrayToRow(columns, values) {
+    const row = {};
+    columns.forEach((c, i) => {
+      row[c] = values[i] == null ? "" : String(values[i]);
+    });
+    return row;
+  }
+  function isPending(status) {
+    return status === "queued" || status === "scheduled";
+  }
+
+  // apps-script/src/logic/outcomes.ts
+  var OUTCOME_COLUMNS = ["timestamp", "to", "campaignId", "outcome", "action", "source"];
+  function isOutcome(v) {
+    return typeof v === "string" && OUTCOMES.includes(v);
+  }
+  var IMPLIES = {
+    positive: ["replied"],
+    interview: ["positive", "replied"]
+  };
+  function expandChange(outcome, action) {
+    if (action === "add") return [outcome, ...IMPLIES[outcome] ?? []];
+    const dependents = Object.keys(IMPLIES).filter((k) => IMPLIES[k].includes(outcome));
+    return [outcome, ...dependents];
+  }
+  function foldOutcomes(entries) {
+    const state = /* @__PURE__ */ new Map();
+    for (const e of entries) {
+      if (!isOutcome(e.outcome) || e.action !== "add" && e.action !== "remove" || !isValidEmail(e.to)) continue;
+      const to = normalizeEmail(e.to);
+      const s = state.get(to) ?? { set: /* @__PURE__ */ new Map(), at: "" };
+      s.set.set(e.outcome, e.action === "add");
+      if (e.timestamp > s.at) s.at = e.timestamp;
+      state.set(to, s);
+    }
+    const out = /* @__PURE__ */ new Map();
+    for (const [to, s] of state) {
+      const outcomes = OUTCOMES.filter((o) => s.set.get(o));
+      if (outcomes.length) out.set(to, { to, outcomes, at: s.at });
+    }
+    return out;
+  }
+  function changeEntries(current, to, outcome, action, campaignId, source, nowIso) {
+    const has = new Set(current);
+    return expandChange(outcome, action).filter((o) => action === "add" ? !has.has(o) : has.has(o)).map((o) => ({ timestamp: nowIso, to, campaignId, outcome: o, action, source }));
+  }
+
+  // apps-script/src/logic/allowlist.ts
+  function isDevModeOn(value) {
+    if (value === false) return false;
+    return !(typeof value === "string" && value.trim().toUpperCase() === "FALSE");
+  }
+  function parseAllowlist(value) {
+    if (typeof value !== "string") return /* @__PURE__ */ new Set();
+    return new Set(
+      value.split(/[\s,;]+/).filter((v) => isValidEmail(v)).map(normalizeEmail)
+    );
+  }
+  function isAllowedRecipient(to, devMode, allowlist) {
+    if (!devMode) return true;
+    return allowlist.has(normalizeEmail(to));
+  }
+
+  // apps-script/src/logic/settings.ts
+  var DEFAULT_SETTINGS_ROWS = [
+    ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
+    ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
+    ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
+    ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
+    ["GAP_MIN", String(DEFAULT_GAP_RANGE_MINUTES[0]), `Minutes between sends, lower bound. Minimum ${MIN_GAP_MINUTES}.`],
+    ["GAP_MAX", String(DEFAULT_GAP_RANGE_MINUTES[1]), "Minutes between sends, upper bound."],
+    ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
+    ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
+    ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
+    ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."],
+    ["ALERT_EMAIL", "TRUE", "TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit."]
+  ];
+  function isAlertEmailOn(value) {
+    return !/^\s*(false|no|off|0)\s*$/i.test(value ?? "");
+  }
+  function num(value) {
+    if (value === void 0 || value.trim() === "") return void 0;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : void 0;
+  }
+  function parseSettings(values) {
+    const days = values.WINDOW_DAYS?.trim() ? values.WINDOW_DAYS.split(/[\s,;]+/).filter(Boolean).map(Number) : void 0;
+    const gapMin = num(values.GAP_MIN);
+    const gapMax = num(values.GAP_MAX);
+    return {
+      send: clampSendSettings({
+        dailySends: num(values.DAILY_SENDS),
+        gapRangeMinutes: [gapMin ?? DEFAULT_GAP_RANGE_MINUTES[0], gapMax ?? DEFAULT_GAP_RANGE_MINUTES[1]],
+        sendWindow: {
+          days,
+          start: values.WINDOW_START?.trim(),
+          end: values.WINDOW_END?.trim(),
+          fallbackTimeZone: values.FALLBACK_TZ?.trim() || null
+        }
+      }),
+      devMode: isDevModeOn(values.DEV_MODE),
+      allowlist: parseAllowlist(values.DEV_ALLOWLIST),
+      alertEmail: isAlertEmailOn(values.ALERT_EMAIL)
+    };
+  }
+  function settingsToCells(send) {
+    return {
+      DAILY_SENDS: String(send.dailySends),
+      GAP_MIN: String(send.gapRangeMinutes[0]),
+      GAP_MAX: String(send.gapRangeMinutes[1]),
+      WINDOW_DAYS: send.sendWindow.days.join(","),
+      WINDOW_START: send.sendWindow.start,
+      WINDOW_END: send.sendWindow.end,
+      FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? ""
+    };
+  }
+
+  // apps-script/src/sheet.ts
+  var TABS = {
+    queue: "Queue",
+    log: "SendLog",
+    exclusions: "Exclusions",
+    settings: "Settings",
+    outcomes: "Outcomes"
+  };
+  var HEADERS = {
+    [TABS.queue]: QUEUE_COLUMNS,
+    [TABS.log]: LOG_COLUMNS,
+    [TABS.exclusions]: EXCLUSION_COLUMNS,
+    [TABS.settings]: SETTINGS_COLUMNS,
+    [TABS.outcomes]: OUTCOME_COLUMNS
+  };
+  var LOG_TAIL_ROWS = 2e3;
+  var PLAIN_TEXT = "@";
+  function spreadsheet() {
+    return SpreadsheetApp.getActiveSpreadsheet();
+  }
+  function userTimeZone() {
+    return spreadsheet().getSpreadsheetTimeZone();
+  }
+  function ensureSheets() {
+    for (const [name, header] of Object.entries(HEADERS)) {
+      let sheet = spreadsheet().getSheetByName(name);
+      if (!sheet) sheet = spreadsheet().insertSheet(name);
+      if (sheet.getLastRow() === 0) {
+        writeRows(sheet, 1, [header]);
+        sheet.setFrozenRows(1);
+      } else if (sheet.getLastColumn() < header.length) {
+        writeRows(sheet, 1, [header]);
+      }
+    }
+    const settings = tab(TABS.settings);
+    const present = new Set(Object.keys(readSettings()));
+    const missing = DEFAULT_SETTINGS_ROWS.filter(([key]) => !present.has(key));
+    if (missing.length > 0) {
+      writeRows(settings, settings.getLastRow() + 1, missing.map((r) => [...r]));
+    }
+  }
+  function tab(name) {
+    const sheet = spreadsheet().getSheetByName(name);
+    if (sheet) return sheet;
+    ensureSheets();
+    return spreadsheet().getSheetByName(name);
+  }
+  function writeRows(sheet, startRow, rows) {
+    if (rows.length === 0) return;
+    const range = sheet.getRange(startRow, 1, rows.length, rows[0].length);
+    range.setNumberFormat(PLAIN_TEXT);
+    range.setValues(rows.map((r) => r.map(escapeCell)));
+  }
+  function readBody(sheet, columns, fromRow = 2) {
+    const last = sheet.getLastRow();
+    if (last < fromRow) return [];
+    return sheet.getRange(fromRow, 1, last - fromRow + 1, columns).getDisplayValues().map((r) => r.map(unescapeCell));
+  }
+  function readQueue() {
+    return readBody(tab(TABS.queue), QUEUE_COLUMNS.length).map((v) => arrayToRow(QUEUE_COLUMNS, v));
+  }
+  function writeQueueRow(index, row) {
+    writeRows(tab(TABS.queue), index + 2, [rowToArray(QUEUE_COLUMNS, row)]);
+  }
+  function appendQueueRows(rows) {
+    const sheet = tab(TABS.queue);
+    writeRows(sheet, sheet.getLastRow() + 1, rows.map((r) => rowToArray(QUEUE_COLUMNS, r)));
+  }
+  function readLog() {
+    const sheet = tab(TABS.log);
+    const from = Math.max(2, sheet.getLastRow() - LOG_TAIL_ROWS + 1);
+    return readBody(sheet, LOG_COLUMNS.length, from).map((v) => arrayToRow(LOG_COLUMNS, v));
+  }
+  function appendLog(entry) {
+    const sheet = tab(TABS.log);
+    writeRows(sheet, sheet.getLastRow() + 1, [rowToArray(LOG_COLUMNS, entry)]);
+  }
+  function readExclusions() {
+    return readBody(tab(TABS.exclusions), 1).map((v) => v[0] ?? "").filter((v) => v.trim() !== "");
+  }
+  function appendExclusion(value, source, nowIso) {
+    const sheet = tab(TABS.exclusions);
+    writeRows(sheet, sheet.getLastRow() + 1, [[value, nowIso, source]]);
+  }
+  function readOutcomes() {
+    return readBody(tab(TABS.outcomes), OUTCOME_COLUMNS.length).map((v) => arrayToRow(OUTCOME_COLUMNS, v));
+  }
+  function appendOutcomes(entries) {
+    const sheet = tab(TABS.outcomes);
+    writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(OUTCOME_COLUMNS, e)));
+  }
+  function readSettings() {
+    const out = {};
+    for (const [key, value] of readBody(tab(TABS.settings), 2)) {
+      const k = (key ?? "").trim();
+      if (k && !(k in out)) out[k] = value ?? "";
+    }
+    return out;
+  }
+  function writeSettings(values) {
+    const sheet = tab(TABS.settings);
+    const keys = readBody(sheet, 1).map((r) => (r[0] ?? "").trim());
+    const appended = [];
+    for (const [key, value] of Object.entries(values)) {
+      const i = keys.indexOf(key);
+      if (i >= 0) {
+        const cell = sheet.getRange(i + 2, 2, 1, 1);
+        cell.setNumberFormat(PLAIN_TEXT);
+        cell.setValues([[escapeCell(value)]]);
+      } else {
+        appended.push([key, value, DEFAULT_SETTINGS_ROWS.find(([k]) => k === key)?.[2] ?? ""]);
+      }
+    }
+    writeRows(sheet, sheet.getLastRow() + 1, appended);
+  }
+
+  // apps-script/src/logic/secret.ts
+  var MIN_SECRET_LENGTH = 32;
+  function secretFromUuids(a, b) {
+    const secret = `${a}${b}`.replace(/-/g, "").toLowerCase();
+    if (!/^[0-9a-f]+$/.test(secret) || secret.length < MIN_SECRET_LENGTH) throw new Error("weak_secret");
+    return secret;
+  }
+  function secretsMatch(given, stored) {
+    if (typeof given !== "string" || typeof stored !== "string") return false;
+    if (stored.length < MIN_SECRET_LENGTH) return false;
+    let diff = given.length ^ stored.length;
+    for (let i = 0; i < stored.length; i++) {
+      diff |= (given.charCodeAt(i) || 0) ^ stored.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  // apps-script/src/state.ts
+  var KEY = {
+    secret: "SECRET",
+    paused: "PAUSED",
+    pauseReason: "PAUSE_REASON",
+    nextSendAt: "NEXT_SEND_AT",
+    bounceAckAt: "BOUNCE_ACK_AT",
+    pausedAt: "PAUSED_AT",
+    alertedPauseAt: "ALERTED_PAUSE_AT"
+  };
+  var PAUSE_REASONS = ["user", "quota", "auth", "bounces"];
+  function props() {
+    return PropertiesService.getScriptProperties();
+  }
+  function readMs(key) {
+    const raw = props().getProperty(key);
+    const n = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+  function getSecret() {
+    return props().getProperty(KEY.secret);
+  }
+  function generateSecret() {
+    const secret = secretFromUuids(Utilities.getUuid(), Utilities.getUuid());
+    props().setProperty(KEY.secret, secret);
+    return secret;
+  }
+  function isPaused() {
+    return props().getProperty(KEY.paused) === "true";
+  }
+  function getPauseReason() {
+    const r = props().getProperty(KEY.pauseReason);
+    return r !== null && PAUSE_REASONS.includes(r) ? r : null;
+  }
+  function pause(reason) {
+    props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason, [KEY.pausedAt]: String(Date.now()) });
+  }
+  function claimPauseAlert() {
+    const at = props().getProperty(KEY.pausedAt);
+    if (at === null || props().getProperty(KEY.alertedPauseAt) === at) return false;
+    props().setProperty(KEY.alertedPauseAt, at);
+    return true;
+  }
+  function resume(nowMs, nextSendAtMs) {
+    props().setProperties({
+      [KEY.paused]: "false",
+      [KEY.pauseReason]: "",
+      [KEY.nextSendAt]: String(nextSendAtMs),
+      [KEY.bounceAckAt]: String(nowMs)
+    });
+  }
+  function getNextSendAt() {
+    return readMs(KEY.nextSendAt);
+  }
+  function setNextSendAt(ms) {
+    props().setProperty(KEY.nextSendAt, String(ms));
+  }
+  function getBounceAckAt() {
+    return readMs(KEY.bounceAckAt) ?? 0;
+  }
+
+  // apps-script/src/alert.ts
+  function alertPause(reason, settings, now) {
+    if (reason === "user" || !settings.alertEmail) return;
+    if (!claimPauseAlert()) return;
+    const to = ownerEmail();
+    if (!to || !isValidEmail(to)) {
+      console.log("pause alert: no owner address");
+      return;
+    }
+    if (capReached(countSendsToday(readLog(), now, userTimeZone()), settings.send.dailySends)) {
+      console.log("pause alert: cap reached, not sent");
+      return;
+    }
+    const entry = { timestamp: now.toISOString(), queueId: pauseAlertId(now), to, code: PAUSE_ALERT_CODE };
+    appendLog({ ...entry, status: "sending" });
+    const email = buildPauseAlert(reason);
+    try {
+      sendPlainText(to, email.subject, email.body);
+      appendLog({ ...entry, status: "sent" });
+      console.log(`pause alert sent: ${reason}`);
+    } catch {
+      appendLog({ ...entry, status: "uncertain" });
+      console.log("pause alert failed");
+    }
+  }
+
   // apps-script/src/logic/bounces.ts
   var BOUNCE_LOOKBACK_SENDS = 20;
   var BOUNCE_PAUSE_THRESHOLD = 3;
+  var OWNER_CODES = ["test_email", "pause_alert"];
   function recentSentRecipients(log2, n = BOUNCE_LOOKBACK_SENDS) {
-    return log2.filter((e) => e.status === "sent" && e.code !== "test_email").slice(-n).map((e) => normalizeEmail(e.to));
+    return log2.filter((e) => e.status === "sent" && !OWNER_CODES.includes(e.code)).slice(-n).map((e) => normalizeEmail(e.to));
   }
   function escapeRegExp(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
   function countBouncedRecipients(recipients, bounces, ackAtMs) {
+    return bouncedRecipients(recipients, bounces, ackAtMs).length;
+  }
+  function bouncedRecipients(recipients, bounces, ackAtMs) {
     const fresh = bounces.filter((b) => b.date > ackAtMs).map((b) => b.text.toLowerCase());
-    let count = 0;
+    const out = [];
     for (const r of new Set(recipients)) {
       const re = new RegExp(`(^|[^a-z0-9._%+-])${escapeRegExp(r)}($|[^a-z0-9.-]|\\.(?![a-z0-9]))`);
-      if (fresh.some((t) => re.test(t))) count++;
+      if (fresh.some((t) => re.test(t))) out.push(r);
     }
-    return count;
+    return out;
   }
   function bounceThresholdReached(count) {
     return count >= BOUNCE_PAUSE_THRESHOLD;
@@ -318,78 +802,12 @@ var Striker = (() => {
     return nextSendAtMs === null || !Number.isFinite(nextSendAtMs) || nowMs >= nextSendAtMs;
   }
 
-  // shared/optout.ts
-  var OPT_OUT_LINE = "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further.";
-  function normalize(text) {
-    return text.replace(/\s+/g, " ").trim();
-  }
-  function hasOptOutLine(body) {
-    if (typeof body !== "string") return false;
-    const wanted = normalize(OPT_OUT_LINE);
-    return body.split(/\r?\n/).some((line) => normalize(line) === wanted);
-  }
-
-  // apps-script/src/logic/allowlist.ts
-  function isDevModeOn(value) {
-    if (value === false) return false;
-    return !(typeof value === "string" && value.trim().toUpperCase() === "FALSE");
-  }
-  function parseAllowlist(value) {
-    if (typeof value !== "string") return /* @__PURE__ */ new Set();
-    return new Set(
-      value.split(/[\s,;]+/).filter((v) => isValidEmail(v)).map(normalizeEmail)
-    );
-  }
-  function isAllowedRecipient(to, devMode, allowlist) {
-    if (!devMode) return true;
-    return allowlist.has(normalizeEmail(to));
-  }
-
-  // apps-script/src/logic/cells.ts
-  var RISKY_START = /^[=+\-@\t\r]/;
-  function escapeCell(value) {
-    return RISKY_START.test(value) ? `'${value}` : value;
-  }
-  function unescapeCell(value) {
-    return value.startsWith("'") && RISKY_START.test(value.slice(1)) ? value.slice(1) : value;
-  }
-  var SHEETS_ERROR = /^#(ERROR!|REF!|NAME\?|VALUE!|N\/A|DIV\/0!|NUM!|NULL!|SPILL!|CALC!)$/;
-  function isSheetsError(value) {
-    return typeof value === "string" && SHEETS_ERROR.test(value.trim());
-  }
-
   // apps-script/src/logic/integrity.ts
   function contentHash(subject, body, digest) {
     return digest(JSON.stringify([subject, body]));
   }
   function contentMatches(row, digest) {
     return row.contentHash !== "" && contentHash(row.subject, row.body, digest) === row.contentHash;
-  }
-
-  // apps-script/src/logic/cap.ts
-  function dayKey(date, timeZone) {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit"
-    }).format(date);
-  }
-  var COUNTED = /* @__PURE__ */ new Set(["sending", "sent", "uncertain"]);
-  function countSendsToday(log2, now, timeZone) {
-    const today = dayKey(now, timeZone);
-    const ids = /* @__PURE__ */ new Set();
-    for (const entry of log2) {
-      if (!COUNTED.has(entry.status)) continue;
-      const at = new Date(entry.timestamp);
-      if (Number.isNaN(at.getTime())) continue;
-      if (dayKey(at, timeZone) === today) ids.add(entry.queueId);
-    }
-    return ids.size;
-  }
-  function capReached(sendsToday, dailyCap) {
-    const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
-    return sendsToday >= cap;
   }
 
   // apps-script/src/logic/exclusions.ts
@@ -430,42 +848,6 @@ var Striker = (() => {
       if (c) return `Line ${i + 1} of the email can't start with '${c}'. Please rephrase.`;
     }
     return null;
-  }
-
-  // apps-script/src/logic/rows.ts
-  var QUEUE_COLUMNS = [
-    "id",
-    "campaignId",
-    "batchId",
-    "approvedAt",
-    "to",
-    "recipientTimeZone",
-    "subject",
-    "body",
-    "status",
-    "statusReason",
-    "attempts",
-    "scheduledAt",
-    "sentAt",
-    "updatedAt",
-    "contentHash"
-    // FR19: hash of the approved subject + body
-  ];
-  var LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"];
-  var EXCLUSION_COLUMNS = ["value", "addedAt", "source"];
-  var SETTINGS_COLUMNS = ["key", "value", "note"];
-  function rowToArray(columns, row) {
-    return columns.map((c) => row[c] ?? "");
-  }
-  function arrayToRow(columns, values) {
-    const row = {};
-    columns.forEach((c, i) => {
-      row[c] = values[i] == null ? "" : String(values[i]);
-    });
-    return row;
-  }
-  function isPending(status) {
-    return status === "queued" || status === "scheduled";
   }
 
   // apps-script/src/logic/queue.ts
@@ -532,9 +914,12 @@ var Striker = (() => {
     return { rows, result };
   }
   function itemProblem(item) {
+    if (!isId(item.campaignId)) return { code: "invalid_campaign_id" };
+    if (!isValidEmail(item.to)) return { code: "invalid_recipient" };
+    return contentProblem(item);
+  }
+  function contentProblem(item) {
     const code = (c) => ({ code: c });
-    if (!isId(item.campaignId)) return code("invalid_campaign_id");
-    if (!isValidEmail(item.to)) return code("invalid_recipient");
     if (typeof item.subject !== "string" || item.subject.trim() === "" || /[\r\n]/.test(item.subject)) {
       return code("invalid_subject");
     }
@@ -646,270 +1031,8 @@ var Striker = (() => {
     return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
   }
 
-  // apps-script/src/logic/settings.ts
-  var DEFAULT_SETTINGS_ROWS = [
-    ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
-    ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
-    ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
-    ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
-    ["GAP_MIN", String(DEFAULT_GAP_RANGE_MINUTES[0]), `Minutes between sends, lower bound. Minimum ${MIN_GAP_MINUTES}.`],
-    ["GAP_MAX", String(DEFAULT_GAP_RANGE_MINUTES[1]), "Minutes between sends, upper bound."],
-    ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
-    ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
-    ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
-    ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."]
-  ];
-  function num(value) {
-    if (value === void 0 || value.trim() === "") return void 0;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : void 0;
-  }
-  function parseSettings(values) {
-    const days = values.WINDOW_DAYS?.trim() ? values.WINDOW_DAYS.split(/[\s,;]+/).filter(Boolean).map(Number) : void 0;
-    const gapMin = num(values.GAP_MIN);
-    const gapMax = num(values.GAP_MAX);
-    return {
-      send: clampSendSettings({
-        dailySends: num(values.DAILY_SENDS),
-        gapRangeMinutes: [gapMin ?? DEFAULT_GAP_RANGE_MINUTES[0], gapMax ?? DEFAULT_GAP_RANGE_MINUTES[1]],
-        sendWindow: {
-          days,
-          start: values.WINDOW_START?.trim(),
-          end: values.WINDOW_END?.trim(),
-          fallbackTimeZone: values.FALLBACK_TZ?.trim() || null
-        }
-      }),
-      devMode: isDevModeOn(values.DEV_MODE),
-      allowlist: parseAllowlist(values.DEV_ALLOWLIST)
-    };
-  }
-  function settingsToCells(send) {
-    return {
-      DAILY_SENDS: String(send.dailySends),
-      GAP_MIN: String(send.gapRangeMinutes[0]),
-      GAP_MAX: String(send.gapRangeMinutes[1]),
-      WINDOW_DAYS: send.sendWindow.days.join(","),
-      WINDOW_START: send.sendWindow.start,
-      WINDOW_END: send.sendWindow.end,
-      FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? ""
-    };
-  }
-
   // apps-script/src/digest.ts
   var sha256Hex = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
-
-  // apps-script/src/sender.ts
-  function sendPlainText(to, subject, body) {
-    GmailApp.sendEmail(to, subject, body);
-  }
-  function ownerEmail() {
-    try {
-      return Session.getEffectiveUser().getEmail() ?? "";
-    } catch {
-      return null;
-    }
-  }
-  function gmailDate(ms) {
-    const d = new Date(ms - 24 * 60 * 60 * 1e3);
-    return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
-  }
-  function foundInSent(to, subject, sinceMs) {
-    const addr = to.toLowerCase();
-    const threads = GmailApp.search(`in:sent to:${addr} after:${gmailDate(sinceMs)}`, 0, 20);
-    return threads.some(
-      (thread) => thread.getMessages().some(
-        (m) => m.getDate().getTime() >= sinceMs - 6e4 && m.getSubject() === subject && m.getTo().toLowerCase().includes(addr)
-      )
-    );
-  }
-  function recentBounces() {
-    const threads = GmailApp.search("from:(mailer-daemon OR postmaster) newer_than:7d", 0, 30);
-    const out = [];
-    for (const thread of threads) {
-      for (const m of thread.getMessages()) {
-        if (!/mailer-daemon|postmaster/i.test(m.getFrom())) continue;
-        out.push({ date: m.getDate().getTime(), text: m.getPlainBody().slice(0, 2e4) });
-      }
-    }
-    return out;
-  }
-
-  // apps-script/src/sheet.ts
-  var TABS = {
-    queue: "Queue",
-    log: "SendLog",
-    exclusions: "Exclusions",
-    settings: "Settings"
-  };
-  var HEADERS = {
-    [TABS.queue]: QUEUE_COLUMNS,
-    [TABS.log]: LOG_COLUMNS,
-    [TABS.exclusions]: EXCLUSION_COLUMNS,
-    [TABS.settings]: SETTINGS_COLUMNS
-  };
-  var LOG_TAIL_ROWS = 2e3;
-  var PLAIN_TEXT = "@";
-  function spreadsheet() {
-    return SpreadsheetApp.getActiveSpreadsheet();
-  }
-  function userTimeZone() {
-    return spreadsheet().getSpreadsheetTimeZone();
-  }
-  function ensureSheets() {
-    for (const [name, header] of Object.entries(HEADERS)) {
-      let sheet = spreadsheet().getSheetByName(name);
-      if (!sheet) sheet = spreadsheet().insertSheet(name);
-      if (sheet.getLastRow() === 0) {
-        writeRows(sheet, 1, [header]);
-        sheet.setFrozenRows(1);
-      } else if (sheet.getLastColumn() < header.length) {
-        writeRows(sheet, 1, [header]);
-      }
-    }
-    const settings = tab(TABS.settings);
-    const present = new Set(Object.keys(readSettings()));
-    const missing = DEFAULT_SETTINGS_ROWS.filter(([key]) => !present.has(key));
-    if (missing.length > 0) {
-      writeRows(settings, settings.getLastRow() + 1, missing.map((r) => [...r]));
-    }
-  }
-  function tab(name) {
-    const sheet = spreadsheet().getSheetByName(name);
-    if (sheet) return sheet;
-    ensureSheets();
-    return spreadsheet().getSheetByName(name);
-  }
-  function writeRows(sheet, startRow, rows) {
-    if (rows.length === 0) return;
-    const range = sheet.getRange(startRow, 1, rows.length, rows[0].length);
-    range.setNumberFormat(PLAIN_TEXT);
-    range.setValues(rows.map((r) => r.map(escapeCell)));
-  }
-  function readBody(sheet, columns, fromRow = 2) {
-    const last = sheet.getLastRow();
-    if (last < fromRow) return [];
-    return sheet.getRange(fromRow, 1, last - fromRow + 1, columns).getDisplayValues().map((r) => r.map(unescapeCell));
-  }
-  function readQueue() {
-    return readBody(tab(TABS.queue), QUEUE_COLUMNS.length).map((v) => arrayToRow(QUEUE_COLUMNS, v));
-  }
-  function writeQueueRow(index, row) {
-    writeRows(tab(TABS.queue), index + 2, [rowToArray(QUEUE_COLUMNS, row)]);
-  }
-  function appendQueueRows(rows) {
-    const sheet = tab(TABS.queue);
-    writeRows(sheet, sheet.getLastRow() + 1, rows.map((r) => rowToArray(QUEUE_COLUMNS, r)));
-  }
-  function readLog() {
-    const sheet = tab(TABS.log);
-    const from = Math.max(2, sheet.getLastRow() - LOG_TAIL_ROWS + 1);
-    return readBody(sheet, LOG_COLUMNS.length, from).map((v) => arrayToRow(LOG_COLUMNS, v));
-  }
-  function appendLog(entry) {
-    const sheet = tab(TABS.log);
-    writeRows(sheet, sheet.getLastRow() + 1, [rowToArray(LOG_COLUMNS, entry)]);
-  }
-  function readExclusions() {
-    return readBody(tab(TABS.exclusions), 1).map((v) => v[0] ?? "").filter((v) => v.trim() !== "");
-  }
-  function appendExclusion(value, source, nowIso) {
-    const sheet = tab(TABS.exclusions);
-    writeRows(sheet, sheet.getLastRow() + 1, [[value, nowIso, source]]);
-  }
-  function readSettings() {
-    const out = {};
-    for (const [key, value] of readBody(tab(TABS.settings), 2)) {
-      const k = (key ?? "").trim();
-      if (k && !(k in out)) out[k] = value ?? "";
-    }
-    return out;
-  }
-  function writeSettings(values) {
-    const sheet = tab(TABS.settings);
-    const keys = readBody(sheet, 1).map((r) => (r[0] ?? "").trim());
-    const appended = [];
-    for (const [key, value] of Object.entries(values)) {
-      const i = keys.indexOf(key);
-      if (i >= 0) {
-        const cell = sheet.getRange(i + 2, 2, 1, 1);
-        cell.setNumberFormat(PLAIN_TEXT);
-        cell.setValues([[escapeCell(value)]]);
-      } else {
-        appended.push([key, value, DEFAULT_SETTINGS_ROWS.find(([k]) => k === key)?.[2] ?? ""]);
-      }
-    }
-    writeRows(sheet, sheet.getLastRow() + 1, appended);
-  }
-
-  // apps-script/src/logic/secret.ts
-  var MIN_SECRET_LENGTH = 32;
-  function secretFromUuids(a, b) {
-    const secret = `${a}${b}`.replace(/-/g, "").toLowerCase();
-    if (!/^[0-9a-f]+$/.test(secret) || secret.length < MIN_SECRET_LENGTH) throw new Error("weak_secret");
-    return secret;
-  }
-  function secretsMatch(given, stored) {
-    if (typeof given !== "string" || typeof stored !== "string") return false;
-    if (stored.length < MIN_SECRET_LENGTH) return false;
-    let diff = given.length ^ stored.length;
-    for (let i = 0; i < stored.length; i++) {
-      diff |= (given.charCodeAt(i) || 0) ^ stored.charCodeAt(i);
-    }
-    return diff === 0;
-  }
-
-  // apps-script/src/state.ts
-  var KEY = {
-    secret: "SECRET",
-    paused: "PAUSED",
-    pauseReason: "PAUSE_REASON",
-    nextSendAt: "NEXT_SEND_AT",
-    bounceAckAt: "BOUNCE_ACK_AT"
-  };
-  var PAUSE_REASONS = ["user", "quota", "auth", "bounces"];
-  function props() {
-    return PropertiesService.getScriptProperties();
-  }
-  function readMs(key) {
-    const raw = props().getProperty(key);
-    const n = raw === null ? Number.NaN : Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-  function getSecret() {
-    return props().getProperty(KEY.secret);
-  }
-  function generateSecret() {
-    const secret = secretFromUuids(Utilities.getUuid(), Utilities.getUuid());
-    props().setProperty(KEY.secret, secret);
-    return secret;
-  }
-  function isPaused() {
-    return props().getProperty(KEY.paused) === "true";
-  }
-  function getPauseReason() {
-    const r = props().getProperty(KEY.pauseReason);
-    return r !== null && PAUSE_REASONS.includes(r) ? r : null;
-  }
-  function pause(reason) {
-    props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason });
-  }
-  function resume(nowMs, nextSendAtMs) {
-    props().setProperties({
-      [KEY.paused]: "false",
-      [KEY.pauseReason]: "",
-      [KEY.nextSendAt]: String(nextSendAtMs),
-      [KEY.bounceAckAt]: String(nowMs)
-    });
-  }
-  function getNextSendAt() {
-    return readMs(KEY.nextSendAt);
-  }
-  function setNextSendAt(ms) {
-    props().setProperty(KEY.nextSendAt, String(ms));
-  }
-  function getBounceAckAt() {
-    return readMs(KEY.bounceAckAt) ?? 0;
-  }
 
   // apps-script/src/scheduler.ts
   var STUCK_AFTER_MS = 10 * 6e4;
@@ -966,17 +1089,20 @@ var Striker = (() => {
     if (bounceThresholdReached(bounced)) {
       pause("bounces");
       console.log(`auto-paused: bounces=${bounced}`);
+      alertPause("bounces", settings, now);
       return;
     }
-    sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+    const paused = sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+    if (paused) alertPause(paused, settings, now);
   }
   function sendOne(rows, index, gapRange, now) {
     let row = rows[index];
     const attempts = Number(row.attempts) + 1 || 1;
-    if (attempts > 1 && foundInSent(row.to, row.subject, Date.parse(row.approvedAt))) {
+    const retried = attempts > 1 || row.statusReason === STATUS_REASONS.retryRequested;
+    if (retried && foundInSent(row.to, row.subject, Date.parse(row.approvedAt))) {
       row = update(rows, index, { status: "sent", statusReason: "", sentAt: now.toISOString() }, now);
       log(row, "sent", "found_in_sent", now);
-      return;
+      return null;
     }
     row = update(rows, index, { status: "sending", attempts: String(attempts), scheduledAt: "" }, now);
     log(row, "sending", "", now);
@@ -992,11 +1118,15 @@ var Striker = (() => {
       row = update(rows, index, { status: outcome.status, statusReason: outcome.reason }, now);
       log(row, outcome.status, cls, now);
       console.log(`send error ${row.id}: ${cls}`);
-      if (outcome.pause) pause(outcome.pause);
+      if (outcome.pause) {
+        pause(outcome.pause);
+        return outcome.pause;
+      }
     } finally {
       setNextSendAt(computeNextSendAt(now.getTime(), gapRange));
       SpreadsheetApp.flush();
     }
+    return null;
   }
   function recoverStuckRows(rows, now) {
     for (const index of stuckSendingIndices(rows, now.getTime(), STUCK_AFTER_MS)) {
@@ -1009,6 +1139,52 @@ var Striker = (() => {
         log(update(rows, index, { status: "uncertain", statusReason: reason }, now), "uncertain", "stuck_sending", now);
       }
     }
+  }
+
+  // apps-script/src/logic/manage.ts
+  var RESTORABLE = [STATUS_REASONS.cancelled, STATUS_REASONS.removedByUser];
+  function removeRow(row, now) {
+    if (!isPending(row.status)) return { error: "not_pending" };
+    const reason = STATUS_REASONS.removedByUser;
+    return { row: { ...row, status: "skipped", statusReason: reason, scheduledAt: "", updatedAt: now.toISOString() }, log: { status: "skipped", code: reason } };
+  }
+  function restoreRow(row, exclusions, now) {
+    if (row.status !== "skipped" || !RESTORABLE.includes(row.statusReason)) return { error: "not_restorable" };
+    if (isExcluded(row.to, exclusions)) return { error: "excluded" };
+    return { row: { ...row, status: "queued", statusReason: "", updatedAt: now.toISOString() }, log: { status: "queued", code: "restored" } };
+  }
+  function editRow(row, payload, now, digest) {
+    if (!isPending(row.status)) return { error: "not_pending" };
+    const problem = contentProblem({ subject: payload.subject, body: payload.body });
+    if (problem) return problem.message ? { error: problem.code, message: problem.message } : { error: problem.code };
+    const subject = payload.subject.trim();
+    const body = payload.body;
+    const nowIso = now.toISOString();
+    return {
+      row: { ...row, subject, body, contentHash: contentHash(subject, body, digest), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+      log: { status: "queued", code: "edited" }
+    };
+  }
+  function retryRow(row, now) {
+    if (row.status !== "failed" || row.statusReason !== STATUS_REASONS.retriesExhausted) return { error: "not_retryable" };
+    return {
+      row: { ...row, status: "queued", statusReason: STATUS_REASONS.retryRequested, attempts: "0", updatedAt: now.toISOString() },
+      log: { status: "queued", code: "retry" }
+    };
+  }
+  function resolveRow(row, as, now) {
+    if (row.status !== "uncertain") return { error: "not_uncertain" };
+    const nowIso = now.toISOString();
+    if (as === "sent") {
+      return { row: { ...row, status: "sent", statusReason: "", sentAt: row.updatedAt || nowIso, updatedAt: nowIso }, log: { status: "resolved", code: "resolved_sent" } };
+    }
+    if (as === "skipped") {
+      return {
+        row: { ...row, status: "skipped", statusReason: STATUS_REASONS.resolvedNotSent, updatedAt: nowIso },
+        log: { status: "resolved", code: "resolved_skipped" }
+      };
+    }
+    return { error: "invalid_resolution" };
   }
 
   // apps-script/src/logic/contactCheck.ts
@@ -1102,7 +1278,7 @@ var Striker = (() => {
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.3.0";
+  var SENDER_VERSION = "1.4.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1114,8 +1290,24 @@ var Striker = (() => {
     "addExclusion",
     "pushSettings",
     "sendTestEmail",
-    "checkContacts"
+    "checkContacts",
+    "listQueue",
+    "getQueueItem",
+    "removeQueued",
+    "restoreQueued",
+    "editQueued",
+    "retryFailed",
+    "checkSent",
+    "resolveUncertain",
+    "recordOutcome",
+    "syncBounces"
   ];
+  var SEND_KEYS = ["dailySends", "gapRangeMinutes", "sendWindow"];
+  var READ_ONLY = {
+    listQueue: () => listQueue(),
+    getQueueItem: (payload) => getQueueItem(payload),
+    checkSent: (payload) => checkSent(payload)
+  };
   function isRecord3(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
   }
@@ -1150,6 +1342,15 @@ var Striker = (() => {
         return { ok: false, error: "internal_error" };
       }
     }
+    const read = READ_ONLY[action];
+    if (read) {
+      try {
+        return read(request.payload);
+      } catch {
+        console.log(`request failed: ${action}`);
+        return { ok: false, error: "internal_error" };
+      }
+    }
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(1e4)) return { ok: false, error: "busy" };
     try {
@@ -1170,6 +1371,26 @@ var Striker = (() => {
           return pushSettings(request.payload);
         case "sendTestEmail":
           return sendTestEmail(now);
+        case "removeQueued":
+          return changeRow(request.payload, (row) => removeRow(row, now), now);
+        case "restoreQueued":
+          return changeRow(request.payload, (row) => restoreRow(row, readExclusions(), now), now);
+        case "editQueued": {
+          const p = isRecord3(request.payload) ? request.payload : {};
+          return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body }, now, sha256Hex), now);
+        }
+        case "retryFailed":
+          return changeRow(request.payload, (row) => retryRow(row, now), now);
+        case "resolveUncertain": {
+          const as = isRecord3(request.payload) ? request.payload.as : void 0;
+          return changeRow(request.payload, (row) => resolveRow(row, as, now), now);
+        }
+        case "recordOutcome":
+          return recordOutcome(request.payload, now);
+        case "syncBounces":
+          return syncBounces(now);
+        default:
+          return { ok: false, error: "unknown_action" };
       }
     } catch {
       console.log(`request failed: ${action}`);
@@ -1216,16 +1437,109 @@ var Striker = (() => {
   function addExclusion(payload, now) {
     const value = normalizeExclusion(isRecord3(payload) ? payload.value : void 0);
     if (value === null) return { ok: false, error: "invalid_exclusion" };
+    return { ok: true, data: { value, skipped: exclude(value, "extension", now) } };
+  }
+  function exclude(value, source, now) {
     if (!readExclusions().some((e) => normalizeExclusion(e) === value)) {
-      appendExclusion(value, "extension", now.toISOString());
+      appendExclusion(value, source, now.toISOString());
     }
-    const skipped = skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
-    return { ok: true, data: { value, skipped } };
+    return skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
+  }
+  function view(row) {
+    const { body: _body, contentHash: _hash, ...rest } = row;
+    return rest;
+  }
+  function payloadId(payload) {
+    const id = isRecord3(payload) ? payload.id : void 0;
+    return typeof id === "string" && id.trim() !== "" && id.length <= 100 ? id.trim() : null;
+  }
+  function listQueue() {
+    const items = readQueue().map(view);
+    const outcomes = [...foldOutcomes(readOutcomes()).values()];
+    return { ok: true, data: { items, outcomes } };
+  }
+  function getQueueItem(payload) {
+    const id = payloadId(payload);
+    if (id === null) return { ok: false, error: "invalid_id" };
+    const row = readQueue().find((r) => r.id === id);
+    if (!row) return { ok: false, error: "not_found" };
+    const { contentHash: _hash, ...rest } = row;
+    return { ok: true, data: rest };
+  }
+  function checkSent(payload) {
+    const id = payloadId(payload);
+    if (id === null) return { ok: false, error: "invalid_id" };
+    const row = readQueue().find((r) => r.id === id);
+    if (!row) return { ok: false, error: "not_found" };
+    return { ok: true, data: { found: foundInSent(row.to, row.subject, Date.parse(row.approvedAt) || 0) } };
+  }
+  function changeRow(payload, change, now) {
+    const id = payloadId(payload);
+    if (id === null) return { ok: false, error: "invalid_id" };
+    const rows = readQueue();
+    const index = rows.findIndex((r) => r.id === id);
+    if (index < 0) return { ok: false, error: "not_found" };
+    const result = change(rows[index]);
+    if ("error" in result) return result.message ? { ok: false, error: `${result.error}: ${result.message}` } : { ok: false, error: result.error };
+    writeQueueRow(index, result.row);
+    appendLog({ timestamp: now.toISOString(), queueId: id, to: result.row.to, status: result.log.status, code: result.log.code });
+    console.log(`${result.log.code} ${id}`);
+    return { ok: true, data: view(result.row) };
+  }
+  function recordOutcome(payload, now) {
+    if (!isRecord3(payload)) return { ok: false, error: "invalid_payload" };
+    const { outcome, action } = payload;
+    if (!isValidEmail(payload.to)) return { ok: false, error: "invalid_recipient" };
+    if (!isOutcome(outcome)) return { ok: false, error: "invalid_outcome" };
+    if (action !== "add" && action !== "remove") return { ok: false, error: "invalid_action" };
+    const to = normalizeEmail(payload.to);
+    const rows = readQueue().filter((r) => normalizeEmail(r.to) === to);
+    if (rows.length === 0) return { ok: false, error: "not_found" };
+    const campaignId = typeof payload.campaignId === "string" && payload.campaignId.length <= 100 ? payload.campaignId : rows[rows.length - 1].campaignId;
+    const current = foldOutcomes(readOutcomes()).get(to)?.outcomes ?? [];
+    const nowIso = now.toISOString();
+    const entries = changeEntries(current, to, outcome, action, campaignId, "user", nowIso);
+    if (entries.length) appendOutcomes(entries);
+    const excluded = [];
+    let skipped = 0;
+    if (action === "add" && (outcome === "opted_out" || outcome === "bounced")) {
+      excluded.push(to);
+      skipped += exclude(to, outcome === "opted_out" ? "opt-out" : "bounce", now);
+      if (outcome === "opted_out" && payload.blockDomain === true) {
+        const domain = normalizeExclusion(to.slice(to.lastIndexOf("@")));
+        if (domain !== null) {
+          excluded.push(domain);
+          skipped += exclude(domain, "opt-out", now);
+        }
+      }
+    }
+    console.log(`outcome ${action} ${outcome}: ${entries.length} entries`);
+    const outcomes = foldOutcomes(readOutcomes()).get(to) ?? { to, outcomes: [], at: nowIso };
+    return { ok: true, data: { outcomes, excluded, skipped } };
+  }
+  function syncBounces(now) {
+    const rows = readQueue();
+    const lastSent = /* @__PURE__ */ new Map();
+    for (const r of rows) if (r.status === "sent") lastSent.set(normalizeEmail(r.to), r);
+    const known = foldOutcomes(readOutcomes());
+    const candidates = [...lastSent.keys()].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
+    const added = candidates.length ? bouncedRecipients(candidates, recentBounces(), 0) : [];
+    const nowIso = now.toISOString();
+    for (const to of added) {
+      appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to).campaignId, "auto", nowIso));
+      exclude(to, "bounce", now);
+    }
+    console.log(`bounces synced: ${added.length} new`);
+    return { ok: true, data: { added } };
   }
   function pushSettings(payload) {
     if (!isRecord3(payload)) return { ok: false, error: "invalid_settings" };
-    writeSettings(settingsToCells(clampSendSettings(payload)));
-    return { ok: true, data: { settings: parseSettings(readSettings()).send } };
+    const hasSend = SEND_KEYS.some((k) => k in payload) || !("alertEmail" in payload);
+    const cells = hasSend ? settingsToCells(clampSendSettings(payload)) : {};
+    if (typeof payload.alertEmail === "boolean") cells.ALERT_EMAIL = payload.alertEmail ? "TRUE" : "FALSE";
+    writeSettings(cells);
+    const after = parseSettings(readSettings());
+    return { ok: true, data: { settings: after.send, alertEmail: after.alertEmail } };
   }
   function sendTestEmail(now) {
     if (needsAuthorization()) return { ok: false, error: "needs_authorization" };
@@ -1292,7 +1606,8 @@ var Striker = (() => {
       settings: settings.send,
       allowlistCount: settings.allowlist.size,
       needsAuthorization: needsAuthorization(),
-      lastTestEmailAt: lastTestEmailAt(log2)
+      lastTestEmailAt: lastTestEmailAt(log2),
+      alertEmail: settings.alertEmail
     };
   }
 

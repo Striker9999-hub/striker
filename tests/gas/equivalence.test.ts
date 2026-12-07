@@ -22,7 +22,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.3.0); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.4.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -799,7 +799,7 @@ describe("getStatus idle reason and window (M2.2, deployed as @5)", () => {
   });
 });
 
-describe("M3 sender (deployed as 1.1.1, now 1.3.0; kept as regression tests)", () => {
+describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", () => {
   const MON_10AM_NY = Date.UTC(2026, 10, 16, 15, 0);
   const fresh = (code: string, startMs = MON_10AM_NY) => new GasRuntime(code, { startMs, seed: 11 });
   const lastAlert = (rt: GasRuntime) => JSON.stringify(rt.alerts.at(-1));
@@ -1265,7 +1265,7 @@ describe("1.3.0: checkContacts (deployed 5 Dec 2026, kept as regression tests)",
   });
 });
 
-describe("1.4.0: campaign controls and outcomes (M7, not yet deployed)", () => {
+describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1289,11 +1289,7 @@ describe("1.4.0: campaign controls and outcomes (M7, not yet deployed)", () => {
     }
   }
 
-  it("the deployed 1.3.0 doesn't know the new actions; 1.4.0 reports its version and ALERT_EMAIL", () => {
-    const old = ready(REFERENCE_RAW);
-    for (const a of ["listQueue", "getQueueItem", "removeQueued", "restoreQueued", "editQueued", "retryFailed", "checkSent", "resolveUncertain", "recordOutcome", "syncBounces"]) {
-      expect(call(old, a, { id: "a" })).toEqual({ ok: false, error: "unknown_action" });
-    }
+  it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
     expect(call(rt, "getStatus").data).toMatchObject({ version: "1.4.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");

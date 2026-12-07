@@ -361,9 +361,14 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
 - [x] Step 6: outcomes panel (implied levels, opt-out with optional
       @domain), results per campaign and in total, Settings → Pause alerts,
       `docs/data.md`.
-- [ ] Step 7: deploy sender 1.4.0 to the test Sheet, reset the reference,
-      live run with DEV_MODE on (pause/resume/cancel, edit, remove,
-      resolve, opt-out → exclusion, pause alert).
+- [x] Step 7a: sender 1.4.0 deployed (7 Dec 2026: clasp push, new web app
+      version, Set up / repair added ALERT_EMAIL); live-test m7-controls
+      passed (list, get, edit refused without opt-out then saved, remove,
+      restore, checkSent, outcomes with implied levels, cancel; nothing
+      sent). Reference reset to 1.4.0, INTENDED_FIXES empty.
+- [ ] Step 7b: in-browser run with DEV_MODE on: side panel and Campaign
+      page controls, edit and remove a queued email, resolve an uncertain
+      row, opt-out → exclusion, pause alert.
 
 ## Planned
 
