@@ -4,7 +4,7 @@ import { Stepper, type StepInfo } from "@/components/ui";
 import { ROUTES, type CampaignStep } from "@/utils/appNav";
 import { campaignStep } from "@/utils/campaignPlan";
 import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
-import { DraftsApp } from "@/entrypoints/drafts/DraftsApp";
+import { ReviewStep } from "./campaign/ReviewStep";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import { ContactsStep } from "./campaign/ContactsStep";
 import { PrepareStep } from "./campaign/PrepareStep";
@@ -38,7 +38,7 @@ export function CampaignFlow({ id, step }: { id: string; step: string }) {
       <Stepper steps={steps} />
       {viewing === "contacts" && <ContactsStep />}
       {viewing === "prepare" && <PrepareStep />}
-      {viewing === "review" && <DraftsApp />}
+      {viewing === "review" && <ReviewStep />}
       {viewing === "send" && <CampaignApp />}
     </main>
   );

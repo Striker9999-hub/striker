@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { isApproved, loadCurrentBatch, newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, switchToTemplate } from "@/utils/draftStore";
+import { included, loadCampaignData } from "@/screens/campaign/campaignData";
+import { ReviewStep } from "@/screens/campaign/ReviewStep";
+import { seedDrafting } from "../helpers/draftFixtures";
+
+beforeEach(() => fakeBrowser.reset());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** Three template emails, drafted; `mustFix` gives the second one a blocking subject. */
+async function seedBatch(mustFix = false) {
+  await seedDrafting({ key: false });
+  await setUseTemplateMany(["acme.example", "beta.example", "new.example"], true);
+  const d = await loadCampaignData();
+  const made = newBatch(included(d), d.template);
+  const b = { ...made, drafts: made.drafts.map((x) => (x.mode === "ai" ? switchToTemplate(x, d.template) : x)) };
+  await saveBatch(mustFix ? { ...b, drafts: b.drafts.map((x, i) => (i === 1 ? { ...x, subject: "Re: hi" } : x)) } : b);
+  await setCurrentBatch(b.id);
+}
+
+const recipients = () => within(screen.getByRole("navigation", { name: "Recipients" }));
+
+describe("Review step (M9 U5, U6)", () => {
+  it("one email at a time: A approves and moves on, S skips, arrows move", async () => {
+    await seedBatch();
+    const user = userEvent.setup();
+    render(<ReviewStep />);
+    expect(await screen.findByText("Email 1 of 3")).toBeTruthy();
+    expect(recipients().getAllByText("To review")).toHaveLength(3);
+    await user.keyboard("a");
+    await waitFor(() => expect(screen.getByText("Email 2 of 3")).toBeTruthy());
+    expect(recipients().getAllByText("Approved")).toHaveLength(1);
+    await user.keyboard("s");
+    await waitFor(() => expect(screen.getByText("Email 3 of 3")).toBeTruthy());
+    expect(recipients().getByText("Skipped")).toBeTruthy();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("Email 2 of 3")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Continue to Send" }).getAttribute("href")).toBe("#/campaigns/current/send");
+    const b = (await loadCurrentBatch())!;
+    expect(b.drafts.map((d) => (isApproved(d) ? "approved" : d.state))).toEqual(["approved", "skipped", "drafted"]);
+  });
+
+  it("E opens the editor; saving a change undoes the approval", async () => {
+    await seedBatch();
+    const user = userEvent.setup();
+    render(<ReviewStep />);
+    await screen.findByText("Email 1 of 3");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(recipients().getByRole("button", { name: /Ann Lee/ }));
+    expect(screen.getByRole("button", { name: "Undo approval" })).toBeTruthy();
+    await user.keyboard("e");
+    const subject = await screen.findByLabelText("Subject for Ann Lee");
+    await user.type(subject, "!");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(recipients().getAllByText("To review")).toHaveLength(3));
+  });
+
+  it("a Must fix blocks Approve; Approve all remaining leaves it for you", async () => {
+    await seedBatch(true);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<ReviewStep />);
+    await screen.findByText("Email 1 of 3");
+    expect(recipients().getByText("Must fix")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Approve all 2 remaining" }));
+    expect(window.confirm).toHaveBeenCalledWith("Approve 2 emails? 1 email with a Must fix stays for you.");
+    expect((await screen.findByRole("status")).textContent).toBe("2 emails approved.");
+    expect(screen.getByText("Email 2 of 3")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
+    await user.keyboard("a");
+    const b = (await loadCurrentBatch())!;
+    expect(b.drafts.filter(isApproved)).toHaveLength(2);
+  });
+
+  it("says when there's nothing to review", async () => {
+    render(<ReviewStep />);
+    expect(await screen.findByText("Nothing to review yet.")).toBeTruthy();
+  });
+});

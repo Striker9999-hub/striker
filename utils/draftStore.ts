@@ -91,6 +91,8 @@ export interface Draft {
   text: string;
   edited: boolean;
   personalLine?: string;
+  /** M9 U5: approved in review; the key of the subject and text approved (approvalKey), so any change undoes it. */
+  approved?: string;
   /** Why it was skipped or couldn't be drafted. */
   note?: string;
   ai?: AiDetails;
@@ -163,6 +165,7 @@ function restoreDraft(raw: unknown): Draft | null {
   if (typeof raw.templateReason === "string") d.templateReason = raw.templateReason as TemplateReason;
   if (str(raw.staleSince, 40)) d.staleSince = str(raw.staleSince, 40);
   if (str(raw.personalLine, 500)) d.personalLine = str(raw.personalLine, 500);
+  if (str(raw.approved, 20)) d.approved = str(raw.approved, 20);
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (isRecord(raw.ai)) d.ai = raw.ai as unknown as AiDetails;
   return d;
@@ -322,7 +325,38 @@ export function refillTemplate(d: Draft, template: EmailTemplate | null): Draft 
 }
 
 export function skipDraft(d: Draft): Draft {
-  return { ...d, state: "skipped", note: "Skipped by you." };
+  const { approved: _a, ...rest } = d;
+  return { ...rest, state: "skipped", note: "Skipped by you." };
+}
+
+/** FNV-1a of the subject and text: an approval holds only for the exact email approved (U5). */
+export function approvalKey(d: Pick<Draft, "subject" | "text">): string {
+  let h = 0x811c9dc5;
+  const s = `${d.subject}\u0000${d.text}`;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+export const isApproved = (d: Draft) => d.state === "drafted" && d.approved === approvalKey(d);
+
+export function approveDraft(d: Draft): Draft {
+  return d.state === "drafted" ? { ...d, approved: approvalKey(d) } : d;
+}
+
+export function unapproveDraft(d: Draft): Draft {
+  const { approved: _a, ...rest } = d;
+  return rest;
+}
+
+/** "Approve all remaining" (U6): the given drafted emails, in one save. */
+export async function approveMany(batchId: string, draftIds: readonly string[], now = new Date()): Promise<DraftBatch | null> {
+  const b = await loadBatch(batchId);
+  if (!b) return null;
+  const ids = new Set(draftIds);
+  return saveBatch({ ...b, drafts: b.drafts.map((d) => (ids.has(d.id) ? approveDraft(d) : d)) }, now);
 }
 
 /** "Retry research later": out of this batch; research the company again on the Research page. */

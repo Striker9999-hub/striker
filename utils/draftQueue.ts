@@ -10,7 +10,7 @@ import { loadSender } from "./connection";
 import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
-import { loadBatch, saveBatch, setCurrentBatch, type DraftBatch } from "./draftStore";
+import { isApproved, loadBatch, saveBatch, setCurrentBatch, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
 import type { QueueItemInput } from "@/shared/types";
 
@@ -74,12 +74,20 @@ export type QueueResult =
  * before anything is recorded. The approval time is saved before the first
  * request, and each answered chunk marks its drafts queued.
  */
-export async function approveAndQueue(batchId: string, signature: string, knownTerms: readonly string[] = [], now = new Date()): Promise<QueueResult> {
+export async function approveAndQueue(
+  batchId: string,
+  signature: string,
+  knownTerms: readonly string[] = [],
+  now = new Date(),
+  /** M9 U5: queue only the emails approved in review; the others stay out. */
+  opts: { onlyApproved?: boolean } = {},
+): Promise<QueueResult> {
   const batch = await loadBatch(batchId);
   if (!batch) return { ok: false, error: { kind: "nothing", message: "This batch no longer exists." } };
-  const sending = toSend(batch);
-  if (sending.length === 0) return { ok: false, error: { kind: "nothing", message: "No drafted emails to approve." } };
-  if (blockedDrafts(batchFlags(batch, signature, knownTerms)).length > 0) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
+  const sending = opts.onlyApproved ? toSend(batch).filter(isApproved) : toSend(batch);
+  if (sending.length === 0) return { ok: false, error: { kind: "nothing", message: opts.onlyApproved ? "No approved emails to queue." : "No drafted emails to approve." } };
+  const ids = new Set(sending.map((d) => d.id));
+  if (blockedDrafts(batchFlags(batch, signature, knownTerms)).some((id) => ids.has(id))) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
   const sender = await loadSender();
   if (!sender) return { ok: false, error: { kind: "no_sender", message: "Connect your sender in Settings first." } };
 

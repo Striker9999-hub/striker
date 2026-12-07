@@ -4,7 +4,8 @@
  * by one), subject and text editable in place, the full email as it will
  * be sent, the evidence and match explanation, and the actions.
  */
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import type { ReactNode } from "react";
 import { finalBody, type EmailFlag } from "@/utils/emailAssembly";
 import { TEMPLATE_REASON_LABELS } from "@/utils/draftRouting";
 import {
@@ -45,12 +46,23 @@ export function DraftReview(props: {
   /** AI drafts that can switch to the template: ticked for the bulk action (undefined: no checkbox). */
   selected?: boolean | undefined;
   onSelect?: (on: boolean) => void;
+  /** Review step (M9): a change starts editing, for the E shortcut. */
+  editSignal?: number;
+  /** Review step: the actions row shows these first (Approve). */
+  actions?: ReactNode;
 }) {
   const d = props.draft;
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(d.subject);
   const [text, setText] = useState(d.text);
+  useEffect(() => {
+    if (props.editSignal && d.state === "drafted") {
+      setSubject(d.subject);
+      setText(d.text);
+      setEditing(true);
+    }
+  }, [props.editSignal]);
   const name = [d.fields.firstName, d.fields.lastName].filter(Boolean).join(" ") || d.email;
   const change = async (f: (x: Draft) => Draft) => {
     const b = await updateBatchDraft(props.batchId, d.id, f);
@@ -194,6 +206,7 @@ export function DraftReview(props: {
       {d.mode === "template" && d.personalLine && d.state === "drafted" && <p className="muted">Personal line drafted by Gemini from the company's research.</p>}
 
       <div className="row">
+        {!editing && props.actions}
         {d.state === "drafted" && !editing && (
           <button
             type="button"

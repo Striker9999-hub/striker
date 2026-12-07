@@ -130,3 +130,57 @@ describe("approveAndQueue (D2, D13)", () => {
     expect((await loadBatch(b.id))!.approvedAt).toBe(NOW.toISOString());
   });
 });
+
+describe("approval in review (M9 U5)", () => {
+  const d = { id: "1", listId: "L", contactId: "c", email: "a@x.example", fields: {}, company: { key: "x", name: "X", domain: null }, mode: "template" as const, state: "drafted" as const, subject: "Hello", text: "Hi Ann,\n\nBest,", edited: false };
+
+  it("holds only for the exact email approved", async () => {
+    const { approveDraft, editDraft, isApproved, skipDraft, includeAgain, unapproveDraft, switchToTemplate } = await import("@/utils/draftStore");
+    const a = approveDraft(d);
+    expect(isApproved(a)).toBe(true);
+    expect(isApproved(editDraft(a, "Hello", "Hi Ann,\n\nBest,"))).toBe(true); // same text
+    expect(isApproved(editDraft(a, "Hello there", a.text))).toBe(false);
+    expect(isApproved(includeAgain(skipDraft(a), null))).toBe(false);
+    expect(isApproved(unapproveDraft(a))).toBe(false);
+    expect(isApproved(switchToTemplate({ ...a, mode: "ai" }, null))).toBe(false);
+    expect(isApproved(approveDraft({ ...d, state: "pending" }))).toBe(false);
+  });
+
+  it("queues only approved emails; a Must fix elsewhere doesn't block them", async () => {
+    const { approveMany, loadBatch: load } = await import("@/utils/draftStore");
+    await saveNewList({
+      name: "L",
+      fileName: "l.csv",
+      rejected: 0,
+      contacts: [
+        { email: "ann@acme.example", emailRaw: "ann@acme.example", warnings: [], info: [], row: 2, firstName: "Ann", company: "Acme" },
+        { email: "bo@beta.example", emailRaw: "bo@beta.example", warnings: [], info: [], row: 3, firstName: "Bo", company: "Beta" },
+      ],
+    });
+    const all = await loadAllContacts();
+    const r0 = checkTemplate({ subject: "Hello {company}", body: "Hi {first_name},\n\nI follow {company}.\n\nBest regards,", fallbacks: {} });
+    if (!r0.ok) throw new Error("bad");
+    const b = newBatch(
+      all.map(({ list, contact }) => ({
+        listId: list.id,
+        contactId: contact.id,
+        email: contact.email,
+        fields: { firstName: contact.firstName!, company: contact.company! },
+        company: { key: contact.company!.toLowerCase(), name: contact.company!, domain: null },
+        route: { kind: "template" as const, reason: "no_website" as const },
+      })),
+      { ...r0.template, savedAt: "" },
+      NOW,
+    );
+    await saveBatch({ ...b, drafts: b.drafts.map((x, i) => (i === 1 ? { ...x, subject: "Re: hi" } : x)) }, NOW);
+    await setCurrentBatch(b.id);
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    expect(await approveAndQueue(b.id, SIG, [], NOW, { onlyApproved: true })).toMatchObject({ ok: false, error: { kind: "nothing", message: "No approved emails to queue." } });
+    await approveMany(b.id, [b.drafts[0]!.id], NOW);
+    const t = fakeTransport([{ ok: true, data: { added: 1, duplicates: [], rejected: [] } }]);
+    expect(await approveAndQueue(b.id, SIG, [], NOW, { onlyApproved: true })).toEqual({ ok: true, added: 1, duplicates: 0, rejected: [] });
+    expect((t.calls[0]!.body as { payload: { items: { to: string }[] } }).payload.items.map((i) => i.to)).toEqual(["ann@acme.example"]);
+    expect((await load(b.id))!.drafts.map((x) => x.state)).toEqual(["queued", "drafted"]);
+  });
+});
