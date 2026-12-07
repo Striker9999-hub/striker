@@ -19,7 +19,7 @@ export function NextStepCard({ step, compact }: { step: NextStep | null; compact
   return (
     <section className="card hero" aria-labelledby="next-h">
       <h2 id="next-h" style={{ fontSize: compact ? 14 : undefined }}>
-        <Icon name="bolt" color="var(--yellow)" /> Next step
+        <Icon name="bolt" color="var(--pink)" /> Next step
       </h2>
       {step ? (
         <button type="button" className={`accent${compact ? " block" : " lg"}`} onClick={() => void openApp(step.route)}>

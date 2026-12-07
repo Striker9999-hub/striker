@@ -1,9 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <!-- Striker icon: a yellow bolt striking through a white envelope. Flat colours, no text. -->
-  <rect width="128" height="128" rx="28" fill="#2563EB"/>
-  <!-- Envelope -->
-  <rect x="18" y="36" width="92" height="62" rx="9" fill="#FFFFFF"/>
-  <path d="M22 42 L64 72 L106 42" fill="none" stroke="#2563EB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Bolt, with a blue rim so it reads against the white envelope -->
-  <path d="M80 6 L38 70 L60 70 L46 122 L94 52 L71 52 L90 6 Z" fill="#FBBF24" stroke="#2563EB" stroke-width="7" stroke-linejoin="round" paint-order="stroke"/>
+  <!-- Striker "Signal": a pulse line on black that fades in from the left, turns
+       cyan, then pink, and ends in a pink target dot with one faint ring and a soft glow. No text.
+       Used for 48 and 128 px; striker-32.svg and striker-16.svg are the small versions. -->
+  <defs>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="12" y1="0" x2="100" y2="0">
+      <stop offset="0" stop-color="#67E8F9" stop-opacity="0.06"/>
+      <stop offset="0.45" stop-color="#67E8F9" stop-opacity="0.85"/>
+      <stop offset="0.7" stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#F0ABFC"/>
+    </linearGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="#000000"/>
+  <path d="M12 70 H36 L44 26 L54 104 L62 70 L68 57 L74 70 H100" fill="none" stroke="url(#pulse)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="104" cy="70" r="11" fill="#F0ABFC" opacity="0.55" filter="url(#glow)"/>
+  <circle cx="104" cy="70" r="13" fill="none" stroke="#F0ABFC" stroke-width="1.5" opacity="0.35"/>
+  <circle cx="104" cy="70" r="6.5" fill="#F0ABFC"/>
 </svg>

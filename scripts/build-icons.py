@@ -2,8 +2,8 @@
 """Renders assets/icon/*.svg to public/icon/<size>.png.
 
 Headless Chrome draws each SVG at 1024 px on a transparent background, and
-Pillow scales it down (LANCZOS). 16 px uses the simplified striker-16.svg;
-32, 48 and 128 use striker.svg. Needs google-chrome and Pillow; the PNGs are
+Pillow scales it down (LANCZOS). 16 px uses the simplified striker-16.svg,
+32 px striker-32.svg (thicker line, no ring); 48 and 128 use striker.svg. Needs google-chrome and Pillow; the PNGs are
 committed, so building the extension doesn't need this script.
 """
 import pathlib
@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "assets" / "icon"
 OUT = ROOT / "public" / "icon"
 BIG = 1024
-SIZES = {16: "striker-16.svg", 32: "striker.svg", 48: "striker.svg", 128: "striker.svg"}
+SIZES = {16: "striker-16.svg", 32: "striker-32.svg", 48: "striker.svg", 128: "striker.svg"}
 
 
 def render(svg: pathlib.Path, tmp: pathlib.Path) -> Image.Image:

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Striker "Signal" at 32 px: a thicker line, no ring, a weaker fade so the start still shows. -->
+  <defs>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="12" y1="0" x2="96" y2="0">
+      <stop offset="0" stop-color="#67E8F9" stop-opacity="0.3"/>
+      <stop offset="0.5" stop-color="#67E8F9"/>
+      <stop offset="0.75" stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#F0ABFC"/>
+    </linearGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="#000000"/>
+  <path d="M12 70 H34 L43 24 L54 106 L63 70 L69 56 L75 70 H94" fill="none" stroke="url(#pulse)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="104" cy="70" r="13" fill="#F0ABFC" opacity="0.5" filter="url(#glow)"/>
+  <circle cx="104" cy="70" r="11" fill="#F0ABFC"/>
+</svg>
