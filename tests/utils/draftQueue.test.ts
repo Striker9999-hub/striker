@@ -104,6 +104,7 @@ describe("approveAndQueue (D2, D13)", () => {
       subject: "Hello Acme",
       body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`,
       recipientTimeZone: "Europe/Berlin",
+      fromName: "Jane Doe", // sender 1.5.0: the signature's first line
     });
     expect(sent.payload.items[1]!.recipientTimeZone).toBeUndefined();
     const saved = (await loadBatch(b.id))!;

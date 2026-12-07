@@ -17,6 +17,7 @@ export const QUEUE_COLUMNS = [
   "sentAt",
   "updatedAt",
   "contentHash", // FR19: hash of the approved subject + body
+  "fromName", // 1.5.0: From display name (the signature's first line); "" = the account's name
 ] as const;
 
 export const LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"] as const;

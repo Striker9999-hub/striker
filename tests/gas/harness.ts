@@ -16,6 +16,9 @@ export interface MailMessage {
   to: string;
   subject: string;
   body: string;
+  /** Since 1.5.0: the HTML part and the From display name. */
+  htmlBody?: string;
+  name?: string;
 }
 
 export interface Snapshot {
@@ -362,10 +365,18 @@ export class GasRuntime {
         },
       },
       GmailApp: {
-        sendEmail: (to: string, subject: string, body: string) => {
+        sendEmail: (to: string, subject: string, body: string, options?: { htmlBody?: string; name?: string }) => {
           const b = host.sendBehaviours.shift() ?? { kind: "ok" };
           if (b.kind === "throw") throw new host.ctxError(b.message);
-          host.sent.push({ date: host.now, from: host.me, to, subject, body });
+          host.sent.push({
+            date: host.now,
+            from: host.me,
+            to,
+            subject,
+            body,
+            ...(options?.htmlBody !== undefined ? { htmlBody: options.htmlBody } : {}),
+            ...(options?.name !== undefined ? { name: options.name } : {}),
+          });
           if (b.kind === "deliverThenThrow") throw new host.ctxError(b.message);
         },
         search: (q: string, start: number, max: number) => host.search(q, start, max),

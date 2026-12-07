@@ -895,7 +895,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.4.0",
+        version: "1.5.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1143,7 +1143,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.4.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.5.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1291,7 +1291,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.4.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.5.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -1488,5 +1488,82 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
       tickUntil(rt, () => false, 10);
       expect(logCodes(rt).filter((c) => c.endsWith("pause_alert"))).toHaveLength(2);
     });
+  });
+});
+
+describe("1.5.0: multipart emails, From name, softer opt-out line, account id", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const LEGACY = "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further.";
+
+  /** Mon 10:00 New York, DEV_MODE off. */
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 31 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    return rt;
+  }
+  function sendAll(rt: GasRuntime, n: number) {
+    for (let i = 0; i < 60 && rt.sent.filter((m) => m.to !== rt.me).length < n; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    return rt.sent.filter((m) => m.to !== rt.me);
+  }
+
+  it("sends the plain text with a paragraph-only HTML copy and the From name", () => {
+    const rt = fresh(rebuilt);
+    const items = [item("a", "a@x.example", { fromName: "  Larry   Honrada " }), item("b", "b@x.example", { fromName: "larry@x.example", body: `Hi <b> & co,\n\nLine one\nLine two\n\n${OPT_OUT_LINE}` })];
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items }).data).toMatchObject({ added: 2 });
+    expect(rt.queueRows().map((r: any) => r.fromName)).toEqual(["Larry Honrada", ""]);
+    const [a, b] = sendAll(rt, 2);
+    expect(a).toMatchObject({ to: "a@x.example", body: body("a"), name: "Larry Honrada" });
+    const esc = (t: string) => t.replace(/'/g, "&#39;");
+    expect(a!.htmlBody).toBe(`<p>Hi a,</p>\n<p>${esc("I enjoyed your team's engineering post.")}</p>\n<p>${esc(OPT_OUT_LINE)}</p>\n<p>Best,<br>Sam</p>`);
+    // Not a name: no name option, the account's own name is used. HTML is escaped.
+    expect(b).not.toHaveProperty("name");
+    expect(b!.htmlBody).toBe(`<p>Hi &lt;b&gt; &amp; co,</p>\n<p>Line one<br>Line two</p>\n<p>${OPT_OUT_LINE.replace(/'/g, "&#39;")}</p>`);
+
+    // 1.4.0 sent plain text only, with no name.
+    const old = fresh(REFERENCE_RAW);
+    expect(call(old, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example", { fromName: "Larry Honrada", body: body("a").replace(OPT_OUT_LINE, LEGACY) })] }).data).toMatchObject({ added: 1 });
+    const [o] = sendAll(old, 1);
+    expect(o).not.toHaveProperty("htmlBody");
+    expect(o).not.toHaveProperty("name");
+  });
+
+  it("requires the new opt-out line or the old one; rows queued with the old one still send", () => {
+    const rt = fresh(rebuilt);
+    const legacy = item("old", "old@x.example", { body: body("old").replace(OPT_OUT_LINE, LEGACY) });
+    const none = item("none", "none@x.example", { body: body("none").replace(OPT_OUT_LINE, "Thanks.") });
+    expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("new", "new@x.example"), legacy, none] }).data).toEqual({
+      added: 2,
+      duplicates: [],
+      rejected: [{ id: "none", reason: "missing_opt_out" }],
+    });
+    expect(sendAll(rt, 2).map((m) => m.to)).toEqual(["new@x.example", "old@x.example"]);
+    // 1.4.0 refused the new line.
+    const old = fresh(REFERENCE_RAW);
+    expect(call(old, "addToQueue", { batchId: "b", approvedAt, items: [item("new", "new@x.example")] }).data).toMatchObject({ rejected: [{ id: "new", reason: "missing_opt_out" }] });
+  });
+
+  it("test email and pause alert are multipart too", () => {
+    const rt = fresh(rebuilt);
+    rt.setSetting("DEV_ALLOWLIST", rt.me);
+    expect(call(rt, "sendTestEmail").ok).toBe(true);
+    expect(rt.sent.at(-1)!.htmlBody).toMatch(/^<p>/);
+    expect(rt.sent.at(-1)).not.toHaveProperty("name");
+  });
+
+  it("reports a short hash of its account, never the address; none without the email scope", () => {
+    const rt = fresh(rebuilt);
+    const data = call(rt, "getStatus").data;
+    expect(data.accountId).toBe(createHash("sha256").update(rt.me.toLowerCase()).digest("hex").slice(0, 16));
+    expect(JSON.stringify(data)).not.toContain(rt.me);
+    expect(call(fresh(REFERENCE_RAW), "getStatus").data).not.toHaveProperty("accountId");
+    const noScope = fresh(rebuilt);
+    noScope.missingScopes = ["https://www.googleapis.com/auth/userinfo.email"];
+    expect(call(noScope, "getStatus").data).not.toHaveProperty("accountId");
   });
 });

@@ -83,7 +83,7 @@ Non-functional requirements set the quality, safety and operating limits Striker
 | ID | Requirement | Description | Acceptance |
 | --- | --- | --- | --- |
 | NFR05 | Account-safe sending | Pacing, daily cap and sending window adjust only within safe limits (hard max 40/day, minimum 5-minute gap) and can't be turned off. | A pilot campaign never exceeds the cap or sends outside the window (the FR23 test-email exception is not a campaign email; a warm weekend note, FR29, is checked against its own Friday–Sunday daytime window). |
-| NFR06 | Email format | Plain text, no tracking pixels, no link shorteners, at most one or two links, resume attachments off by default. | Pilot emails pass a format check. |
+| NFR06 | Email format | Plain text, sent (since sender 1.5.0) as multipart with a minimal HTML copy of the same text, the way Gmail's compose window sends: paragraph and line-break tags only, no images, styles, links markup, tracking pixels or remote content. Every content check runs on the plain text. No link shorteners, at most one or two links, resume attachments off by default. | Pilot emails pass a format check. |
 | NFR07 | Gradual ramp-up | Default is 40/day. The setup wizard suggests a lower starting cap for new or rarely used Gmail accounts (10/day, adjustable up to 40) and records the date it was set. The cap is raised only while bounce and opt-out rates stay low; that rule is specified and built later (roadmap M8). | Cap increases follow the rule. |
 
 ### 2.3 Reliability
@@ -103,7 +103,7 @@ Non-functional requirements set the quality, safety and operating limits Striker
 | NFR13 | No central data collection | The developer receives no resumes, contacts, drafts or keys. Any error reporting is anonymous and opt-in. | Network review shows no data sent to the developer. |
 | NFR14 | Retention and deletion | Document what is stored in the browser and the user's Sheet, what goes to the AI provider, and how to delete it all. Keep only the minimum needed to honor opt-outs. | Delete-all removes user data. |
 | NFR15 | Untrusted content | Fetched pages and uploaded files are data, not instructions; they can't change recipients, settings or sending controls. | Instruction-like text in a test page has no effect. |
-| NFR16 | Legal basis | Truthful sender identity, an opt-out in every email, prompt opt-out handling, and only the personal data each email needs. | Every pilot email has an opt-out. |
+| NFR16 | Legal basis | Truthful sender identity (since sender 1.5.0 the From display name is the first line of the user's signature, so name and signature match), an opt-out in every email, prompt opt-out handling, and only the personal data each email needs. **Opt-out line (since sender 1.5.0):** "If this isn't relevant, just let me know and I won't follow up." It is mandatory in every email; the extension adds it and the sender refuses to queue or send a body without it. The earlier line ("If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further.") is still accepted, so emails queued before 1.5.0 still send. Any reply asking to stop is handled as an opt-out (FR27). | Every pilot email has an opt-out. |
 | NFR17 | Abuse prevention | No setting allows unreviewed sending, sending above the cap, or removing the opt-out line. | Attempts to bypass are blocked. |
 
 ### 2.5 Store, usability and maintenance

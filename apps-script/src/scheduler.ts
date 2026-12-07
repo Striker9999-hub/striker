@@ -8,7 +8,7 @@ import { stuckSendingIndices } from "./logic/queue";
 import type { QueueRow } from "./logic/rows";
 import { parseSettings } from "./logic/settings";
 import { sha256Hex } from "./digest";
-import { foundInSent, recentBounces, sendPlainText } from "./sender";
+import { foundInSent, recentBounces, sendEmail } from "./sender";
 import { appendLog, readExclusions, readLog, readQueue, readSettings, userTimeZone, writeQueueRow } from "./sheet";
 import { getBounceAckAt, getNextSendAt, isPaused, pause, setNextSendAt } from "./state";
 
@@ -106,7 +106,7 @@ function sendOne(rows: QueueRow[], index: number, gapRange: readonly [number, nu
   SpreadsheetApp.flush(); // persist "sending" before handing to Gmail
 
   try {
-    sendPlainText(row.to, row.subject, row.body);
+    sendEmail(row.to, row.subject, row.body, row.fromName);
     row = update(rows, index, { status: "sent", statusReason: "", sentAt: now.toISOString() }, now);
     log(row, "sent", "", now);
     console.log(`sent ${row.id}`);

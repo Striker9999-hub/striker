@@ -26,7 +26,7 @@ import { normalizeForQuote, type Profile } from "./profile";
 import type { CompanyResearch } from "./researchStore";
 import { numbersIn, type RequestCounts, type RequestReason, type RequestTiming, type StopReason } from "./researchSummary";
 import { looksLikeClosing, looksLikeGreeting, type SampleEmail } from "./sampleEmail";
-import { OPT_OUT_LINE } from "@/shared/optout";
+import { isOptOutLine } from "@/shared/optout";
 
 // ---------------------------------------------------------------------------
 // What Gemini gets
@@ -269,7 +269,7 @@ export function cleanMiddle(body: string, prefs: Pick<Preferences, "yourName" | 
   let lines = body.split("\n");
   while (lines.length && !lines[0]!.trim()) lines.shift();
   if (lines.length && looksLikeGreeting(lines[0]!)) lines.shift();
-  lines = lines.filter((l) => l.trim() !== OPT_OUT_LINE);
+  lines = lines.filter((l) => !isOptOutLine(l));
   const sigFirst = prefs.signature.split("\n")[0]?.trim();
   while (lines.length) {
     const last = lines.at(-1)!.trim();

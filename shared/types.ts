@@ -41,6 +41,8 @@ export interface QueueItemInput {
   subject: string;
   body: string;
   recipientTimeZone?: string;
+  /** Since 1.5.0: From display name (the signature's first line); older senders ignore it. */
+  fromName?: string;
 }
 
 export interface AddToQueuePayload {
@@ -128,6 +130,8 @@ export interface SenderStatus {
   lastTestEmailAt?: string | null;
   /** ALERT_EMAIL: email the owner when the sender pauses itself (since 1.4.0; missing before). */
   alertEmail?: boolean;
+  /** Short hash of the sender's Google account, never the address (since 1.5.0). */
+  accountId?: string;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */

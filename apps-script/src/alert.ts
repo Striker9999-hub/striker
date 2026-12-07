@@ -3,7 +3,7 @@ import type { PauseReason } from "../../shared/types";
 import { capReached, countSendsToday } from "./logic/cap";
 import { PAUSE_ALERT_CODE, buildPauseAlert, pauseAlertId } from "./logic/pauseAlert";
 import type { Settings } from "./logic/settings";
-import { ownerEmail, sendPlainText } from "./sender";
+import { ownerEmail, sendEmail } from "./sender";
 import { appendLog, readLog, userTimeZone } from "./sheet";
 import { claimPauseAlert } from "./state";
 
@@ -30,7 +30,7 @@ export function alertPause(reason: PauseReason, settings: Settings, now: Date): 
   appendLog({ ...entry, status: "sending" });
   const email = buildPauseAlert(reason);
   try {
-    sendPlainText(to, email.subject, email.body);
+    sendEmail(to, email.subject, email.body);
     appendLog({ ...entry, status: "sent" });
     console.log(`pause alert sent: ${reason}`);
   } catch {

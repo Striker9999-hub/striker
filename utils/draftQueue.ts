@@ -10,6 +10,7 @@ import { loadSender } from "./connection";
 import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
+import { fromNameOfSignature } from "@/shared/fromName";
 import { isApproved, loadBatch, saveBatch, setCurrentBatch, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
 import type { QueueItemInput } from "@/shared/types";
@@ -97,9 +98,19 @@ export async function approveAndQueue(
   const zones = new Map<string, string | undefined>();
   for (const listId of new Set(sending.map((d) => d.listId))) for (const c of await loadContacts(listId)) zones.set(c.id, recipientTimeZone(c));
 
+  // Sender 1.5.0: the From name is the signature's first line, so name and signature match.
+  const fromName = fromNameOfSignature(signature);
   const items: QueueItemInput[] = sending.map((d) => {
     const zone = zones.get(d.contactId);
-    return { id: d.id, campaignId: batch.campaignId, to: d.email, subject: d.subject, body: finalBody(d.text, signature), ...(zone ? { recipientTimeZone: zone } : {}) };
+    return {
+      id: d.id,
+      campaignId: batch.campaignId,
+      to: d.email,
+      subject: d.subject,
+      body: finalBody(d.text, signature),
+      ...(zone ? { recipientTimeZone: zone } : {}),
+      ...(fromName ? { fromName } : {}),
+    };
   });
 
   let added = 0;

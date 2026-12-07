@@ -41,6 +41,7 @@ function row(over: Partial<QueueRow> = {}): QueueRow {
     sentAt: "",
     updatedAt: "2026-11-16T12:00:00.000Z",
     contentHash: contentHash(subject, body, digest),
+    fromName: "",
     ...over,
   };
 }
@@ -370,5 +371,28 @@ describe("M3 logic", () => {
       { timestamp: "", queueId: "t", to: "me@x.com", status: "sent", code: "test_email" },
     ];
     expect(recentSentRecipients(log)).toEqual(["a@x.com"]);
+  });
+});
+
+describe("1.5.0 helpers", () => {
+  it("plainToHtml: paragraphs and line breaks only, escaped", async () => {
+    const { plainToHtml } = await import("@/apps-script/src/logic/html");
+    expect(plainToHtml("Hi Ann,\r\n\r\nSee https://jane.dev?a=1&b=2\n\n\n\nBest,\nJane\n")).toBe("<p>Hi Ann,</p>\n<p>See https://jane.dev?a=1&amp;b=2</p>\n<p>Best,<br>Jane</p>");
+    expect(plainToHtml('<img src="x">')).toBe("<p>&lt;img src=&quot;x&quot;&gt;</p>");
+  });
+
+  it("cleanFromName and fromNameOfSignature", async () => {
+    const { cleanFromName, fromNameOfSignature } = await import("@/shared/fromName");
+    expect(fromNameOfSignature("\n  Larry Honrada \nhttps://larry.dev")).toBe("Larry Honrada");
+    expect(cleanFromName("José García-López")).toBe("José García-López");
+    for (const bad of ["larry@x.com", "https://larry.dev", "www.larry.dev", '"Larry"', "<Larry>", "+44 20 7946 0000", "", "x".repeat(61), 5]) expect(cleanFromName(bad)).toBe("");
+  });
+
+  it("the old opt-out line is still accepted; new bodies get the new one", async () => {
+    const { hasOptOutLine, withOptOutLine, OPT_OUT_LINE: NEW, LEGACY_OPT_OUT_LINES } = await import("@/shared/optout");
+    expect(NEW).toBe("If this isn't relevant, just let me know and I won't follow up.");
+    expect(hasOptOutLine(`Hi\n\n${LEGACY_OPT_OUT_LINES[0]}`)).toBe(true);
+    expect(hasOptOutLine(`Hi\n\n  If this isn't relevant,   just let me know and I won't follow up.  `)).toBe(true);
+    expect(withOptOutLine("Hi")).toBe(`Hi\n\n${NEW}`);
   });
 });

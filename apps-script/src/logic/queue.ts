@@ -1,5 +1,6 @@
 import { isValidTimeZone } from "../../../shared/limits";
 import { hasOptOutLine } from "../../../shared/optout";
+import { cleanFromName } from "../../../shared/fromName";
 import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
 import { type AddToQueueResult, QUEUE_STATUSES, type QueueStatus, STATUS_REASONS } from "../../../shared/types";
 import { isSheetsError } from "./cells";
@@ -83,6 +84,7 @@ export function buildQueueRows(
       sentAt: "",
       updatedAt: nowIso,
       contentHash: contentHash(subject, body, digest),
+      fromName: cleanFromName((item as Validated).fromName),
     });
     result.added++;
   }

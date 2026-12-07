@@ -1,8 +1,15 @@
 import type { BounceMessage } from "./logic/bounces";
+import { plainToHtml } from "./logic/html";
+import { cleanFromName } from "../../shared/fromName";
 
-/** NFR06: plain text only, no attachments, no tracking. */
-export function sendPlainText(to: string, subject: string, body: string): void {
-  GmailApp.sendEmail(to, subject, body);
+/**
+ * NFR06: the plain text plus a minimal HTML copy of it (paragraphs only, as
+ * Gmail's compose sends), no attachments, no tracking. `fromName` is the
+ * display name (the signature's first line); "" keeps the account's name.
+ */
+export function sendEmail(to: string, subject: string, body: string, fromName = ""): void {
+  const name = cleanFromName(fromName);
+  GmailApp.sendEmail(to, subject, body, name ? { htmlBody: plainToHtml(body), name } : { htmlBody: plainToHtml(body) });
 }
 
 /**

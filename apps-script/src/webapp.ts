@@ -33,7 +33,7 @@ import {
 } from "./logic/testEmail";
 import { sha256Hex } from "./digest";
 import { needsAuthorization } from "./auth";
-import { foundInSent, ownerEmail, recentBounces, sendPlainText } from "./sender";
+import { foundInSent, ownerEmail, recentBounces, sendEmail } from "./sender";
 import {
   appendExclusion,
   appendLog,
@@ -388,7 +388,7 @@ function sendTestEmail(now: Date): ApiResponse {
   appendLog({ ...entry, status: "sending" });
   const email = buildTestEmail();
   try {
-    sendPlainText(to, email.subject, email.body);
+    sendEmail(to, email.subject, email.body);
   } catch {
     appendLog({ ...entry, status: "uncertain" });
     console.log("test email failed");
@@ -439,5 +439,16 @@ export function getStatus(now: Date): SenderStatus {
     needsAuthorization: needsAuthorization(),
     lastTestEmailAt: lastTestEmailAt(log),
     alertEmail: settings.alertEmail,
+    ...accountIdField(),
   };
+}
+
+/**
+ * 1.5.0: a short hash of the account the sender runs as, never the address.
+ * Lets test tooling tell two senders' accounts apart (bounce tests must not
+ * run from the real sending account). Missing when Google won't say.
+ */
+function accountIdField(): { accountId?: string } {
+  const email = ownerEmail();
+  return email ? { accountId: sha256Hex(email.trim().toLowerCase()).slice(0, 16) } : {};
 }

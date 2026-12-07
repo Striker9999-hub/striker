@@ -5,7 +5,8 @@
  *   node scripts/live-test.mjs <command>
  *
  * Commands: status, cancel, exclusions, resume, interrupt-setup,
- * interrupt-check, bounce; M3: auth-check, m3-status, push-settings,
+ * interrupt-check, bounce (only from a separate test account:
+ * STRIKER_BOUNCE_CONNECTION_CODE, see bounceGuard.mjs); M3: auth-check, m3-status, push-settings,
  * test-email; M4: check-contacts (sender 1.3.0); M7: m7-controls (sender 1.4.0).
  *
  * Reads .env.test (gitignored). Never prints the secret. Refuses to run unless
@@ -18,6 +19,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseConnectionCode } from "../shared/connection.ts";
+import { bounceAccountProblem } from "./bounceGuard.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE_FILE = resolve(root, ".live-test-state.json");
@@ -75,9 +77,9 @@ async function fetchRetryingConnect(url, init, attempts = 4) {
   }
 }
 
-async function call(action, payload, secret = env.STRIKER_SECRET) {
+async function call(action, payload, secret = env.STRIKER_SECRET, url = env.STRIKER_WEBAPP_URL) {
   const body = JSON.stringify(payload === undefined ? { secret, action } : { secret, action, payload });
-  const res = await fetchRetryingConnect(env.STRIKER_WEBAPP_URL, {
+  const res = await fetchRetryingConnect(url, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body,
@@ -391,9 +393,34 @@ async function interruptCheck() {
   }
 }
 
+/**
+ * Switches every later call to the sender in the separate test account, after
+ * checking it really is a different Google account (bounceGuard.mjs). The
+ * real sending account is never used for bounces.
+ */
+async function useTestAccount() {
+  const conn = env.STRIKER_BOUNCE_CONNECTION_CODE ? parseConnectionCode(env.STRIKER_BOUNCE_CONNECTION_CODE) : null;
+  if (env.STRIKER_BOUNCE_CONNECTION_CODE && !conn) fail(".env.test: STRIKER_BOUNCE_CONNECTION_CODE isn't a valid Striker connection code");
+  const main = { url: env.STRIKER_WEBAPP_URL, secret: env.STRIKER_SECRET };
+  const early = bounceAccountProblem(main, conn ? { ...conn, accountId: "?" } : null);
+  if (early && !early.startsWith("the main sender")) fail(early);
+  const mainStatus = await call("getStatus");
+  main.accountId = mainStatus.ok ? mainStatus.data.accountId : undefined;
+  const test = { ...conn };
+  const testStatus = await call("getStatus", undefined, conn.secret, conn.url);
+  if (!testStatus.ok) fail(`test-account sender: getStatus failed: ${testStatus.error}`);
+  test.accountId = testStatus.data.accountId;
+  const problem = bounceAccountProblem(main, test);
+  if (problem) fail(problem);
+  env.STRIKER_WEBAPP_URL = conn.url;
+  env.STRIKER_SECRET = conn.secret;
+  console.log("using the sender in the separate test account (its account differs from the real one)");
+}
+
 async function testBounce() {
   const bounceTo = (env.STRIKER_BOUNCE_TO ?? "").split(/[\s,;]+/).filter(Boolean);
   if (bounceTo.length !== 3) fail(".env.test: STRIKER_BOUNCE_TO needs exactly 3 addresses");
+  await useTestAccount();
   const s0 = await preflight();
   // Waits of up to 25 + 10 + 9 min, plus polling slack.
   const noRoom = windowProblem(s0, 45);
