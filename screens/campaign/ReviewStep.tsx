@@ -245,7 +245,7 @@ export function ReviewStep() {
                     Undo approval
                   </button>
                 ) : (
-                  <button type="button" className="primary" disabled={busy || blocks(curFlags)} onClick={() => approve(cur)}>
+                  <button type="button" className="accent" disabled={busy || blocks(curFlags)} onClick={() => approve(cur)}>
                     <Icon name="check" /> Approve
                   </button>
                 ))

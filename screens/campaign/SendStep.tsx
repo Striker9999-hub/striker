@@ -92,7 +92,7 @@ export function SendStep({ id }: { id: string }) {
       {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
       {blocked && <p className="error">An approved email now has a Must fix. Fix it in Review first.</p>}
       <div>
-        <button type="button" className="primary lg" disabled={busy || status === null || status === undefined || blocked} onClick={() => void queue()}>
+        <button type="button" className="accent lg" disabled={busy || status === null || status === undefined || blocked} onClick={() => void queue()}>
           {busy ? "Queueing…" : `Queue ${plural(approved.length, "approved email")}`}
         </button>
       </div>

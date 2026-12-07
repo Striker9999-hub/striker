@@ -4,6 +4,7 @@
  * states. Colour is never the only signal: chips always carry text.
  */
 import type { ReactNode } from "react";
+import { PulseLine } from "./Signal";
 
 const PATHS = {
   home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
@@ -103,6 +104,7 @@ export function Stepper({ steps }: { steps: StepInfo[] }) {
 export function EmptyState({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
   return (
     <div className="card empty">
+      <PulseLine width={160} />
       <h2 style={{ justifyContent: "center" }}>{title}</h2>
       <p className="muted">{text}</p>
       {action}

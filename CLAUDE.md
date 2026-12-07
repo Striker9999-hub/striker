@@ -14,7 +14,8 @@ that each user deploys into their own Google account. Requirements live in
   forward to their app route (`utils/oldPages.ts`, U10); their `*App.tsx`
   components are still rendered inside the app.
   `components/` and `hooks/` hold React pieces shared by those screens
-  (`components/ui.tsx`: icons, chips, progress bar, stepper; design tokens
+  (`components/ui.tsx`: icons, chips, progress bar, stepper; `Signal.tsx`:
+  the icon mark and the static pulse-line accent; design tokens
   for light and dark in `components/striker.css`);
   `utils/` holds extension-only logic (`settings.ts`, `connection.ts`,
   `sender.ts`, which is the only code that calls the sender).

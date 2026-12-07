@@ -3,6 +3,7 @@
  * their progress, New campaign. While setup isn't finished, a setup card
  * replaces the numbers.
  */
+import { PulseLine } from "@/components/Signal";
 import { useEffect, useState } from "react";
 import { NextStepCard, SendingCard, useQueueOverview } from "@/components/HomeCards";
 import { Chip, Icon, ProgressBar, type ChipTone } from "@/components/ui";
@@ -45,8 +46,13 @@ export function HomeScreen() {
 
   return (
     <main>
-      <h1>Home</h1>
-      <p className="sub">Where your outreach stands.</p>
+      <div className="page-head">
+        <div>
+          <h1>Home</h1>
+          <p className="sub">Where your outreach stands.</p>
+        </div>
+        <PulseLine />
+      </div>
       <NextStepCard step={step} />
       {!setupDone && progress ? (
         <section className="card" aria-labelledby="setup-h">

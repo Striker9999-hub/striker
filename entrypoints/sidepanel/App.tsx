@@ -4,6 +4,7 @@
  * when you need to act.
  */
 import { NextStepCard, SendingCard, useQueueOverview } from "@/components/HomeCards";
+import { SignalMark } from "@/components/Signal";
 import { Icon } from "@/components/ui";
 import { useNextStep } from "@/hooks/useNextStep";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
@@ -18,7 +19,9 @@ export function App() {
   const replied = queue ? stats(queue.items, outcomeMap(queue.outcomes)).replied : null;
   return (
     <main className="panel">
-      <h1>Striker</h1>
+      <h1 className="brand-h">
+        <SignalMark size={26} /> Striker
+      </h1>
       <NextStepCard step={step} compact />
       {step?.route !== ROUTES.setup && (
         <SendingCard conn={conn} extra={replied !== null && <p className="muted">Replies: {replied} (what you marked)</p>} />

@@ -36,7 +36,7 @@ export function NextStepCard({ step, compact }: { step: NextStep | null; compact
 export function statusChip(status: SenderStatus | null, connected: boolean) {
   if (!connected) return <Chip tone="gray">Not connected</Chip>;
   if (!status) return <Chip tone="gray">Checking…</Chip>;
-  if (status.paused) return <Chip tone={status.pauseReason === "user" ? "gray" : "yellow"}>Paused</Chip>;
+  if (status.paused) return <Chip tone="yellow">Paused</Chip>;
   return (
     <Chip tone="green" dot>
       Running

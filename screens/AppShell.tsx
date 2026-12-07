@@ -2,6 +2,7 @@
  * The Striker app tab (M9 U1): a left menu and one screen per route. The
  * routes reuse the existing screens; logic is unchanged (U11).
  */
+import { SignalMark } from "@/components/Signal";
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui";
 import { useHashRoute } from "@/hooks/useHashRoute";
@@ -63,7 +64,7 @@ export function AppShell() {
     <div className="app">
       <nav className="app-nav" aria-label="Striker">
         <div className="brand">
-          <img src="/icon/128.png" alt="" />
+          <SignalMark />
           Striker
         </div>
         {MENU.map((m) => (
