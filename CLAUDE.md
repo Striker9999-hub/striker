@@ -59,6 +59,16 @@ that each user deploys into their own Google account. Requirements live in
 
 Run all four before committing.
 
+## Working pace (user's rules, 9 Dec 2026)
+
+- While working, run only the tests related to the change. Run the full
+  suite, typecheck and both builds once, right before each commit.
+- Commit (and push) once per finished feature, not per sub-step.
+- Update docs once at the end of a feature, briefly.
+- Take screenshots only when the user asks.
+- Keep reports short: what changed, what to test, anything the user must do.
+- If a task will take long, say so first and suggest a smaller first step.
+
 A new sender version also updates `LATEST_SENDER_VERSION` and
 `SENDER_CHANGES` in `utils/connection.ts` (what it adds, in plain words, for
 the update banner); `tests/utils/senderUpdate.test.ts` fails until they
