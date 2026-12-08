@@ -15,6 +15,9 @@
  * check, QueueArchive, lastRunAt and the Sheet menu Pause / Resume.
  * Behaviour tests: "1.10.0: rolling cap, Google's limit, lighter idle check,
  * archive, Sheet menu pause".
+ * Sender 1.11.0 (9 Dec 2026, entries after the 1.10.0 ones): Review's
+ * "Send a test to myself" sends the user's draft, still only to the owner.
+ * Behaviour test: "1.11.0: a test of the user's draft".
  * Generated from the bundle diff; replace the reference and empty this list
  * once the newest version is deployed.
  */
@@ -413,5 +416,30 @@ export const INTENDED_FIXES: readonly { name: string; from: string; to: string }
     "name": "1.10.0 (apps-script/src/main.ts): function strikerSetup(e) { return Striker.strikerSetup(e); }",
     "from": "function strikerSetup(e) { return Striker.strikerSetup(e); }\nfunction strikerShowStatus(e) { return Striker.strikerShowStatus(e); }\nfunction strikerNewSecret(e) { return Striker.strikerNewSecret(e); }\n",
     "to": "function strikerSetup(e) { return Striker.strikerSetup(e); }\nfunction strikerShowStatus(e) { return Striker.strikerShowStatus(e); }\nfunction strikerNewSecret(e) { return Striker.strikerNewSecret(e); }\nfunction strikerPause(e) { return Striker.strikerPause(e); }\nfunction strikerResume(e) { return Striker.strikerResume(e); }\n"
+  },
+  {
+    "name": "1.11.0 (apps-script/src/logic/testEmail.ts): var MAX_TEST_SUBJECT_LENGTH = 200;",
+    "from": "      ].join(\"\\n\")\n    };\n  }\n\n  // apps-script/src/auth.ts\n  function needsAuthorization() {\n",
+    "to": "      ].join(\"\\n\")\n    };\n  }\n  var MAX_TEST_SUBJECT_LENGTH = 200;\n  var MAX_TEST_BODY_LENGTH = 2e4;\n  function draftTestEmail(payload) {\n    if (typeof payload !== \"object\" || payload === null || Array.isArray(payload)) return null;\n    const { subject, body, optOutLine } = payload;\n    if (typeof subject !== \"string\" || subject.trim() === \"\" || subject.length > MAX_TEST_SUBJECT_LENGTH) return null;\n    if (typeof body !== \"string\" || body.trim() === \"\" || body.length > MAX_TEST_BODY_LENGTH) return null;\n    if (subjectProblem(subject) !== null || bodyProblem(body) !== null) return null;\n    const custom = typeof optOutLine === \"string\" ? optOutLine : \"\";\n    return {\n      subject: `[Test] ${subject.replace(/\\s+/g, \" \").trim()}`,\n      body: hasOptOutLine(body, custom) ? body : `${body.trimEnd()}\n\n${OPT_OUT_LINE}`\n    };\n  }\n\n  // apps-script/src/auth.ts\n  function needsAuthorization() {\n"
+  },
+  {
+    "name": "1.11.0 (apps-script/src/version.ts): var SENDER_VERSION = \"1.11.0\";",
+    "from": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.10.0\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n",
+    "to": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.11.0\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n"
+  },
+  {
+    "name": "1.11.0 (apps-script/src/webapp.ts): return sendTestEmail(now, request.payload);",
+    "from": "        case \"pushSettings\":\n          return pushSettings(request.payload);\n        case \"sendTestEmail\":\n          return sendTestEmail(now);\n        case \"removeQueued\":\n          return changeRow(request.payload, (row) => removeRow(row, now), now);\n        case \"restoreQueued\":\n",
+    "to": "        case \"pushSettings\":\n          return pushSettings(request.payload);\n        case \"sendTestEmail\":\n          return sendTestEmail(now, request.payload);\n        case \"removeQueued\":\n          return changeRow(request.payload, (row) => removeRow(row, now), now);\n        case \"restoreQueued\":\n"
+  },
+  {
+    "name": "1.11.0 (apps-script/src/webapp.ts): function sendTestEmail(now, payload) {",
+    "from": "    const after = parseSettings(readSettings());\n    return { ok: true, data: { settings: after.send, alertEmail: after.alertEmail } };\n  }\n  function sendTestEmail(now) {\n    if (needsAuthorization()) return { ok: false, error: \"needs_authorization\" };\n    const to = ownerEmail();\n    if (to === null) return { ok: false, error: \"needs_authorization\" };\n",
+    "to": "    const after = parseSettings(readSettings());\n    return { ok: true, data: { settings: after.send, alertEmail: after.alertEmail } };\n  }\n  function sendTestEmail(now, payload) {\n    const email = payload === void 0 || payload === null ? buildTestEmail() : draftTestEmail(payload);\n    if (email === null) return { ok: false, error: \"invalid_test_email\" };\n    if (needsAuthorization()) return { ok: false, error: \"needs_authorization\" };\n    const to = ownerEmail();\n    if (to === null) return { ok: false, error: \"needs_authorization\" };\n"
+  },
+  {
+    "name": "1.11.0 (apps-script/src/webapp.ts): the email is built before the checks",
+    "from": "    if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: \"test_limit_reached\" };\n    const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };\n    appendLog({ ...entry, status: \"sending\" });\n    const email = buildTestEmail();\n    try {\n      sendEmail(to, email.subject, email.body);\n    } catch (error) {\n",
+    "to": "    if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: \"test_limit_reached\" };\n    const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };\n    appendLog({ ...entry, status: \"sending\" });\n    try {\n      sendEmail(to, email.subject, email.body);\n    } catch (error) {\n"
   }
 ];

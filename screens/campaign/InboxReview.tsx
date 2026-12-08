@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { useConfirm } from "@/components/Dialog";
 import { Icon } from "@/components/ui";
 import { draftLabel } from "@/entrypoints/drafts/DraftReview";
-import { ROUTES } from "@/utils/appNav";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { saveFirstName } from "@/utils/contacts";
 import {
   acceptTerm,
@@ -26,6 +26,7 @@ import {
   type Draft,
   type DraftBatch,
 } from "@/utils/draftStore";
+import { sendDraftTest, type DraftTestResult } from "@/utils/draftTest";
 import { finalBody, NO_NAME_GREETING, type EmailFlag } from "@/utils/emailAssembly";
 import { openProfilePage } from "@/utils/profileStore";
 import { FACT_KIND_LABELS } from "@/utils/researchSummary";
@@ -67,6 +68,7 @@ export function InboxReview(p: InboxReviewProps) {
   const [subject, setSubject] = useState(d.subject);
   const [text, setText] = useState(d.text);
   const [showDetails, setShowDetails] = useState(false);
+  const [test, setTest] = useState<DraftTestResult | "sending" | null>(null);
   const [missingValue, setMissingValue] = useState("");
   const [missingError, setMissingError] = useState<string | null>(null);
   const missingInput = useRef<HTMLInputElement>(null);
@@ -307,6 +309,38 @@ export function InboxReview(p: InboxReviewProps) {
         </div>
       )}
       {blocked && d.state === "drafted" && !editing && <p className="muted small">Approve is off until the red warning above is fixed.</p>}
+      {d.state === "drafted" && !editing && (
+        <p className="test-send">
+          <button
+            type="button"
+            className="link"
+            disabled={test === "sending"}
+            onClick={() => {
+              setTest("sending");
+              void sendDraftTest(d.subject, finalBody(d.text, p.signature, p.optOutLine), p.optOutLine).then(setTest);
+            }}
+          >
+            {test === "sending" ? "Sending a test…" : "Send a test to myself"}
+          </button>
+          {test && test !== "sending" && test.ok && (
+            <span role="status" className="status">
+              {" "}
+              Test sent to {test.to}. It isn't approved or queued by this.
+            </span>
+          )}
+          {test && test !== "sending" && !test.ok && (
+            <span role="alert" className="warning">
+              {" "}
+              {test.message}{" "}
+              {test.update && (
+                <button type="button" className="sm" onClick={() => void openApp(ROUTES.settings)}>
+                  Update sender
+                </button>
+              )}
+            </span>
+          )}
+        </p>
+      )}
 
       {showDetails && (
         <section className="card details-panel" aria-label="Details">

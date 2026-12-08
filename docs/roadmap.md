@@ -495,6 +495,16 @@ trigger run time).
 - [ ] Deploy (clasp push, new web app version, reload the Sheet for the
       menu) and live check.
 
+## Sender 1.11.0 – test of your draft · built 9 Dec 2026, not yet deployed
+
+- [x] `sendTestEmail` with a subject and body sends that draft to the
+      sender's owner only, as "[Test] …", after the same content checks as
+      a queued email; the opt-out line is added if missing. Same 3-a-day
+      limit, cap and Google-limit hold. Without a payload it's the fixed
+      setup test, as before. Review → "Send a test to myself" asks for the
+      update on older senders.
+- [ ] Deploy (copy Code.js, Deploy → Manage deployments → New version).
+
 ## Planned
 
 - **Sender 1.5.0 (deployed 7 Dec 2026):** every email is

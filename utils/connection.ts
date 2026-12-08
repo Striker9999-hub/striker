@@ -18,7 +18,7 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 export const MIN_SENDER_VERSION = "1.1.0";
 
 /** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
-export const LATEST_SENDER_VERSION = "1.10.0";
+export const LATEST_SENDER_VERSION = "1.11.0";
 
 /**
  * The GitHub release with this sender's two files (Code.js, appsscript.json).
@@ -37,6 +37,7 @@ export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
   { version: "1.8.0", adds: "Send now" },
   { version: "1.9.0", adds: "a daily range up to 70 emails" },
   { version: "1.10.0", adds: "waiting out Google's daily limit instead of pausing" },
+  { version: "1.11.0", adds: "sending yourself a test of any email in Review" },
 ];
 
 /** True when a newer sender than the connected one comes with this extension. */

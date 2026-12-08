@@ -1,4 +1,5 @@
-import { OPT_OUT_LINE } from "../../../shared/optout";
+import { hasOptOutLine, OPT_OUT_LINE } from "../../../shared/optout";
+import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
 import { dayKey } from "./cap";
 import type { LogEntry } from "./rows";
 
@@ -58,5 +59,30 @@ export function buildTestEmail(): { subject: string; body: string } {
       "",
       OPT_OUT_LINE,
     ].join("\n"),
+  };
+}
+
+/** Longest test subject and body: the same limits as a queued email. */
+export const MAX_TEST_SUBJECT_LENGTH = 200;
+export const MAX_TEST_BODY_LENGTH = 20_000;
+
+/**
+ * Sender 1.11.0, Review's "Send a test to myself": the user's own draft,
+ * still only to the account owner (the request can't choose the recipient,
+ * so the web app can't relay to anyone else). It passes the same safety
+ * checks as a queued email, the subject starts with "[Test]", and the
+ * opt-out line is added if the body lacks one (NFR16). Null when the
+ * payload isn't a usable email.
+ */
+export function draftTestEmail(payload: unknown): { subject: string; body: string } | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
+  const { subject, body, optOutLine } = payload as Record<string, unknown>;
+  if (typeof subject !== "string" || subject.trim() === "" || subject.length > MAX_TEST_SUBJECT_LENGTH) return null;
+  if (typeof body !== "string" || body.trim() === "" || body.length > MAX_TEST_BODY_LENGTH) return null;
+  if (subjectProblem(subject) !== null || bodyProblem(body) !== null) return null;
+  const custom = typeof optOutLine === "string" ? optOutLine : "";
+  return {
+    subject: `[Test] ${subject.replace(/\s+/g, " ").trim()}`,
+    body: hasOptOutLine(body, custom) ? body : `${body.trimEnd()}\n\n${OPT_OUT_LINE}`,
   };
 }

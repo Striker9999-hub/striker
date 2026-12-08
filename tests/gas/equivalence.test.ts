@@ -905,7 +905,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.10.0",
+        version: "1.11.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -983,7 +983,8 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       const rt = fresh(rebuilt, SAT_NOON_NY);
       rt.setUp();
       const nextBefore = rt.props.get("NEXT_SEND_AT");
-      const r = call(rt, "sendTestEmail", { to: "victim@x.com", subject: "s", body: "b" });
+      // Since 1.11.0 a subject and body are the user's draft ("1.11.0: a test of the user's draft"); the recipient is never the request's.
+      const r = call(rt, "sendTestEmail");
       expect(r).toEqual({ ok: true, data: { sentAt: new Date(SAT_NOON_NY).toISOString(), to: "m•••@example.com" } });
       expect(rt.sent).toHaveLength(1);
       expect(rt.sent[0]).toMatchObject({ to: "me@example.com", subject: "Striker test email" });
@@ -1155,7 +1156,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.10.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.11.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1303,7 +1304,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.10.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.11.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -2297,5 +2298,45 @@ describe("1.10.0: rolling cap, Google's limit, lighter idle check, archive, Shee
       rt.call("strikerResume");
       expect(JSON.stringify(rt.alerts.at(-1))).toContain("isn't paused");
     });
+  });
+});
+
+describe("1.11.0: a test of the user's draft", () => {
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: MONDAY_8AM_NY, seed: 7 });
+    rt.setUp();
+    return rt;
+  }
+  const draft = { subject: "Backend role at Acme", body: "Hi Ann,\n\nI build streaming systems.\n\nBest,\nJane" };
+
+  it("sends the draft to the owner only, as [Test], with the opt-out line added", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "sendTestEmail", { ...draft, to: "someone@else.example" }).ok).toBe(true);
+    expect(rt.sent).toHaveLength(1);
+    expect(rt.sent[0]!.to).toBe(rt.me);
+    expect(rt.sent[0]!.subject).toBe("[Test] Backend role at Acme");
+    expect(rt.sent[0]!.body).toContain("I build streaming systems.");
+    expect(rt.sent[0]!.body).toContain(DEFAULT_OPT_OUT_LINE);
+  });
+
+  it("refuses an unsafe or empty draft before sending or logging anything", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "sendTestEmail", { subject: "=HYPERLINK(1)", body: "x" }).error).toBe("invalid_test_email");
+    expect(call(rt, "sendTestEmail", { subject: "Hi", body: "" }).error).toBe("invalid_test_email");
+    expect(rt.sent).toHaveLength(0);
+  });
+
+  it("still counts toward the 3 tests a day", () => {
+    const rt = fresh(rebuilt);
+    for (let i = 0; i < 3; i++) expect(call(rt, "sendTestEmail", draft).ok).toBe(true);
+    expect(call(rt, "sendTestEmail", draft).error).toBe("test_limit_reached");
+  });
+
+  it("the deployed sender ignores a payload: the fixed test email goes out", () => {
+    const rt = fresh(REFERENCE_RAW);
+    expect(call(rt, "sendTestEmail", draft).ok).toBe(true);
+    expect(rt.sent[0]!.subject).toBe("Striker test email");
   });
 });

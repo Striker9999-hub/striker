@@ -226,6 +226,8 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   test_limit_reached: "test_limit_reached",
   google_limit: "google_limit",
   send_failed: "send_failed",
+  // 1.11.0: a test of the user's draft that fails the sender's content checks.
+  invalid_test_email: "invalid_content",
   no_owner_email: "no_owner_email",
   invalid_settings: "invalid_settings",
   needs_authorization: "needs_authorization",

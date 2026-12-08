@@ -34,6 +34,7 @@ import {
   MAX_TEST_EMAILS_PER_DAY,
   TEST_EMAIL_CODE,
   buildTestEmail,
+  draftTestEmail,
   countTestEmailsToday,
   lastTestEmailAt,
   testEmailId,
@@ -176,7 +177,7 @@ export function handleRequest(body: string): ApiResponse {
       case "pushSettings":
         return pushSettings(request.payload);
       case "sendTestEmail":
-        return sendTestEmail(now);
+        return sendTestEmail(now, request.payload);
       case "removeQueued":
         return changeRow(request.payload, (row) => removeRow(row, now), now);
       case "restoreQueued":
@@ -499,7 +500,10 @@ function pushSettings(payload: unknown): ApiResponse {
  * Logged "sending" first, so an interrupted send still counts toward the cap;
  * a failed send is logged "uncertain" and never retried (NFR09).
  */
-function sendTestEmail(now: Date): ApiResponse {
+function sendTestEmail(now: Date, payload?: unknown): ApiResponse {
+  // 1.11.0: a payload is the user's draft (Review → Send a test to myself); none is the fixed setup test.
+  const email = payload === undefined || payload === null ? buildTestEmail() : draftTestEmail(payload);
+  if (email === null) return { ok: false, error: "invalid_test_email" };
   if (needsAuthorization()) return { ok: false, error: "needs_authorization" };
   const to = ownerEmail();
   if (to === null) return { ok: false, error: "needs_authorization" };
@@ -516,7 +520,6 @@ function sendTestEmail(now: Date): ApiResponse {
   if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: "test_limit_reached" };
   const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };
   appendLog({ ...entry, status: "sending" });
-  const email = buildTestEmail();
   try {
     sendEmail(to, email.subject, email.body);
   } catch (error) {
