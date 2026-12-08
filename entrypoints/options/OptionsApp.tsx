@@ -21,6 +21,7 @@ import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { AiProvidersSection } from "./AiProvidersSection";
+import { YourEmailSections } from "@/entrypoints/profile/ProfileApp";
 import { loadTheme, saveTheme, THEME_LABELS, THEMES, type Theme } from "@/utils/theme";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
@@ -71,6 +72,8 @@ export function OptionsApp() {
           </button>
         </div>
       )}
+      <h2 className="group-h" id="your-email">Your email</h2>
+      <YourEmailSections />
       <h2 className="group-h">Sender</h2>
       <ConnectionSection conn={conn} />
       <SendingSection conn={conn} />

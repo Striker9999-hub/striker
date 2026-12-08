@@ -9,7 +9,6 @@ import { useHashRoute } from "@/hooks/useHashRoute";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
 import { ROUTES } from "@/utils/appNav";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
-import { ProfileApp } from "@/entrypoints/profile/ProfileApp";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { SetupApp } from "@/entrypoints/setup/SetupApp";
 import { ResearchApp } from "@/entrypoints/research/ResearchApp";
@@ -23,14 +22,14 @@ const MENU: { route: string; label: string; icon: IconName }[] = [
   { route: ROUTES.home, label: "Home", icon: "home" },
   { route: ROUTES.campaigns, label: "Campaigns", icon: "send" },
   { route: ROUTES.contacts, label: "Contacts", icon: "users" },
-  { route: ROUTES.profile, label: "Profile", icon: "user" },
   { route: ROUTES.settings, label: "Settings", icon: "gear" },
 ];
 
 /** The menu item a route belongs to ("/campaigns/abc/review" → "/campaigns"). */
 export function menuFor(route: string): string {
   const first = `/${route.split("/")[1] ?? ""}`;
-  return MENU.some((m) => m.route === first) ? first : first === "/setup" ? ROUTES.home : ROUTES.home;
+  if (first === ROUTES.profile) return ROUTES.settings;
+  return MENU.some((m) => m.route === first) ? first : ROUTES.home;
 }
 
 export function screenFor(route: string): ReactNode {
@@ -39,7 +38,8 @@ export function screenFor(route: string): ReactNode {
     case "settings":
       return <OptionsApp />;
     case "profile":
-      return <ProfileApp />;
+      // Profile is "Your email" in Settings now (UX redesign §10.1); old links open it there.
+      return <OptionsApp />;
     case "contacts":
       return <ContactsApp />;
     case "setup":

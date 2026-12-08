@@ -5,6 +5,7 @@ import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { Chip, Icon, ProgressBar, PageHeader } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
+import { ABOUT_LIMITS, aboutFromProfile, checkAbout, type AboutYou } from "@/utils/aboutYou";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
 import {
@@ -26,9 +27,11 @@ import {
   discardDraft,
   loadConsent,
   loadPreferences,
+  loadAboutYou,
   loadProfileState,
   loadSample,
   loadTemplate,
+  saveAboutYou,
   saveConsent,
   saveDraft,
   savePreferences,
@@ -100,6 +103,121 @@ export function ProfileApp() {
       <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
     </main>
     </SectionGroup>
+  );
+}
+
+/**
+ * Settings → "Your email" (UX redesign §10.1): About you first (the only
+ * facts about you the Writer uses), then your template, your name and
+ * signature, and the optional extras for better personal lines.
+ */
+export function YourEmailSections() {
+  const [state, setState] = useState<ProfileState | null>(null);
+  const [hasSample, setHasSample] = useState(false);
+  const [hasPrefs, setHasPrefs] = useState(false);
+  const [hasTemplate, setHasTemplate] = useState(false);
+  const [about, setAbout] = useState<AboutYou | null | undefined>(undefined);
+  useEffect(() => {
+    void Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate(), loadAboutYou()]).then(([profile, sample, prefs, template, saved]) => {
+      setHasSample(!!sample);
+      setHasPrefs(!!prefs);
+      setHasTemplate(!!template);
+      setAbout(saved);
+      setState(profile);
+    });
+  }, []);
+  useEffect(() => {
+    if (state === null) return;
+    // "#/profile/template" (old links) or "#/settings/about".
+    const id = location.hash.slice(1).split("/").pop() ?? "";
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [state === null]);
+  if (state === null || about === undefined) return <p aria-busy="true">Loading…</p>;
+  return (
+    <>
+      <AboutYouSection saved={about} resume={state.confirmed} onSaved={setAbout} />
+      <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
+      <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+      <h3 className="group-sub">Better personal lines (optional)</h3>
+      <ResumeSection state={state} onState={setState} />
+      <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
+    </>
+  );
+}
+
+/** Role, years, 2–3 real achievements: filled from the resume when there is one, always editable. */
+function AboutYouSection({ saved, resume, onSaved }: { saved: AboutYou | null; resume: Profile | null | undefined; onSaved: (a: AboutYou) => void }) {
+  const id = useId();
+  const fromResume = useMemo(() => (resume ? aboutFromProfile(resume) : null), [resume]);
+  const start = saved ?? fromResume;
+  const [role, setRole] = useState(start?.role ?? "");
+  const [years, setYears] = useState(start?.years === null || start?.years === undefined ? "" : String(start.years));
+  const [achievements, setAchievements] = useState<string[]>(() => [0, 1, 2].map((i) => start?.achievements[i] ?? ""));
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  // A resume confirmed later fills an empty, unsaved box.
+  useEffect(() => {
+    if (saved || !fromResume || role || achievements.some(Boolean)) return;
+    setRole(fromResume.role);
+    setYears(fromResume.years === null ? "" : String(fromResume.years));
+    setAchievements([0, 1, 2].map((i) => fromResume.achievements[i] ?? ""));
+  }, [fromResume]);
+  const prefilled = !saved && !!fromResume;
+  return (
+    <Section id="about" title="About you" done={!!saved}>
+      <p className="muted">The only facts about you that go into your emails. Keep them true and specific.</p>
+      {prefilled && (
+        <p className="notice info" role="note">
+          Filled from your resume. Check it, then save.
+        </p>
+      )}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const c = checkAbout({ role, years, achievements, fromResume: prefilled || saved?.fromResume === true });
+          if (!c.ok) {
+            setError(c.message);
+            setStatus(null);
+            return;
+          }
+          setError(null);
+          onSaved(await saveAboutYou(c.about));
+          setStatus("Saved. Your emails use only these facts about you.");
+        }}
+      >
+        <label htmlFor={`${id}-role`}>Your role</label>
+        <input id={`${id}-role`} type="text" placeholder="Backend engineer" value={role} maxLength={ABOUT_LIMITS.role} onChange={(e) => setRole(e.target.value)} />
+        <label htmlFor={`${id}-years`}>Years of experience</label>
+        <input id={`${id}-years`} type="number" min={0} max={ABOUT_LIMITS.years} style={{ maxWidth: 120 }} value={years} onChange={(e) => setYears(e.target.value)} />
+        {achievements.map((a, i) => (
+          <div key={i}>
+            <label htmlFor={`${id}-a${i}`}>Achievement {i + 1}{i === 0 ? "" : " (optional)"}</label>
+            <input
+              id={`${id}-a${i}`}
+              type="text"
+              placeholder={i === 0 ? "Cut checkout errors by 30% by rebuilding the payment service" : ""}
+              value={a}
+              maxLength={ABOUT_LIMITS.achievement}
+              onChange={(e) => setAchievements((xs) => xs.map((x, k) => (k === i ? e.target.value : x)))}
+            />
+          </div>
+        ))}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="primary">
+          Save About you
+        </button>
+        {status && (
+          <span role="status" className="status">
+            {" "}
+            {status}
+          </span>
+        )}
+      </form>
+    </Section>
   );
 }
 
