@@ -42,14 +42,14 @@ import { type Draft, loadBatch } from "@/utils/draftStore";
 import { loadAllContacts } from "@/utils/contacts";
 import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder";
 import { ListOrderSelect } from "@/components/ListOrderSelect";
-import { ROUTES } from "@/utils/appNav";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { useConfirm } from "@/components/Dialog";
 import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
 import { SendingHeading, SendingView, useResumeCheck } from "@/components/HomeCards";
 import { SendNowDialog } from "@/components/SendNowDialog";
 import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
-import { type SendNowEstimate, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
+import { type SendNowEstimate, SEND_NOW_SENDER_VERSION, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
 import { loadPreferences } from "@/utils/profileStore";
@@ -389,7 +389,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onCancel={() => void onCancel(c)}
           notNowLabel={notNowLabel}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
-          {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : {})}
+          {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : status ? { sendNowNeedsUpdate: true } : {})}
           renderPanel={renderPanel}
         />
       ))}
@@ -491,6 +491,8 @@ function CampaignSection(props: {
     ask: (ids: readonly string[]) => void;
     paused: boolean;
   };
+  /** Connected, but the sender is older than 1.8.0: Send now shows, disabled, with Update sender (UX redesign §11.3). */
+  sendNowNeedsUpdate?: boolean;
   renderPanel: (item: QueueItemView) => React.ReactNode;
 }) {
   const { campaign: c, known } = props;
@@ -542,6 +544,17 @@ function CampaignSection(props: {
             Send all {waiting.length} now
           </button>
           {sn.paused && <span className="muted">Resume sending to use Send now.</span>}
+        </div>
+      )}
+      {!sn && props.sendNowNeedsUpdate && pending > 0 && (
+        <div className="hstack" role="group" aria-label="Send now">
+          <button type="button" disabled>
+            Send all {waiting.length} now
+          </button>
+          <span className="muted">Needs sender {SEND_NOW_SENDER_VERSION}.</span>
+          <button type="button" className="sm" onClick={() => void openApp(ROUTES.settings)}>
+            Update sender
+          </button>
         </div>
       )}
       <table className="grid">

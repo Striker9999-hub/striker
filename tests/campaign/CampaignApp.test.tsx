@@ -106,11 +106,15 @@ describe("Campaign page (M7)", () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    it("isn't offered by an older sender", async () => {
+    it("on an older sender stays visible, disabled, with Update sender", async () => {
       open(WAITING, status({ version: "1.7.0" }));
       await screen.findByRole("button", { name: "Edit: email to ana@x.co" });
       expect(screen.queryByRole("button", { name: /Send selected now/ })).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
+      const group = screen.getByRole("group", { name: "Send now" });
+      expect((within(group).getByRole("button", { name: /^Send all \d+ now$/ }) as HTMLButtonElement).disabled).toBe(true);
+      expect(group.textContent).toContain("Needs sender 1.8.0.");
+      expect(within(group).getByRole("button", { name: "Update sender" })).toBeTruthy();
     });
 
     it("selected emails: confirms with the timing and the recipients at an odd hour; keeping those scheduled sends the rest", async () => {

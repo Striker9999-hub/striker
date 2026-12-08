@@ -81,10 +81,13 @@ describe("Contacts step", () => {
     const user = userEvent.setup();
     render(<ContactsStep />);
     const sum = await screen.findByRole("region", { name: "Who gets an email" });
-    expect(sum.textContent).toContain("3emails");
+    expect(sum.textContent).toContain("3 emails to 3 companies");
+    // Each person can be left out by hand.
+    const rows = within(screen.getByRole("list", { name: "Recipients" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
     expect(screen.getByRole("link", { name: "Next: Write 3 emails →" }).getAttribute("href")).toBe("#/campaigns/current/write");
     await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
-    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("0emails"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("0 emails"));
     await user.click(screen.getByRole("button", { name: "Next: Write emails →" }));
     expect(screen.getByRole("alert").textContent).toBe("Tick a list first: nobody gets this campaign yet.");
     // Unticking a list leaves it out; its contacts' ticks are kept, and ticking it again brings them back.
@@ -92,7 +95,10 @@ describe("Contacts step", () => {
     expect(leads.every((x) => x.contact.selected)).toBe(true);
     expect(screen.getByText(/left out \(3 of 3 ticked, kept for later\)/)).toBeTruthy();
     await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
-    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("3emails"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("3 emails"));
+    const first = within(screen.getByRole("list", { name: "Recipients" })).getAllByRole("checkbox")[0]!;
+    await user.click(first);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("2 emails"));
   });
 });
 

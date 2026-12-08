@@ -1,6 +1,7 @@
-/** Campaign step 1 (M9 §4): tick the lists, see who gets an email and who's left out. */
+/** Campaign step 1 (UX redesign §5.1): tick lists and people, see who gets an email and who's left out and why. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EmptyState, Icon, StepFooter } from "@/components/ui";
+import { Chip, EmptyState, StepFooter } from "@/components/ui";
+import { Avatar } from "@/components/Avatar";
 import { ROUTES } from "@/utils/appNav";
 import { setListInCampaign, setSelected } from "@/utils/contacts";
 import { LEFT_OUT_LABELS } from "@/utils/draftRouting";
@@ -33,6 +34,7 @@ function ListBox({ name, count, selected, out, onChange }: { name: string; count
 
 export function ContactsStep() {
   const [data, setData] = useState<CampaignData | null>(null);
+  const [shown, setShown] = useState(50);
   const refresh = useCallback(async () => setData(await loadCampaignData()), []);
   useEffect(() => {
     void refresh();
@@ -61,75 +63,84 @@ export function ContactsStep() {
   const out = leftOut(data);
   const emails = all.length - out.length;
   const over = Math.max(0, emails - data.limit);
+  const companies = data.routed.filter((rc) => rc.contacts.some((c) => !out.includes(c))).length;
+  const routeOf = new Map(all.map((c) => [`${c.listId}:${c.contactId}`, c.route]));
+  const people = data.all.filter((x) => !x.list.leftOut);
+  const toggle = async (listId: string, ids: string[], on: boolean) => {
+    await setSelected(listId, ids, on);
+    await refresh();
+  };
   return (
     <>
-      <section aria-labelledby="lists-h">
-        <h2 id="lists-h">Lists</h2>
-        <ul className="rows">
-          {data.lists.map((l) => {
-            const mine = selectable(l.id);
-            return (
-              <li key={l.id}>
-                <ListBox
-                  name={l.name}
-                  count={mine.length}
-                  selected={mine.filter((x) => x.contact.selected).length}
-                  out={!!l.leftOut}
-                  onChange={(on) =>
-                    void (async () => {
-                      await setListInCampaign(l.id, on);
-                      // Ticking a list with nobody ticked ticks everyone who can get an email.
-                      if (on && !mine.some((x) => x.contact.selected)) {
-                        await setSelected(
-                          l.id,
-                          mine.map((x) => x.contact.id),
-                          true,
-                        );
-                      }
-                      await refresh();
-                    })()
-                  }
-                />
-                <a href={`#${ROUTES.contacts}`}>Pick contacts</a>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      <section className="card" aria-labelledby="sum-h">
-        <h2 id="sum-h">
-          <Icon name="mail" /> Who gets an email
+      <p>Choose who gets this campaign.</p>
+      <ul className="rows" aria-label="Lists">
+        {data.lists.map((l) => {
+          const mine = selectable(l.id);
+          return (
+            <li key={l.id}>
+              <ListBox
+                name={l.name}
+                count={mine.length}
+                selected={mine.filter((x) => x.contact.selected).length}
+                out={!!l.leftOut}
+                onChange={(on) =>
+                  void (async () => {
+                    await setListInCampaign(l.id, on);
+                    // Ticking a list with nobody ticked ticks everyone who can get an email.
+                    if (on && !mine.some((x) => x.contact.selected)) await setSelected(l.id, mine.map((x) => x.contact.id), true);
+                    await refresh();
+                  })()
+                }
+              />
+            </li>
+          );
+        })}
+      </ul>
+      <section aria-labelledby="sum-h">
+        <h2 id="sum-h" className="sr-only">
+          Who gets an email
         </h2>
-        <div className="grid cols-3">
-          <div>
-            <div className="big">{emails}</div>
-            <div className="muted">{emails === 1 ? "email" : "emails"}</div>
-          </div>
-          <div>
-            <div className="big">{data.routed.filter((rc) => rc.contacts.some((c) => !out.includes(c))).length}</div>
-            <div className="muted">companies</div>
-          </div>
-          <div>
-            <div className="big">{out.length}</div>
-            <div className="muted">left out</div>
-          </div>
-        </div>
+        <p className="status-line" role="status">
+          {plural(emails, "email")} to {plural(companies, "company", "companies")}
+          {out.length > 0 && ` · ${out.length} left out`}
+        </p>
         {over > 0 && (
           <p className="muted">
             Up to {data.limit} go in this campaign (three days of your daily cap); the other {over} wait for the next one.
           </p>
         )}
-        {out.length > 0 && (
-          <details>
-            <summary>Details</summary>
-            <ul className="plain">
-              {out.map((c) => (
-                <li key={`${c.listId}:${c.contactId}`}>
-                  {c.email}: {c.route.kind === "left_out" ? LEFT_OUT_LABELS[c.route.reason] : ""}
+        {people.length > 0 && (
+          <ul className="rows recipients" aria-label="Recipients">
+            {people.slice(0, shown).map(({ list, contact }) => {
+              const route = routeOf.get(`${list.id}:${contact.id}`);
+              const reason = contact.sheet?.excluded ? "excluded" : route?.kind === "left_out" && route.reason !== "not_researched" ? route.reason : null;
+              const name = contactName(contact);
+              return (
+                <li key={`${list.id}:${contact.id}`} className={reason ? "is-out" : undefined}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Include ${name || contact.email}`}
+                    checked={!reason && contact.selected}
+                    disabled={!!reason}
+                    onChange={(e) => void toggle(list.id, [contact.id], e.target.checked)}
+                  />
+                  <Avatar name={contact.company || name || contact.email} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <strong>{name || contact.email}</strong>
+                    <span className="cell-sub">
+                      {[contact.company, name ? contact.email : ""].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  {reason && <Chip tone={reason === "excluded" ? "red" : "yellow"}>{LEFT_OUT_LABELS[reason]}</Chip>}
                 </li>
-              ))}
-            </ul>
-          </details>
+              );
+            })}
+          </ul>
+        )}
+        {people.length > shown && (
+          <button type="button" className="ghost" onClick={() => setShown(shown + 50)}>
+            Show more ({people.length - shown} left)
+          </button>
         )}
       </section>
       <StepFooter
@@ -142,4 +153,8 @@ export function ContactsStep() {
       />
     </>
   );
+}
+
+function contactName(c: { firstName?: string; lastName?: string; fullName?: string }): string {
+  return c.fullName?.trim() || [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
 }

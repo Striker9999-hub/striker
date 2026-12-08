@@ -516,3 +516,6 @@ button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-
 .stat-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
 .stat-icon.cyan { background: var(--cyan-soft); color: var(--cyan); }
 .stat-icon.green { background: var(--green-soft); color: var(--green); }
+.recipients li { gap: 12px; }
+.recipients li.is-out strong { color: var(--muted); }
+.cell-sub { display: block; color: var(--muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
