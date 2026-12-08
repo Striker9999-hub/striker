@@ -898,3 +898,15 @@ Checked against §17.1 on the providers' own pages (checked on
 - Sources (checked 2026-12-08): pricing, limits, data usage and OpenAI
   compatibility pages listed in §17.6. Test set: pending (bench needs
   `STRIKER_AI_CLOUDFLARE_KEY` and `STRIKER_AI_CLOUDFLARE_ACCOUNT_ID`).
+
+## 18. Writer claims about the user (decided 8 Dec 2026)
+
+- **Now (before step 4):** the personal-line writer doesn't get the
+  profile, so any line that claims something about the user ("I use",
+  "my background in", "my experience with", "the frameworks I use",
+  "I built", "in my current role" …, `selfClaims` in `utils/drafting.ts`)
+  gets a **review warning** on the draft (`self_claim`), until the user
+  edits it. Generic filler fails the line outright (`fillerPhrases`).
+- **Step 4:** the Writer gets the profile, and each such claim is checked
+  against it: a claim whose terms aren't in the profile is flagged like
+  an unsupported term.

@@ -23,7 +23,7 @@ import { aiTransport, callProvider, listModels, type AiCallRequest, type AiCallR
 import { closestModel } from "@/utils/ai/models";
 import { checkFacts, RESEARCH_SCHEMA, RESEARCH_SYSTEM, researchMaxTokens, researchPrompt, researchTimeoutMs, type DropReason, type SummaryInput } from "@/utils/researchSummary";
 import { companyText, readSite, type ReadPage } from "@/utils/siteReader";
-import { checkLine, LINE_SCHEMA, LINE_SYSTEM } from "@/utils/drafting";
+import { checkLine, LINE_SCHEMA, LINE_SYSTEM, selfClaims } from "@/utils/drafting";
 import type { EvidenceFact } from "@/utils/draftStore";
 
 const ROOT = resolve(__dirname, "..");
@@ -242,7 +242,7 @@ describe("AI bench", () => {
         confirmed: r.confirmed,
         kept: r.kept,
         invented: r.invented,
-        line: r.readerError ? `— ${r.readerError}` : r.lineProblem?.startsWith("writer failed") ? `— ${r.lineProblem}` : r.line ? (r.lineProblem ? `fails: ${r.lineProblem}` : "ok") : "no facts",
+        line: r.readerError ? `— ${r.readerError}` : r.lineProblem?.startsWith("writer failed") ? `— ${r.lineProblem}` : r.line ? (r.lineProblem ? `fails: ${r.lineProblem}` : selfClaims(r.line).length ? `review: claims about you (${selfClaims(r.line).join(", ")})` : "ok") : "no facts",
         seconds: Math.round(r.totalMs / 100) / 10,
       })),
     );

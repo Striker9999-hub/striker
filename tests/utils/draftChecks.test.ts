@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { selfClaims } from "@/utils/drafting";
 import { batchFlags, blockedDrafts, toSend } from "@/utils/draftChecks";
 import { acceptTerm, editDraft, includeAgain, researchLater, skipDraft, switchToTemplate, type Draft, type DraftBatch } from "@/utils/draftStore";
 import { checkTemplate } from "@/utils/template";
@@ -59,5 +60,37 @@ describe("review actions", () => {
     expect(t.ai).toBeUndefined();
     expect(researchLater(d())).toMatchObject({ state: "research_later" });
     expect(includeAgain(researchLater(d({ fields: {} })), TEMPLATE)).toMatchObject({ state: "skipped", note: expect.stringContaining("No company") });
+  });
+});
+
+describe("claims about you in the AI personal line (8 Dec 2026, until the Writer gets the profile)", () => {
+  it("finds the claims from the bench lines and their variants", () => {
+    for (const [t, label] of [
+      ["…the frameworks I use daily.", "the frameworks I use"],
+      ["I use PyTorch every day.", "I use"],
+      ["I've worked with Kafka at scale.", "I work with"],
+      ["…which fits my background in cloud infrastructure.", "my background in"],
+      ["My experience with Rails makes this relevant.", "my background in"],
+      ["I have years of experience shipping APIs.", "I have experience"],
+      ["I built a similar pipeline in my current role.", "I built"],
+    ] as const) expect(selfClaims(t), t).toContain(label);
+    for (const t of ["Your page states GitLab is the intelligent orchestration platform for DevSecOps.", "I read that Hugging Face hosts models and datasets.", "Your users can build agentic commerce experiences."])
+      expect(selfClaims(t), t).toEqual([]);
+  });
+
+  it("flags a template draft whose AI line makes one, for review (a warning, not a block)", () => {
+    const line = "Your site hosts state-of-the-art AI models for PyTorch, the frameworks I use daily.";
+    const claimy = d({ personalLine: line, text: `Hi Ann,\n\n${line}\n\nBest,` });
+    const plain = d({ personalLine: "I read that Acme ships robots.", text: "Hi Ann,\n\nI read that Acme ships robots.\n\nBest," });
+    const flags = batchFlags(batch([claimy, plain]), "Jane");
+    expect(flags.get(claimy.id)!.find((f) => f.code === "self_claim")).toMatchObject({ severity: "warn", message: expect.stringContaining("“the frameworks I use”") });
+    expect(flags.get(plain.id)!.map((f) => f.code)).not.toContain("self_claim");
+    expect(blockedDrafts(flags)).toEqual([]);
+  });
+
+  it("stops flagging once you edit the draft", () => {
+    const line = "I use Kafka too.";
+    const edited = editDraft(d({ personalLine: line, text: `Hi Ann,\n\n${line}\n\nBest,` }), "Subject", `Hi Ann,\n\n${line}\n\nBest,`);
+    expect(batchFlags(batch([edited]), "Jane").get(edited.id)!.map((f) => f.code)).not.toContain("self_claim");
   });
 });

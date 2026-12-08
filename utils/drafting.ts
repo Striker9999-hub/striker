@@ -343,6 +343,27 @@ export function fillerPhrases(text: string): string[] {
   return FILLER.filter(([re]) => re.test(text)).map(([, label]) => label);
 }
 
+/**
+ * Claims about the sender in a personal line (8 Dec 2026). The line writer
+ * doesn't get the profile yet (step 4 will check these against it), so a
+ * line that says what the sender uses, knows or did is flagged for review.
+ */
+const SELF_CLAIMS: readonly (readonly [RegExp, string])[] = [
+  [/\bI(?:'ve|’ve| have)? (?:(?:already|also|daily|regularly) )?(?:use|used|using)\b/i, "I use"],
+  [/\bI(?:'ve|’ve| have)? (?:work|worked|working) (?:with|on|in)\b/i, "I work with"],
+  [/\bI(?:'ve|’ve| have)? (?:built|build|shipped|ship|led|lead|designed|maintain(?:ed)?)\b/i, "I built"],
+  [/\bI(?:'m|’m| am) (?:experienced|skilled|proficient|fluent)\b/i, "I'm experienced"],
+  [/\bI(?:'ve|’ve| have) (?:[\w-]+ ){0,3}?(?:experience|expertise|background)\b/i, "I have experience"],
+  [/\bmy (?:own )?(?:\w+ )?(?:background|experience|expertise|work|career|skills?|projects?|stack|role) (?:in|with|on|as|at|building)\b/i, "my background in"],
+  [/\b(?:the |a )?(?:frameworks?|tools?|stack|languages?|libraries|technologies|systems?) (?:that )?I (?:use|know|work with|build|love|like)\b/i, "the frameworks I use"],
+  [/\bin my (?:current|previous|last|day) (?:role|job|work|team)\b/i, "in my current role"],
+];
+
+/** The claims about the sender found in a line, as shown to the user. */
+export function selfClaims(text: string): string[] {
+  return SELF_CLAIMS.filter(([re]) => re.test(text)).map(([, label]) => label);
+}
+
 export const DRAFT_TIMEOUT = { baseMs: 90_000, perContactMs: 25_000 } as const;
 export const draftTimeoutMs = (n: number) => DRAFT_TIMEOUT.baseMs + DRAFT_TIMEOUT.perContactMs * n;
 export const draftMaxTokens = (n: number) => 1_024 + 1_536 * n;

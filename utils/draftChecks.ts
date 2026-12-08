@@ -5,7 +5,7 @@
  * identical subject and body warnings. Blocking flags stop approval.
  */
 import { checkDraft, IDENTICAL_BODY, identicalBodies, type EmailFlag } from "./emailAssembly";
-import { aiFlags, companyNamesOf } from "./drafting";
+import { aiFlags, companyNamesOf, selfClaims } from "./drafting";
 import type { Draft, DraftBatch } from "./draftStore";
 import { IDENTICAL_SUBJECT, identicalSubjects } from "./subjectChecks";
 
@@ -16,6 +16,17 @@ export function draftFlags(d: Draft, signature: string, knownTerms: readonly str
   const companyNames = companyNamesOf(d);
   const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields, companyNames, ...(optOutLine ? { optOutLine } : {}) }, knownTerms);
   if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai, companyNames }));
+  // The AI personal line can't be checked against the profile yet: claims about the sender go to review (until the user edits the draft).
+  if (d.mode === "template" && d.personalLine && !d.edited) {
+    const claims = selfClaims(d.personalLine);
+    if (claims.length)
+      flags.push({
+        code: "self_claim",
+        severity: "warn",
+        message: `The AI personal line says something about you (${claims.map((c) => `“${c}”`).join(", ")}) that Striker can't check against your profile yet. Keep it only if it's true, or edit it.`,
+        where: "body",
+      });
+  }
   return flags;
 }
 
