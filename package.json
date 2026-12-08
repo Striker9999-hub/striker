@@ -17,6 +17,7 @@
     "bench:ai": "vitest run --config vitest.bench.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/google-apps-script": "^2.0.15",

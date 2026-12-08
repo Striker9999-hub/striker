@@ -15,6 +15,35 @@ Gemini API key (stored only in `chrome.storage.local`) with the free-tier
 privacy notice and a soft "AIza" format check; daily limit, gap range and
 sending window, all clamped to the fixed limits; delete-all.
 
+## v1 bar (9 Dec 2026): a new user sends 10 good emails in 15 minutes
+
+Feature freeze until this passes (`docs/ux-redesign.md` §10). The core
+path is Import CSV → Research & drafts → Review → Send.
+
+The bar: a new user sends 10 good emails within 15 minutes of
+installing, without help.
+
+Test it with someone who has never seen Striker. They use a fresh Chrome
+profile and a fresh Gmail account, with a CSV of 10 real contacts and a
+resume. Start a timer at "Add to Chrome". Nobody explains anything.
+
+- [ ] Setup is done (sender connected, test email received) in ≤ 5 min.
+- [ ] Their name, template and signature are saved in ≤ 2 min, using
+      the default template.
+- [ ] CSV imported without questions in ≤ 1 min. Required columns are
+      found automatically, and any problem rows are fixed inline.
+- [ ] 10 drafts ready (template + personal line) in ≤ 4 min, with
+      provider, quota or depth never mentioned.
+- [ ] All 10 reviewed and approved in ≤ 3 min. No email needs a rewrite,
+      and every personal line passes the style check.
+- [ ] Send started; the first email shows as sent or scheduled.
+- [ ] They never opened Settings → Advanced, the docs, or asked for help.
+- [ ] Every screen they saw had one sentence saying what to do and one
+      main button.
+- [ ] Any wait or error said why, and offered the fix right there.
+
+Note any place they hesitated more than 10 seconds: it's a bug.
+
 ## M2 – Apps Script sender · done
 
 TypeScript sources in `apps-script/src`, bundled by `npm run build:gas`.

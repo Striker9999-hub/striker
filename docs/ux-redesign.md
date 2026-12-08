@@ -352,3 +352,164 @@ committed and pushed.
 
 Research (10) doesn't depend on the UI. If you'd rather have it first, it
 can go before step 3.
+
+---
+
+## 10. Feature freeze and the core path (9 Dec 2026)
+
+Striker is hard to use. Until the core path is easy, there are no new
+features: only the redesign work already planned gets finished.
+
+**Core path:** Import CSV → Research & drafts → Review → Send.
+
+**Bar for v1:** a new user sends 10 good emails within 15 minutes of
+installing, without help. The bar and its checklist are in
+`docs/roadmap.md`.
+
+Theme screenshots (checkpoint A) are in `docs/mockups/redesign/`:
+`home`, `contacts-import`, `review` and `settings`, each `-light.png` and
+`-dark.png`.
+
+### 10.1 What to remove or hide (waiting for your OK)
+
+"Advanced" means Settings → Advanced: one collapsed group at the bottom
+of Settings.
+
+**Menu and first run**
+
+| Now | Proposal |
+|---|---|
+| Menu: Home, Campaigns, Contacts, Profile, Settings | Home, Campaigns, Contacts, Settings. Profile becomes "Your email" inside Settings, and Write links to it when it's needed. |
+| Setup wizard: 12 steps, "about 10–15 minutes" | **The biggest blocker for 15 minutes.** I propose cutting it to about 5 steps: one "Make a copy" link to a ready Sheet with the script already in it, then Deploy, Paste code, Test email, Done. "Create the tabs", "Paste the web app URL" and "Sending pace" go away (the tabs are created on first run, the code carries the URL, and the pace uses safe defaults). This needs a check that a copied Sheet keeps its bound script, which I'll do before building. |
+| "AI key (optional)" setup step | It stays, as one paste with the link. Without a key, emails use the template only, and the screen says so. |
+| Profile "Ready to draft" checklist | Removed. Write says what's missing, at the spot, with the fix. |
+
+**Campaign (core path)**
+
+| Now | Proposal |
+|---|---|
+| Separate Research page and "All drafts on one page" | Removed. Research and drafting become the Write step (§11.1). Review is one email at a time. |
+| Per-company "template or AI" choice before drafting | Hidden. The default for everyone is template + one AI personal line. "Use template only" appears per company only when its research fails. A full AI draft goes to Advanced. |
+| "N websites found" section, website finder options ("exact matches only") | Automatic. Results go under Details; the option goes to Advanced. |
+| Request counts on buttons ("Regenerate · 1 request"), Gemini budget numbers, provider and model names | Removed from the core path. Only one plain line, and only when it matters: "Gemini limit reached → continuing with Groq." |
+| Expected provider split before a run (my §8.2) | Replaced by "About 4 minutes for 12 companies". The split goes to Details. |
+| Keyboard-shortcut tip, draft state chips, evidence | Behind Details (as in §7). |
+
+**Contacts and import**
+
+| Now | Proposal |
+|---|---|
+| Delimiter and encoding pickers | Hidden unless detection failed. |
+| Default time-zone picker, time-zone column, "Time zones: 0 from their own columns…" line | Moved to Details. Safe defaults: the Sheet's time zone, as today. |
+| Filter chips (9 of them) | Removed. The two counts that matter can be clicked instead. |
+| Same-company notes, "A valid format doesn't prove…" | Same-company notes go to Details; the paragraph is removed. |
+| Sheet check (do-not-contact, already contacted) | Stays: it protects you. One line, problem rows listed under it. |
+
+**Settings**
+
+The main group keeps:
+- Sender: one line when connected, with Edit.
+- Sending pace: one line ("Safe: up to 20 a day, weekdays 09–17"), with
+  Edit.
+- AI key: one field.
+- Theme.
+- Delete all data.
+
+These move to Advanced:
+- the exact min/max per day, gap minutes and sending days;
+- pause alerts;
+- "Not now" days;
+- the Gemini daily budget, with what was learned from refusals;
+- AI providers (cards, test set and bench, Check for new AI options);
+- website-finder and drafting options;
+- connecting with the URL and secret separately;
+- Expand all / Collapse all, which is removed rather than moved.
+
+**Profile ("Your email")**
+
+The main part keeps: your name, the email template (pre-filled with a
+good default), and the signature and opt-out line.
+
+These become optional, under "Better personal lines":
+- the resume: the personal line links one company fact to one fact from
+  it, so this is recommended but not required;
+- the sample email, used as the voice example.
+
+These move to Advanced, with defaults:
+- preferences (target roles, seniority, opportunity type, locations).
+
+**Side panel:** no change. It's already one status line and one button.
+
+### 10.2 What still gets built under the freeze
+
+Only what serves the core path or makes it easier:
+
+| Item | Status |
+|---|---|
+| Plan steps 3–9 (frame, Review, Send a test, import, steps, collapse rules, audit) | ✅ Planned. "Send a test" is sender 1.11.0, approved. |
+| Write step as the research & drafting screen (§11.1) | ✅ Core path. |
+| Every waiting, empty, error and blocked state: why in one sentence, fix button right there (§11.2) | ✅ Ease of use. |
+| Send now: show "Update sender" instead of hiding it (§11.3) | ✅ Small. |
+| Playwright end-to-end tests, the suite run 10 times for flakiness (§11.4) | ✅ Quality, no user-facing change. |
+| Human-sounding drafts: template + personal line by default, style rules, voice from your sample, check-then-rewrite-once-or-drop, free providers by default | ✅ This is the quality of the core output. |
+| Research speed fixes (parallel fetch, skip a limited provider, cache) | ✅ The core path's slowest part. Timing is measured first. |
+| Gemini budget card with the AI Studio link | ⏸ Moves to Advanced only. |
+| Bench "sounds human" column, paid Anthropic/OpenAI Writer candidates | ⏸ Frozen until v1. |
+| AI step 4 (Checker, depth levels) | ⏸ Frozen. |
+
+## 11. Additions (9 Dec 2026)
+
+### 11.1 Write: research & drafting
+
+```
+Writing your 12 emails. You can review finished ones now.
+████████████░░░░░░░░  7 of 12 · about 2 min left     [Pause] [Cancel]
+
+Acme          ✓ Ready                                 [Review →]
+Beta GmbH     ✓ Ready
+Callback      … Checking facts
+Newco         … Reading website
+X Corp        ⚠ No facts found: template used         [Retry] [Skip]
+Datawerk      ✕ Website didn't load                   [Retry] [Use template] [Skip]
+…
+───────────────────────────────────────────────────────────────────────
+[← Back]                                [ Next: Review 7 ready emails → ]
+```
+
+- The statuses are Waiting, Reading website, Checking facts, Writing and
+  Ready, or "No facts found: template used". Each is one plain word.
+- **Pause** keeps what's finished, and **Resume** continues from there.
+  **Cancel** asks first, then keeps the finished drafts.
+- Each company has Retry, Use template and Skip. Finished drafts open in
+  Review while the rest keep running.
+- It ends with a plain summary: "12 emails ready: 9 with a personal line,
+  3 template only (no facts found). Next: Review."
+
+### 11.2 Waiting, empty, error and blocked states
+
+Every such state in the app is listed in a table here as it's fixed: the
+screen, the state, the sentence, and the fix button. Examples:
+- "Your sender needs an update to do this." → **Update sender**
+- "Gemini's daily limit is reached; continuing with Groq." → no button
+  needed
+- "No contacts yet." → **Import a CSV**
+- "Your sender isn't reachable right now." → **Try again** · **Open your
+  Sheet**
+
+### 11.3 Send now
+
+Send now needs sender 1.8.0 or later. On an older sender the button
+stays visible but disabled, with "Needs sender 1.8.0. → **Update
+sender**" next to it.
+
+### 11.4 End-to-end tests
+
+- Playwright loads the built extension, with a fake sender (a local web
+  app stub that speaks the real protocol) and fake AI providers.
+- One test clicks through: import CSV → research → review → approve →
+  send now → delete campaign.
+- Error tests: AI quota (it falls back to the next provider), sender
+  offline (the message and Try again), and a missing first name (the
+  inline fix).
+- The whole suite is run 10 times in a row. Any flaky or failing test is
+  reported and fixed.

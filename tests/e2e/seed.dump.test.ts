@@ -1,0 +1,24 @@
+/**
+ * Writes realistic extension storage (contacts, research, profile, a draft
+ * batch) to the JSON file named by SEED_OUT, for scripts/screenshots.mjs.
+ * Built with the same fixtures as the unit tests, so the data always
+ * matches the current storage format. Skipped in the normal test run.
+ */
+import { writeFileSync } from "node:fs";
+import { it } from "vitest";
+import { fakeBrowser } from "wxt/testing/fake-browser";
+import { included, loadCampaignData } from "@/screens/campaign/campaignData";
+import { approveDraft, newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, switchToTemplate } from "@/utils/draftStore";
+import { seedDrafting } from "../helpers/draftFixtures";
+
+it.skipIf(!process.env.SEED_OUT)("dumps seeded storage", async () => {
+  fakeBrowser.reset();
+  await seedDrafting({ key: false });
+  await setUseTemplateMany(["acme.example", "beta.example", "new.example"], true);
+  const d = await loadCampaignData();
+  const made = newBatch(included(d), d.template);
+  const drafts = made.drafts.map((x) => (x.mode === "ai" ? switchToTemplate(x, d.template) : x));
+  await saveBatch({ ...made, drafts: drafts.map((x, i) => (i === 1 ? approveDraft(x) : x)) });
+  await setCurrentBatch(made.id);
+  writeFileSync(process.env.SEED_OUT!, JSON.stringify(await fakeBrowser.storage.local.get(null)));
+});
