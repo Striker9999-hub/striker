@@ -400,7 +400,7 @@ and none changes the sender.
    and a bench that compares providers and depth levels on confirmed
    facts, invented facts, a quality rating and time. It never queues or
    sends.
-3. **Providers and fallback** (§3.3): jobs run on an ordered provider list;
+3. **Done (8 Dec 2026): providers and fallback** (§3.3): jobs run on an ordered provider list;
    on a limit, timeout, server error, missing model or bad key the job
    moves to the next provider; finished jobs are never redone; a retired
    model is replaced by the closest current one and the change is shown;
@@ -931,3 +931,16 @@ Checked against §17.1 on the providers' own pages (checked on
   used-up budget skips Gemini so the next provider takes over.
 - The screens still ask for a Gemini key before starting research or
   drafting; step 8 (Connect AI screen) lets any provider start them.
+- Settings → AI providers (`entrypoints/options/AiProvidersSection.tsx`):
+  free cards first in the recommended order, paid cards in a closed
+  "Paid providers (opt-in)" list (a spending-limit tick is required to
+  add one; on means "use when free providers can't"); Test connection;
+  status chip from health (working, back at …, off: check the key / needs
+  payment, model changed); Mistral's training opt-out tick; Cloudflare's
+  account ID and site access from the click; sources with "checked on"
+  dates and the 90-day flag; "Check for new AI options" (`remoteList.ts`).
+  The free Gemini key stays in its own "Gemini API key" section.
+- `docs/guide/ai-providers.json` is generated from the bundled list
+  (`UPDATE_AI_LIST=1 npx vitest run tests/ai/remoteList.test.ts`) and
+  published by `.github/workflows/pages.yml` (needs Settings → Pages →
+  Source: GitHub Actions).

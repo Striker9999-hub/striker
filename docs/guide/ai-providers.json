@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "about": "Striker's curated list of verified AI providers (docs/ai-providers-design.md §17). Data only; generated from shared/aiProviders.ts.",
+  "providers": [
+    {
+      "id": "gemini",
+      "label": "Google Gemini",
+      "tier": "free",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "models": [
+        "auto"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "groq",
+      "label": "Groq",
+      "tier": "free",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "models": [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3.6-27b"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "mistral",
+      "label": "Mistral",
+      "tier": "free",
+      "baseUrl": "https://api.mistral.ai/v1",
+      "models": [
+        "mistral-small-latest",
+        "mistral-medium-latest",
+        "mistral-large-latest"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "User (providers' own pages)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter (free models)",
+      "tier": "free",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "models": [
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "cloudflare",
+      "label": "Cloudflare Workers AI",
+      "tier": "free",
+      "baseUrl": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+      "models": [
+        "@cf/openai/gpt-oss-120b",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/openai/gpt-oss-20b"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check), approved by the user",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "tier": "paid",
+      "baseUrl": "https://api.openai.com/v1",
+      "models": [
+        "gpt-5-mini",
+        "gpt-5-nano"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "anthropic",
+      "label": "Anthropic Claude",
+      "tier": "paid",
+      "baseUrl": "https://api.anthropic.com/v1",
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "gemini-paid",
+      "label": "Google Gemini (paid)",
+      "tier": "paid",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "models": [
+        "auto"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "Claude (docs check)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    },
+    {
+      "id": "cerebras",
+      "label": "Cerebras",
+      "tier": "paid",
+      "baseUrl": "https://api.cerebras.ai/v1",
+      "models": [
+        "gpt-oss-120b",
+        "qwen-3-235b-a22b-instruct-2507",
+        "llama3.1-8b"
+      ],
+      "checkedOn": "2026-12-08",
+      "verified": {
+        "by": "User (providers' own pages)",
+        "on": "2026-12-08",
+        "testSet": "pending"
+      }
+    }
+  ]
+}

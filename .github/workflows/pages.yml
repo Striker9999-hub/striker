@@ -1,0 +1,41 @@
+# Publishes docs/guide to GitHub Pages: the user guide and the curated AI
+# provider list (ai-providers.json) that "Check for new AI options" reads
+# (docs/ai-providers-design.md §17.3). Needs Settings → Pages → Source:
+# GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/guide/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs/guide
+          destination: ./_site
+      - uses: actions/upload-pages-artifact@v3
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

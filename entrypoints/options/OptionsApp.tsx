@@ -20,6 +20,7 @@ import { describeSettings, settingsDiffer } from "@/utils/connection";
 import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
+import { AiProvidersSection } from "./AiProvidersSection";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
 import { templateUnresearchedItem } from "@/utils/draftStore";
@@ -77,6 +78,7 @@ export function OptionsApp() {
       <h2 className="group-h">AI and drafting</h2>
       <GeminiKeySection />
       <GeminiBudgetSection />
+      <AiProvidersSection />
       <FindWebsiteSection />
       <DraftingSection />
       <h2 className="group-h">Your data</h2>

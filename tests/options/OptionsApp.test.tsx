@@ -113,7 +113,7 @@ describe("OptionsApp", () => {
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser/);
     expect(await loadSendSettings()).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
-    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(within(screen.getByRole("button", { name: "Save sending settings" }).closest("section")!).queryByRole("listitem")).toBeNull();
     // A min above the max is moved down to the max, and said so when it isn't a fixed number.
     await user.clear(min);
     await user.type(min, "75");
@@ -175,7 +175,7 @@ describe("OptionsApp", () => {
     await user.type(screen.getByLabelText("Fallback time zone"), "America/Chicago");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
-    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(within(screen.getByRole("button", { name: "Save sending settings" }).closest("section")!).queryByRole("listitem")).toBeNull();
     const stored = await loadSendSettings();
     expect(stored).toMatchObject({ dailySends: 15, sendWindow: { start: "10:00", fallbackTimeZone: "America/Chicago" } });
   });

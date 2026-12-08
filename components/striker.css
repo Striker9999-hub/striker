@@ -398,3 +398,14 @@ button.section-toggle:focus-visible { outline: 2px solid var(--primary); outline
 .section-body[hidden] { display: none; }
 .expand-all { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin-top: var(--space-2); font-size: 13px; color: var(--muted); }
 .expand-all button.link { margin: 0; }
+
+/* Settings → AI providers */
+.provider-card { margin-top: var(--space-3); box-shadow: none; }
+.provider-card h4 { margin: 0; font-size: 1rem; }
+.provider-facts { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.provider-card label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin-top: 8px; }
+.provider-card label.check input { width: auto; margin: 0; }
+.provider-card .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.muted.small { font-size: 0.85rem; margin-top: 8px; }
+.new-options { margin-top: var(--space-4); }
+.offers { margin: 8px 0 0; padding-left: 18px; }
