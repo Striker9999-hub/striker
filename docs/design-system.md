@@ -108,6 +108,18 @@ cyan "in progress", which is a tint, never a filled button.
   1440×900, 1920×1080, 2560×1440 and 125%/150% zoom in Dark and Light
   for cut-off buttons, overlapping controls and sideways scrolling.
 
+### 2.5 Navigation
+
+- Every page and campaign step is a hash route, so it is a browser history
+  entry: Back/Forward, the mouse's back/forward buttons and Alt+←/→ move
+  between them. Never keep a page or step only in component state.
+- Backspace never navigates.
+- An editor with unsaved changes calls `useDirty` or `useUnsaved`
+  (`hooks/useUnsaved.ts`); leaving the page then asks "Leave without
+  saving?" (Stay / Leave without saving), and closing the tab asks too.
+- `npm run e2e` (Playwright, after `npm run build`) checks all of this in
+  `e2e/navigation.spec.ts`.
+
 ## 3. Components
 
 | Component | Where | Notes |

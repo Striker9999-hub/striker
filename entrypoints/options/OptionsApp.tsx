@@ -1,4 +1,5 @@
 import { localWindowText } from "@/utils/timeZones";
+import { useUnsaved } from "@/hooks/useUnsaved";
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
 import { Section } from "@/components/Section";
 import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
@@ -513,6 +514,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
       setForm(toForm(s));
     });
   }, []);
+  useUnsaved(!!form && !!stored && JSON.stringify(form) !== JSON.stringify(toForm(stored)));
 
   if (!form || !stored) return <section aria-busy="true">Loading…</section>;
 

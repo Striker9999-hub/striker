@@ -5,6 +5,7 @@
  * Previous/Next. A warning shows only when something is wrong, at the line
  * it's about, with a one-click fix. Everything else is behind "Details".
  */
+import { useUnsaved } from "@/hooks/useUnsaved";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useConfirm } from "@/components/Dialog";
@@ -67,6 +68,7 @@ export function InboxReview(p: InboxReviewProps) {
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(d.subject);
   const [text, setText] = useState(d.text);
+  useUnsaved(editing && (subject !== d.subject || text !== d.text));
   const [showDetails, setShowDetails] = useState(false);
   const [test, setTest] = useState<DraftTestResult | "sending" | null>(null);
   const [missingValue, setMissingValue] = useState("");

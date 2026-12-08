@@ -3,9 +3,11 @@
  * routes reuse the existing screens; logic is unchanged (U11).
  */
 import { SignalMark } from "@/components/Signal";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui";
+import { useConfirm } from "@/components/Dialog";
 import { useHashRoute } from "@/hooks/useHashRoute";
+import { LEAVE_QUESTION } from "@/utils/unsaved";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
 import { ROUTES } from "@/utils/appNav";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
@@ -60,8 +62,32 @@ export function screenFor(route: string): ReactNode {
   }
 }
 
+/**
+ * Alt+← / Alt+→ go back and forward (UI polish §5). Chrome does this itself;
+ * handling it here (and preventing Chrome's own) keeps it working wherever
+ * the browser's shortcut doesn't reach the page. Text fields keep their own
+ * Alt+arrow behaviour. Backspace never navigates.
+ */
+function useAltArrows() {
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      e.preventDefault();
+      if (e.key === "ArrowLeft") history.back();
+      else history.forward();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+}
+
 export function AppShell() {
-  const route = useHashRoute();
+  const [ask, leaveDialog] = useConfirm();
+  const route = useHashRoute(() => ask(LEAVE_QUESTION));
+  useAltArrows();
   const active = menuFor(route);
   const conn = useSenderConnection();
   return (
@@ -92,6 +118,7 @@ export function AppShell() {
       <div className="app-main" key={route.split("/").slice(0, 3).join("/")}>
         {screenFor(route)}
       </div>
+      {leaveDialog}
     </div>
   );
 }

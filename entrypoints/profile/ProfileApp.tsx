@@ -6,6 +6,7 @@ import { openApp, ROUTES } from "@/utils/appNav";
 import { Chip, Icon, ProgressBar, PageHeader } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
 import { ABOUT_LIMITS, aboutFromProfile, checkAbout, type AboutYou } from "@/utils/aboutYou";
+import { useDirty } from "@/hooks/useUnsaved";
 import { DropZone } from "@/components/DropZone";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
@@ -123,9 +124,11 @@ function AboutYouSection({ saved, resume, onSaved }: { saved: AboutYou | null; r
   const [achievements, setAchievements] = useState<string[]>(() => [0, 1, 2].map((i) => start?.achievements[i] ?? ""));
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [, aboutSaved] = useDirty({ role, years, achievements });
   // A resume confirmed later fills an empty, unsaved box.
   useEffect(() => {
     if (saved || !fromResume || role || achievements.some(Boolean)) return;
+    aboutSaved();
     setRole(fromResume.role);
     setYears(fromResume.years === null ? "" : String(fromResume.years));
     setAchievements([0, 1, 2].map((i) => fromResume.achievements[i] ?? ""));
@@ -150,6 +153,7 @@ function AboutYouSection({ saved, resume, onSaved }: { saved: AboutYou | null; r
           }
           setError(null);
           onSaved(await saveAboutYou(c.about));
+          aboutSaved();
           setStatus("Saved. Your emails use only these facts about you.");
         }}
       >
@@ -665,9 +669,12 @@ function SampleSection({ done, onSaved }: { done: boolean; onSaved: () => void }
   const [tone, setTone] = useState<Tone | "">("");
   const [exampleSubject, setExampleSubject] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [, sampleSaved] = useDirty({ text, fields, tone, exampleSubject }, loaded);
 
   useEffect(() => {
     void loadSample().then((s) => {
+      setLoaded(true);
       if (!s) return;
       setText(s.text);
       setFields({ greeting: s.greeting, closing: s.closing, callToAction: s.callToAction });
@@ -758,6 +765,7 @@ function SampleSection({ done, onSaved }: { done: boolean; onSaved: () => void }
           // Show what was stored: a name typed into the greeting becomes {first_name}.
           setFields({ greeting: r.sample.greeting, closing: r.sample.closing, callToAction: r.sample.callToAction });
           setMessage({ ok: true, text: "Sample email saved." });
+          sampleSaved();
           onSaved();
         }}
       >
@@ -792,9 +800,12 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
   const [body, setBody] = useState("");
   const [fallbacks, setFallbacks] = useState<FallbackForm>(emptyFallbacks);
   const [result, setResult] = useState<{ ok: boolean; messages: string[] } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [, templateSaved] = useDirty({ subject, others, body, fallbacks }, loaded);
 
   useEffect(() => {
     void loadTemplate().then((t) => {
+      setLoaded(true);
       if (!t) return;
       setSubject(t.subject);
       setOthers((t.subjects ?? []).join("\n"));
@@ -910,6 +921,7 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
           setOthers((r.template.subjects ?? []).join("\n"));
           setBody(r.template.body);
           setResult({ ok: true, messages: ["Template saved."] });
+          templateSaved();
           onSaved();
         }}
       >
@@ -970,6 +982,7 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
   const [errors, setErrors] = useState<Partial<Record<keyof PreferencesForm, string>>>({});
   const [notes, setNotes] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const [, prefsSaved] = useDirty(form, form !== null);
 
   useEffect(() => {
     void loadPreferences().then((p) => setForm(toForm(p, { yourName: defaultName })));
@@ -1107,6 +1120,7 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
           setForm(toForm(p));
           setNotes(r.notes);
           setSaved(true);
+          prefsSaved();
           onSaved();
         }}
       >
