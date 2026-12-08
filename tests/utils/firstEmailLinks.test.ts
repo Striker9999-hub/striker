@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { loadFirstEmailLinks, loadFirstEmailSignature, saveFirstEmailLinks } from "@/utils/profileStore";
 import { newBatch, templateSubjects } from "@/utils/draftStore";
+import { draftTextOf } from "@/utils/campaign";
 
 beforeEach(() => fakeBrowser.reset());
 
@@ -12,6 +13,13 @@ describe("Include links in first emails", () => {
     expect(await loadFirstEmailSignature(prefs)).toBe("Jane Doe\nhttps://linkedin.com/in/jane");
     await saveFirstEmailLinks(false);
     expect(await loadFirstEmailSignature(prefs)).toBe("Jane Doe");
+  });
+
+  it("an edited queued email sent without links still updates the local draft text", async () => {
+    await saveFirstEmailLinks(false);
+    const prefs = { signature: "Jane Doe\nhttps://linkedin.com/in/jane" };
+    const body = "Hi Ann,\n\nEdited text.\n\nBest regards,\n\nJane Doe\n\nIf the timing isn't right, just let me know and I'll hold off for now.";
+    expect(draftTextOf(body, await loadFirstEmailSignature(prefs), "If the timing isn't right, just let me know and I'll hold off for now.")).toBe("Hi Ann,\n\nEdited text.\n\nBest regards,");
   });
 });
 

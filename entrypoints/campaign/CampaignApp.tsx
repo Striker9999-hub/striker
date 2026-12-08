@@ -52,7 +52,7 @@ import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
 import { type SendNowEstimate, SEND_NOW_SENDER_VERSION, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { hasOptOutLine } from "@/shared/optout";
-import { loadPreferences } from "@/utils/profileStore";
+import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
 import { loadNotNowDays, notNowText } from "@/utils/notNow";
 import type { SenderError } from "@/utils/sender";
 
@@ -207,7 +207,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onSaved={async (subject, body) => {
             close();
             const prefs = await loadPreferences();
-            await updateLocalDraft(item.campaignId, item.id, subject, body, prefs?.signature ?? "", item.optOutLine);
+            // Queued emails are first emails: their signature follows "Include links in first emails".
+            await updateLocalDraft(item.campaignId, item.id, subject, body, await loadFirstEmailSignature(prefs), item.optOutLine);
             setMessage(`Saved. The edited email to ${item.to} replaces the approved one.`);
             await refresh();
           }}
