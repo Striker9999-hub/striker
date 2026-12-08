@@ -18,7 +18,8 @@ it.skipIf(!process.env.SEED_OUT)("dumps seeded storage", async () => {
   const d = await loadCampaignData();
   const made = newBatch(included(d), d.template);
   const drafts = made.drafts.map((x) => (x.mode === "ai" ? switchToTemplate(x, d.template) : x));
-  await saveBatch({ ...made, drafts: drafts.map((x, i) => (i === 1 ? approveDraft(x) : x)) });
+  // Bo approved; Cy's subject has a Must fix, so Review shows a warning at its spot.
+  await saveBatch({ ...made, drafts: drafts.map((x, i) => (i === 1 ? approveDraft(x) : i === 2 ? { ...x, subject: "Re: quick question" } : x)) });
   await setCurrentBatch(made.id);
   writeFileSync(process.env.SEED_OUT!, JSON.stringify(await fakeBrowser.storage.local.get(null)));
 });

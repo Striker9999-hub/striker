@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const [seedFile, outDir] = process.argv.slice(2);
+const [seedFile, outDir, only] = process.argv.slice(2);
 if (!seedFile || !outDir) throw new Error("usage: node scripts/screenshots.mjs <seed.json> <out dir>");
 const ext = resolve(".output/chrome-mv3");
 const seed = JSON.parse(readFileSync(seedFile, "utf8"));
@@ -50,17 +50,25 @@ const shots = [
       if (await next.count()) await next.click().catch(() => undefined);
     },
   ],
+  ["write", async () => page.goto(app("/campaigns/current/write"))],
   ["review", async () => page.goto(app("/campaigns/current/review"))],
+  [
+    "review-warning",
+    async () => {
+      await page.goto(app("/campaigns/current/review"));
+      await page.getByRole("button", { name: /^Cy/ }).click();
+    },
+  ],
   ["settings", async () => page.goto(app("/settings"))],
 ];
 
 for (const theme of ["light", "dark"]) {
-  for (const [name, go] of shots) {
+  for (const [name, go] of shots.filter(([n]) => !only || only.split(",").includes(n))) {
     await page.goto(app("/home"));
     await page.evaluate((t) => localStorage.setItem("striker.theme", t), theme);
     await go();
     await page.reload();
-    if (name === "contacts-import") await shots[1][1]();
+    if (name === "contacts-import" || name === "review-warning") await go();
     await page.waitForTimeout(700);
     const file = join(outDir, `${name}-${theme}.png`);
     await page.screenshot({ path: file, fullPage: false });
