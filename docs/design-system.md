@@ -71,7 +71,7 @@ Colour always means something. Anywhere not listed here stays neutral.
 | Colour | Allowed for |
 |---|---|
 | Cyan, filled (`--primary`) | The one primary button per screen; focus rings. |
-| Cyan, tint + text (`--cyan`, `--cyan-soft`) | The active menu item (soft tint, cyan icon); the current campaign or import step; "Writing", "In progress" chips (`Chip tone="blue"`); the Emails sent stat icon. |
+| Cyan, tint + text (`--cyan`, `--cyan-soft`) | Inline text links (thin underline); the active menu item (soft tint, cyan icon); the current campaign or import step; "Writing", "In progress" chips (`Chip tone="blue"`); the Emails sent stat icon. |
 | Green | Done steps (✓); Ready, Sent, Connected chips; the Replies stat icon; success lines. |
 | Amber | Waiting, Paused, needs-you chips and warnings. |
 | Red | Problem chips, errors, destructive actions. |
@@ -81,6 +81,17 @@ Colour always means something. Anywhere not listed here stays neutral.
 
 Status colours are never accents, and the accent is never a status, except
 cyan "in progress", which is a tint, never a filled button.
+
+### 2.3a Underlines and focus
+
+- Inline text links (`<a>` in a sentence, `button.link`): accent colour
+  (`--cyan`) with a thin underline (1px, 2px on hover). Cyan passes 4.5:1
+  on every surface (contrast test), so the underline is always there.
+- Never underlined: buttons (`.btn`, `button`), cards (`a.card-link`),
+  menu items, tabs, steps and clickable rows (`.rows a`, `a.row-link`).
+  They show a hover background or colour, and the focus ring.
+- Every focusable element shows the cyan focus ring (`--focus`); never
+  remove it without a replacement.
 
 ### 2.4 Layout
 

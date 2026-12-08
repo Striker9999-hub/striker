@@ -38,6 +38,8 @@ const PAIRS: [string, string, number][] = [
   ["cyan", "cyan-soft", TEXT],
   ["cyan", "card", TEXT],
   ["cyan", "bg", TEXT],
+  // Inline links are cyan with a thin underline, wherever text sits.
+  ...["sidebar", "secondary", "primary-soft", "yellow-soft", "red-soft", "green-soft", "gray-soft"].map((bg) => ["cyan", bg, TEXT] as [string, string, number]),
   ["cyan", "nav-current", NON_TEXT],
   ["ink", "cyan-soft", TEXT],
   ["pink-line", "sidebar", NON_TEXT],
