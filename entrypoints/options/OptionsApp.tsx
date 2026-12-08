@@ -21,6 +21,7 @@ import { type KeyTestResult, testGeminiKey } from "@/utils/gemini";
 import type { SenderError } from "@/utils/sender";
 import { type SetupProgress, isSetupComplete, loadSetupProgress, openSetupPage } from "@/utils/setup";
 import { AiProvidersSection } from "./AiProvidersSection";
+import { loadTheme, saveTheme, THEME_LABELS, THEMES, type Theme } from "@/utils/theme";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
 import { templateUnresearchedItem } from "@/utils/draftStore";
@@ -81,10 +82,39 @@ export function OptionsApp() {
       <AiProvidersSection />
       <FindWebsiteSection />
       <DraftingSection />
+      <h2 className="group-h">Appearance</h2>
+      <AppearanceSection />
       <h2 className="group-h">Your data</h2>
       <DeleteSection />
     </main>
     </SectionGroup>
+  );
+}
+
+/** Light (default), Dark or Follow system; applies at once, on every Striker page. */
+export function AppearanceSection() {
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  return (
+    <Section title="Theme">
+      <fieldset>
+        <legend className="sr-only">Theme</legend>
+        {THEMES.map((t) => (
+          <label key={t} className="inline">
+            <input
+              type="radio"
+              name="theme"
+              value={t}
+              checked={theme === t}
+              onChange={() => {
+                saveTheme(t);
+                setTheme(t);
+              }}
+            />
+            {THEME_LABELS[t]}
+          </label>
+        ))}
+      </fieldset>
+    </Section>
   );
 }
 
