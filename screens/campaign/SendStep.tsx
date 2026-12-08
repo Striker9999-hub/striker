@@ -15,7 +15,7 @@ import { checkSender } from "@/utils/connection";
 import { batchFlags, toSend } from "@/utils/draftChecks";
 import { approveAndQueue, scheduleText, sendSchedule } from "@/utils/draftQueue";
 import { isApproved, loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
-import { loadConfirmedProfile, loadPreferences } from "@/utils/profileStore";
+import { loadConfirmedProfile, loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
 import { loadSendSettings } from "@/utils/settings";
 import { plural } from "./campaignData";
 
@@ -43,8 +43,8 @@ export function SendStep({ id }: { id: string }) {
 
   useEffect(() => {
     if (id !== "current") return;
-    void Promise.all([loadCurrentBatch(), loadSendSettings(), loadPreferences(), loadConfirmedProfile()]).then(([batch, settings, prefs, profile]) =>
-      setData({ batch, settings, signature: prefs?.signature ?? "", optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE, knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
+    void Promise.all([loadCurrentBatch(), loadSendSettings(), loadPreferences(), loadConfirmedProfile()]).then(async ([batch, settings, prefs, profile]) =>
+      setData({ batch, settings, signature: await loadFirstEmailSignature(prefs), optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE, knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
     );
     void checkSender().then((r) => setStatus(r?.ok ? r.data : null));
   }, [id]);

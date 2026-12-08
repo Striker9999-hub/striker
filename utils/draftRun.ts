@@ -94,13 +94,21 @@ export async function runPersonalLines(
     onResult: async (id, outcome) => {
       if (!outcome.ok) {
         result.failed++;
-        const saved = await updateBatchDraft(batchId, id, (d) => ({ ...d, lineDropped: outcome.message }));
+        const saved = await updateBatchDraft(batchId, id, (d) => {
+          if (!outcome.subject) return { ...d, lineDropped: outcome.message };
+          const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ...base } = d;
+          return templateDraft({ ...base, lineDropped: outcome.message, aiSubject: outcome.subject }, template, d.templateReason ?? "chosen");
+        });
         if (saved) opts.onSaved?.(saved);
         return;
       }
       const saved = await updateBatchDraft(batchId, id, (d) => {
         const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ...base } = d;
-        return templateDraft({ ...base, personalLine: outcome.line, ...(outcome.aboutText ? { personalLineAbout: outcome.aboutText } : {}) }, template, d.templateReason ?? "chosen");
+        return templateDraft(
+          { ...base, personalLine: outcome.line, ...(outcome.aboutText ? { personalLineAbout: outcome.aboutText } : {}), ...(outcome.subject ? { aiSubject: outcome.subject } : {}) },
+          template,
+          d.templateReason ?? "chosen",
+        );
       });
       result.done++;
       if (saved) opts.onSaved?.(saved);

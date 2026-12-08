@@ -96,6 +96,10 @@ export interface Draft {
   personalLineAbout?: string;
   /** Why the personal line was dropped after one rewrite (the email uses the template alone). */
   lineDropped?: string;
+  /** A checked AI subject for this company (subjects per company, 9 Dec 2026); replaces the template's. */
+  aiSubject?: string;
+  /** Which of your subject templates this email uses when there's no AI subject (rotation). */
+  subjectPick?: number;
   /** M9 U5: approved in review; the key of the subject and text approved (approvalKey), so any change undoes it. */
   approved?: string;
   /** Why it was skipped or couldn't be drafted. */
@@ -176,6 +180,8 @@ function restoreDraft(raw: unknown): Draft | null {
   if (str(raw.personalLine, 500)) d.personalLine = str(raw.personalLine, 500);
   if (str(raw.personalLineAbout, 400)) d.personalLineAbout = str(raw.personalLineAbout, 400);
   if (str(raw.lineDropped, 500)) d.lineDropped = str(raw.lineDropped, 500);
+  if (str(raw.aiSubject, 200)) d.aiSubject = str(raw.aiSubject, 200);
+  if (typeof raw.subjectPick === "number" && Number.isInteger(raw.subjectPick) && raw.subjectPick >= 0) d.subjectPick = raw.subjectPick;
   if (str(raw.approved, 20)) d.approved = str(raw.approved, 20);
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
@@ -327,7 +333,9 @@ export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "
   const { missing: _m, ...rest } = base;
   const d: Draft = { ...rest, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
   if (!template) return { ...d, note: "Save an email template on the Profile page first." };
-  const used = (base.hello && !base.fields.firstName && helloTemplate(template)) || template;
+  const subjects = templateSubjects(template);
+  const picked = { ...template, subject: subjects[(base.subjectPick ?? 0) % subjects.length]! };
+  const used = (base.hello && !base.fields.firstName && helloTemplate(picked)) || picked;
   const filled = fillTemplate(used, base.fields, base.personalLine ?? "");
   if (!filled.ok) {
     const label = TEMPLATE_FIELD_LABELS[filled.missing];
@@ -338,7 +346,12 @@ export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "
     return { ...d, state: "skipped", missing: filled.missing, note };
   }
   const { note: _n, ...ok } = d;
-  return { ...ok, state: "drafted", subject: filled.subject, text: filled.body };
+  return { ...ok, state: "drafted", subject: base.aiSubject || filled.subject, text: filled.body };
+}
+
+/** Your main subject, then the others, used in turn so emails don't share one subject. */
+export function templateSubjects(t: Pick<EmailTemplate, "subject" | "subjects">): string[] {
+  return [t.subject, ...(t.subjects ?? [])].map((x) => x.trim()).filter(Boolean);
 }
 
 /** Review: the user typed the missing value for this email (bug fix 9 Dec 2026). */
@@ -396,8 +409,16 @@ export function newBatch(
   opts: { personalLines?: boolean } = {},
 ): DraftBatch {
   const id = crypto.randomUUID();
+  // Subject rotation: each company starts one further along your subjects, and its next contact takes the next one,
+  // so subjects with {company} never repeat across companies or within one (up to the number of subjects).
+  const rotate = !!template && templateSubjects(template).length > 1;
+  const companyIndex = new Map<string, number>();
+  const seen = new Map<string, number>();
   const drafts = contacts.map((c): Draft => {
-    const base = { id: crypto.randomUUID(), listId: c.listId, contactId: c.contactId, email: c.email, fields: c.fields, company: c.company };
+    if (!companyIndex.has(c.company.key)) companyIndex.set(c.company.key, companyIndex.size);
+    const k = seen.get(c.company.key) ?? 0;
+    seen.set(c.company.key, k + 1);
+    const base = { id: crypto.randomUUID(), listId: c.listId, contactId: c.contactId, email: c.email, fields: c.fields, company: c.company, ...(rotate ? { subjectPick: companyIndex.get(c.company.key)! + k } : {}) };
     if (c.route.kind === "template") return templateDraft(base, template, c.route.reason);
     if (opts.personalLines && template) return templateDraft(base, template, "personal");
     const d: Draft = { ...base, mode: "ai", state: "pending", subject: "", text: "", edited: false };

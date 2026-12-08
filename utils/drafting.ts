@@ -537,15 +537,46 @@ export const LINE_SYSTEM = [
   "Write plainly, like a person: short words, no flattery, no exclamation marks. For example: 'Your page says GitLab ships a monthly release; I ran monthly releases for a 12-person team.'",
   "Match the sender's voice described under STYLE (tone and sentence length), but write one sentence only.",
   `One sentence, about 30 words (at most ${LINE_MAX_WORDS}), plain text, no greeting, no links, no recipient name. Return fact_id for the company fact and profile_id for the ABOUT THE SENDER item.`,
+  "Also suggest a subject per contact: 3 to 7 words, sentence case, specific to the company or the one fact, honest. No 'Re:' or 'Fwd:', no 'quick question', no capitals for emphasis, no emojis, no exclamation marks, no clickbait.",
 ].join("\n");
 
 export const LINE_SCHEMA = {
   type: "OBJECT",
-  properties: { lines: { type: "ARRAY", items: { type: "OBJECT", properties: { contact_id: S, line: S, fact_id: S, profile_id: S }, required: ["contact_id", "line", "fact_id", "profile_id"] } } },
+  properties: { lines: { type: "ARRAY", items: { type: "OBJECT", properties: { contact_id: S, line: S, fact_id: S, profile_id: S, subject: S }, required: ["contact_id", "line", "fact_id", "profile_id", "subject"] } } },
   required: ["lines"],
 } as const;
 
-export type LineOutcome = { ok: true; line: string; factId: string; profileId?: string; aboutText?: string } | { ok: false; message: string };
+/** A checked AI subject travels with the line, or alone when the line was dropped. */
+export type LineOutcome = ({ ok: true; line: string; factId: string; profileId?: string; aboutText?: string } | { ok: false; message: string }) & { subject?: string };
+
+const CLICKBAIT = /\b(?:you won'?t believe|urgent|last chance|act now|secret|guaranteed|free|don'?t miss|limited time|must[- ]see|shocking|revealed)\b/i;
+const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u;
+
+/**
+ * Checks an AI subject (subjects per company, 9 Dec 2026): 3–7 words,
+ * sentence case, every name or number backed by the fact, the company or
+ * About you, and the same human-style rules as the line.
+ */
+export function checkSubject(subject: string, fact: EvidenceFact | undefined, companyName: string, about: readonly EvidenceItem[] = []): string | null {
+  const t = subject.replace(/\s+/g, " ").trim();
+  const n = t ? t.split(" ").length : 0;
+  if (n < 3 || n > 7) return "The subject wasn't 3 to 7 words.";
+  if (/^(?:re|fwd?|aw|sv)\s*:/i.test(t)) return "The subject pretended to be a reply or forward.";
+  if (/\bquick question\b/i.test(t)) return "The subject said “quick question”.";
+  if (/!/.test(t) || EMOJI.test(t)) return "The subject used an exclamation mark or emoji.";
+  if (CLICKBAIT.test(t)) return "The subject read like clickbait.";
+  const evidence = `${fact?.text ?? ""}\n${fact?.quote ?? ""}\n${companyName}\n${about.map((a) => a.text).join("\n")}`;
+  const shouty = t.split(" ").filter((w) => /^\p{Lu}{4,}$/u.test(w) && !new RegExp(`\\b${w}\\b`).test(evidence));
+  if (shouty.length) return "The subject used capitals for emphasis.";
+  const words = t.split(" ").slice(1).filter((w) => /^\p{Lu}\p{Ll}/u.test(w));
+  if (words.length >= 3 && words.filter((w) => !normalizeForQuote(evidence).includes(normalizeForQuote(w))).length >= 3) return "The subject wasn't in sentence case.";
+  const bad = unsupportedTerms(t, evidence);
+  if (bad.length) return `The subject mentioned ${bad.join(", ")}, which neither the fact nor About you says.`;
+  if (HIRING.test(t) && !(fact && isOpening(fact))) return "The subject implied the company is hiring.";
+  const style = [...fillerPhrases(t), ...LINE_BANNED.filter(([re]) => re.test(t)).map(([, l]) => l)];
+  if (style.length) return `The subject used a banned phrase (${style.map((f) => `“${f}”`).join(", ")}).`;
+  return null;
+}
 
 const FIRST_PERSON = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|my|me|myself|mine)\b/;
 // Words that show nothing about what the sender did: the About you labels and generic claim words.
@@ -643,9 +674,12 @@ export async function draftPersonalLines(
         const profileId = str(e?.profile_id, 40) || undefined;
         const problem = e ? checkLine(line, fact, d.company.name, built.items, profileId) : "The AI's answer left this contact out.";
         const item = built.items.find((it) => it.id === profileId);
-        const outcome: LineOutcome = problem
-          ? { ok: false, message: problem }
-          : { ok: true, line, factId: fact!.id, ...(item ? { profileId: item.id, aboutText: item.text } : {}) };
+        const subject = str(e?.subject, 200).replace(/\s+/g, " ").trim();
+        const subjectOk = !!subject && checkSubject(subject, fact, d.company.name, built.items) === null;
+        const outcome: LineOutcome = {
+          ...(problem ? { ok: false as const, message: problem } : { ok: true as const, line, factId: fact!.id, ...(item ? { profileId: item.id, aboutText: item.text } : {}) }),
+          ...(subjectOk ? { subject } : {}),
+        };
         return { d, line, outcome };
       });
     };
@@ -674,9 +708,17 @@ export async function draftPersonalLines(
       }
       if (again.ok) {
         const second = judge(again.json);
-        judged = judged.map((j) => (j.outcome.ok ? j : (second.find((x) => x.d.id === j.d.id) ?? j)));
+        judged = judged.map((j) => {
+          if (j.outcome.ok) return j;
+          const next = second.find((x) => x.d.id === j.d.id);
+          if (!next) return j;
+          // Keep the first answer's checked subject if the rewrite has none.
+          return next.outcome.subject || !j.outcome.subject ? next : { ...next, outcome: { ...next.outcome, subject: j.outcome.subject } };
+        });
       }
-      judged = judged.map((j) => (j.outcome.ok ? j : { ...j, outcome: { ok: false, message: `Dropped after one rewrite: ${(j.outcome as { message: string }).message}` } }));
+      judged = judged.map((j) =>
+        j.outcome.ok ? j : { ...j, outcome: { ok: false, message: `Dropped after one rewrite: ${(j.outcome as { message: string }).message}`, ...(j.outcome.subject ? { subject: j.outcome.subject } : {}) } },
+      );
     }
     for (const j of judged) await opts.onResult(j.d.id, j.outcome);
   }

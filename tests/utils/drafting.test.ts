@@ -4,6 +4,7 @@ import type { Draft } from "@/utils/draftStore";
 import {
   aiFlags,
   checkLine,
+  checkSubject,
   cleanMiddle,
   draftContacts,
   draftPersonalLines,
@@ -243,6 +244,40 @@ describe("personal lines (D9)", () => {
     expect(g.prompts[0]).toContain("[a1] Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft");
     expect(g.prompts[1]).toMatch(/REWRITE: these lines failed the check/);
     expect(g.prompts[1]).toContain("It mentioned Kubernetes");
+  });
+
+  it("keeps a checked AI subject per contact, even when the line is dropped, and refuses a bad one", async () => {
+    const ds = [draft("acme.example", { mode: "template" }), draft("acme.example", { mode: "template" })];
+    useFakeGemini([
+      geminiReply({
+        lines: [
+          { contact_id: ds[0]!.id, line: "Your telemetry runs through Kafka; I built a RAG platform serving 40 teams on Kafka.", fact_id: "C1f2", profile_id: "a1", subject: "Kafka telemetry and streaming work" },
+          { contact_id: ds[1]!.id, line: "Your Kubernetes platform is great.", fact_id: "C1f1", profile_id: "none", subject: "Quick question about Kafka!" },
+        ],
+      }),
+      geminiReply({ lines: [{ contact_id: ds[1]!.id, line: "Your Kubernetes platform is great.", fact_id: "C1f1", profile_id: "none", subject: "Your warehouse robots and telemetry" }] }),
+    ]);
+    const out: [boolean, string | undefined][] = [];
+    await draftPersonalLines(KEY, ds, CTX, { onResult: (_id, o) => void out.push([o.ok, o.subject]) });
+    expect(out).toEqual([
+      [true, "Kafka telemetry and streaming work"],
+      [false, "Your warehouse robots and telemetry"],
+    ]);
+  });
+
+  it("checks AI subjects: 3–7 words, sentence case, honest, no tricks", () => {
+    const fact = { id: "C1f2", kind: "technology" as const, text: "Streams telemetry through Kafka.", label: "confirmed" as const, origin: "research" as const };
+    expect(checkSubject("Kafka telemetry at Acme", fact, "Acme")).toBeNull();
+    expect(checkSubject("Kafka", fact, "Acme")).toMatch(/3 to 7 words/);
+    expect(checkSubject("Re: Kafka telemetry at Acme", fact, "Acme")).toMatch(/reply or forward/);
+    expect(checkSubject("Quick question about your Kafka", fact, "Acme")).toMatch(/quick question/);
+    expect(checkSubject("Kafka telemetry at Acme!", fact, "Acme")).toMatch(/exclamation/);
+    expect(checkSubject("Kafka telemetry at Acme 🚀", fact, "Acme")).toMatch(/emoji/);
+    expect(checkSubject("URGENT Kafka telemetry at Acme", fact, "Acme")).toMatch(/capitals|clickbait/);
+    expect(checkSubject("Last chance on Kafka telemetry", fact, "Acme")).toMatch(/clickbait/);
+    expect(checkSubject("Kafka Telemetry Platform Streams Engineering Work", fact, "Acme")).toMatch(/sentence case/);
+    expect(checkSubject("Kafka telemetry at Acme and Google", fact, "Acme")).toMatch(/Google/);
+    expect(checkSubject("Leveraging Kafka telemetry at Acme", fact, "Acme")).toMatch(/banned phrase/);
   });
 
   it("checks claims about the sender against About you only", () => {

@@ -134,6 +134,27 @@ const TEXT_LINK = /(?<![@\w.-])(?:https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|[a-z0-9-
  * a bare word equal to one of them ("Fly.io", "Linear.app") is the company's
  * name, not a link. A scheme, "www." or a path still makes it a link.
  */
+/**
+ * The signature for a first email when links are turned off (Settings →
+ * Your email, 9 Dec 2026): every link removed, and a line left with only a
+ * label ("LinkedIn:") or nothing dropped. Follow-ups and replies keep the
+ * signature as it is.
+ */
+export function signatureWithoutLinks(signature: string): string {
+  const out: string[] = [];
+  for (const line of signature.split("\n")) {
+    if (!TEXT_LINK.test(line)) {
+      TEXT_LINK.lastIndex = 0;
+      out.push(line);
+      continue;
+    }
+    TEXT_LINK.lastIndex = 0;
+    const left = line.replace(TEXT_LINK, "").replace(/\s*[|·•,–-]\s*$/, "").replace(/^\s*[|·•,–-]\s*/, "").trim();
+    if (left && !/^[\p{L} ]{1,20}:$/u.test(left)) out.push(left);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function linksInText(text: string, names: readonly (string | null | undefined)[] = []): string[] {
   const own = new Set(names.map(bareName).filter(Boolean));
   return (text.match(TEXT_LINK) ?? [])

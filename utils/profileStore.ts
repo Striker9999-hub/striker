@@ -10,7 +10,7 @@
 import { openApp, ROUTES } from "./appNav";
 import { aboutFromProfile, restoreAbout, type AboutYou } from "./aboutYou";
 import { validateProfile, type Profile } from "./profile";
-import { restorePreferences, type Preferences } from "./preferences";
+import { restorePreferences, type Preferences, signatureWithoutLinks } from "./preferences";
 import type { ResumeSource } from "./resumeText";
 import { restoreSample, type SampleEmail } from "./sampleEmail";
 import { restoreTemplate, type EmailTemplate } from "./template";
@@ -143,6 +143,23 @@ export async function deleteTemplate(): Promise<void> {
 
 export async function loadPreferences(): Promise<Preferences | null> {
   return restorePreferences(await get(KEYS.preferences));
+}
+
+/** Settings → Your email: links in first emails (on by default). Off strips them from the signature of first emails only. */
+export const FIRST_EMAIL_LINKS_KEY = "firstEmailLinks";
+
+export async function loadFirstEmailLinks(): Promise<boolean> {
+  return (await get(FIRST_EMAIL_LINKS_KEY)) !== false;
+}
+
+export async function saveFirstEmailLinks(on: boolean): Promise<void> {
+  await browser.storage.local.set({ [FIRST_EMAIL_LINKS_KEY]: on });
+}
+
+/** The signature added to first emails, with or without its links. */
+export async function loadFirstEmailSignature(prefs: Pick<Preferences, "signature"> | null): Promise<string> {
+  const sig = prefs?.signature ?? "";
+  return (await loadFirstEmailLinks()) ? sig : signatureWithoutLinks(sig);
 }
 
 export async function savePreferences(preferences: Omit<Preferences, "savedAt">, now = new Date()): Promise<Preferences> {

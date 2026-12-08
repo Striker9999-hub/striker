@@ -531,6 +531,23 @@ Each state says why in one sentence and has the fix right there.
 | Home / side panel | Not connected | "This browser isn't connected to your sender." | **Connect your sender** (main button) |
 | Settings | Sender needs an update | the update banner, section opens by itself | **How to update** steps |
 
+### 11.2a Subjects and links in first emails (9 Dec 2026)
+
+- Each email gets its own subject. The line writer suggests one per
+  contact (3–7 words, sentence case, about the company or the one fact,
+  honest), checked like the line: no "Re:"/"Fwd:", "quick question",
+  capitals for emphasis, emojis, exclamation marks or clickbait, and every
+  name or number backed by the fact, the company or About you. A checked
+  subject is kept even when the line is dropped.
+- Without a passing AI subject, emails use your subject templates in turn
+  (Settings → Your email → Email template → Other subjects): each company
+  starts one further along and its next contact takes the next one, so
+  with {company} no two emails share a subject.
+- Review shows the subject, editable as before.
+- "Links in first emails" (on by default): off sends first emails without
+  the links in your signature (a line left as just "LinkedIn:" goes too).
+  Follow-ups and replies keep the signature as it is.
+
 ### 11.3 Send now
 
 Send now needs sender 1.8.0 or later. On an older sender the button

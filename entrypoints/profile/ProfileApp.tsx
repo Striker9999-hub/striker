@@ -40,8 +40,7 @@ import {
   saveTemplate,
   updateConfirmed,
   updateDraft,
-  type ProfileState,
-} from "@/utils/profileStore";
+  type ProfileState, loadFirstEmailLinks, saveFirstEmailLinks } from "@/utils/profileStore";
 import { analyzeSample, checkSample, EXAMPLE_SUBJECT_CHARS, SAMPLE_LIMITS, SAMPLE_WARNINGS, sampleWarnings, TONES, type Tone } from "@/utils/sampleEmail";
 import {
   checkTemplate,
@@ -106,6 +105,7 @@ export function YourEmailSections() {
       <AboutYouSection saved={about} resume={state.confirmed} onSaved={setAbout} />
       <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
       <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+      <FirstEmailLinks />
       <h3 className="group-sub">Better personal lines (optional)</h3>
       <ResumeSection state={state} onState={setState} />
       <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
@@ -788,6 +788,7 @@ const toFallbacks = (f: FallbackForm): Partial<Record<ListField, Fallback>> =>
 function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTerms: string[]; onSaved: () => void }) {
   const id = useId();
   const [subject, setSubject] = useState("");
+  const [others, setOthers] = useState("");
   const [body, setBody] = useState("");
   const [fallbacks, setFallbacks] = useState<FallbackForm>(emptyFallbacks);
   const [result, setResult] = useState<{ ok: boolean; messages: string[] } | null>(null);
@@ -796,6 +797,7 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
     void loadTemplate().then((t) => {
       if (!t) return;
       setSubject(t.subject);
+      setOthers((t.subjects ?? []).join("\n"));
       setBody(t.body);
       const f = emptyFallbacks();
       for (const k of LIST_FIELDS) {
@@ -829,6 +831,11 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
       </p>
       <label htmlFor={`${id}-subject`}>Subject template</label>
       <input id={`${id}-subject`} type="text" maxLength={TEMPLATE_LIMITS.subjectChars} value={subject} onChange={(e) => edit(() => setSubject(e.target.value))} />
+      <label htmlFor={`${id}-subjects`}>Other subjects (optional, one per line, up to {TEMPLATE_LIMITS.subjects})</label>
+      <textarea id={`${id}-subjects`} rows={3} value={others} onChange={(e) => edit(() => setOthers(e.target.value))} aria-describedby={`${id}-subjects-hint`} />
+      <p id={`${id}-subjects-hint`} className="muted">
+        Each email gets its own AI subject when one passes the checks. Otherwise these are used in turn, so no two emails share a subject. Use {"{company}"}.
+      </p>
       <label htmlFor={`${id}-body`}>Template text (greeting to closing)</label>
       <textarea id={`${id}-body`} rows={12} maxLength={TEMPLATE_LIMITS.bodyChars + 500} value={body} onChange={(e) => edit(() => setBody(e.target.value))} />
       {used.some((f) => f !== "personal_line") && (
@@ -893,13 +900,14 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
         type="button"
         className="primary"
         onClick={async () => {
-          const r = checkTemplate({ subject, body, fallbacks: toFallbacks(fallbacks) }, knownTerms);
+          const r = checkTemplate({ subject, subjects: others.split("\n"), body, fallbacks: toFallbacks(fallbacks) }, knownTerms);
           if (!r.ok) {
             setResult({ ok: false, messages: r.errors });
             return;
           }
           await saveTemplate(r.template);
           setSubject(r.template.subject);
+          setOthers((r.template.subjects ?? []).join("\n"));
           setBody(r.template.body);
           setResult({ ok: true, messages: ["Template saved."] });
           onSaved();
@@ -920,6 +928,38 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
 
 // ---------------------------------------------------------------------------
 // Preferences
+
+/** "Include links in first emails" (on by default): off sends first emails without the signature's links; follow-ups keep them. */
+function FirstEmailLinks() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    void loadFirstEmailLinks().then(setOn);
+  }, []);
+  if (on === null) return null;
+  return (
+    <Section id="links" title="Links in first emails" done summary={on ? "included" : "left out"}>
+      <label className="inline">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={async (e) => {
+            const v = e.target.checked;
+            await saveFirstEmailLinks(v);
+            setOn(v);
+            setNote(v ? "First emails include the links in your signature." : "First emails go out without the links in your signature. Follow-ups and replies keep your signature as it is.");
+          }}
+        />{" "}
+        Include links in first emails
+      </label>
+      {note && (
+        <p role="status" className="status">
+          {note}
+        </p>
+      )}
+    </Section>
+  );
+}
 
 /** The job-search fields, under "What you're looking for (optional)" (UX redesign §10.1). */
 const LOOKING_FOR = ["targetRoles", "seniority", "opportunityType", "locations", "remote", "availabilityKind", "availableFrom", "noticeWeeks"] as const;

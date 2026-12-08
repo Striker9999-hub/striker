@@ -140,3 +140,11 @@ describe("storage round trip", () => {
     expect(availabilityText({ kind: "from", date: "2027-01-15" })).toBe("Available from 2027-01-15");
   });
 });
+
+describe("first emails without links (9 Dec 2026)", () => {
+  it("removes every link from the signature and drops lines left with only a label", async () => {
+    const { signatureWithoutLinks } = await import("@/utils/preferences");
+    expect(signatureWithoutLinks("Jane Doe\nSenior Engineer\nLinkedIn: https://linkedin.com/in/jane\njane.dev | Berlin")).toBe("Jane Doe\nSenior Engineer\nBerlin");
+    expect(signatureWithoutLinks("Jane Doe")).toBe("Jane Doe");
+  });
+});

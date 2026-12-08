@@ -29,12 +29,14 @@ export type Fallback = { mode: "skip" } | { mode: "text"; text: string };
 
 export interface EmailTemplate {
   subject: string;
+  /** More subject templates, used in turn when no AI subject passes (9 Dec 2026). */
+  subjects?: string[];
   body: string;
   fallbacks: Partial<Record<ListField, Fallback>>;
   savedAt: string;
 }
 
-export const TEMPLATE_LIMITS = { subjectChars: 150, bodyChars: 5_000, fallbackChars: 60, bodyLinks: 2 } as const;
+export const TEMPLATE_LIMITS = { subjectChars: 150, bodyChars: 5_000, fallbackChars: 60, bodyLinks: 2, subjects: 5 } as const;
 
 /** Shown in the preview and used to check the filled subject. */
 export const EXAMPLE_CONTACT: ContactFields = { firstName: "Alex", lastName: "Morgan", company: "Acme Robotics", title: "Engineering Manager" };
@@ -119,10 +121,17 @@ export function noClosingWarning(lastLine: string): string {
 const LIST = "{first_name}, {last_name}, {company}, {job_title} or {personal_line}";
 
 /** Checks a template before saving. Errors block saving; warnings are shown. */
-export function checkTemplate(input: { subject: string; body: string; fallbacks?: Partial<Record<ListField, Fallback>> }, knownTerms: readonly string[] = []): TemplateCheck {
+export function checkTemplate(input: { subject: string; subjects?: readonly string[]; body: string; fallbacks?: Partial<Record<ListField, Fallback>> }, knownTerms: readonly string[] = []): TemplateCheck {
   const errors: string[] = [];
   const warnings: string[] = [];
   const subject = input.subject.replace(/\s+/g, " ").trim();
+  const subjects = [...new Set((input.subjects ?? []).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && x !== subject))].slice(0, TEMPLATE_LIMITS.subjects);
+  for (const x of subjects) {
+    const p = placeholdersIn(x);
+    if (x.length > TEMPLATE_LIMITS.subjectChars) errors.push(`The subject “${x}” is longer than ${TEMPLATE_LIMITS.subjectChars} characters.`);
+    for (const u of p.unknown) errors.push(`${u} in “${x}” isn't a placeholder Striker can fill. Use ${LIST}.`);
+    if (p.fields.includes("personal_line")) errors.push("{personal_line} can't go in a subject.");
+  }
   const body = input.body.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
   if (!subject) errors.push("Write a subject.");
@@ -156,7 +165,7 @@ export function checkTemplate(input: { subject: string; body: string; fallbacks?
   }
 
   const fallbacks: Partial<Record<ListField, Fallback>> = {};
-  const used = new Set([...inSubject.fields, ...inBody.fields]);
+  const used = new Set([...inSubject.fields, ...inBody.fields, ...subjects.flatMap((x) => placeholdersIn(x).fields)]);
   for (const field of LIST_FIELDS) {
     if (!used.has(field)) continue;
     const fb = input.fallbacks?.[field] ?? { mode: "skip" };
@@ -169,7 +178,7 @@ export function checkTemplate(input: { subject: string; body: string; fallbacks?
     } else fallbacks[field] = { mode: "skip" };
   }
 
-  return errors.length ? { ok: false, errors, warnings } : { ok: true, template: { subject, body, fallbacks }, warnings };
+  return errors.length ? { ok: false, errors, warnings } : { ok: true, template: { subject, ...(subjects.length ? { subjects } : {}), body, fallbacks }, warnings };
 }
 
 /** Stored value → EmailTemplate, or null when it no longer passes the checks. */
@@ -185,7 +194,7 @@ export function restoreTemplate(raw: unknown): EmailTemplate | null {
       fallbacks[k as ListField] = fb.mode === "text" && typeof fb.text === "string" ? { mode: "text", text: fb.text } : { mode: "skip" };
     }
   }
-  const r = checkTemplate({ subject: v.subject, body: v.body, fallbacks });
+  const r = checkTemplate({ subject: v.subject, subjects: Array.isArray(v.subjects) ? v.subjects.filter((x): x is string => typeof x === "string") : [], body: v.body, fallbacks });
   if (!r.ok) return null;
   return { ...r.template, savedAt: typeof v.savedAt === "string" ? v.savedAt : "" };
 }

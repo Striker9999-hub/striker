@@ -27,7 +27,7 @@ import {
 } from "@/utils/draftStore";
 import type { EmailFlag } from "@/utils/emailAssembly";
 import { contactPositions } from "@/utils/listOrder";
-import { loadConfirmedProfile, loadPreferences, loadReadiness, loadTemplate } from "@/utils/profileStore";
+import { loadConfirmedProfile, loadFirstEmailSignature, loadPreferences, loadReadiness, loadTemplate } from "@/utils/profileStore";
 import { loadGeminiKey } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
 import { emptyReviewReasons } from "@/utils/reviewSummary";
@@ -51,7 +51,7 @@ async function load(): Promise<Data> {
   return {
     batch,
     sender: prefs?.yourName ?? "You",
-    signature: prefs?.signature ?? "",
+    signature: await loadFirstEmailSignature(prefs),
     optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,
     knownTerms: (profile?.skills ?? []).map((k) => k.name),
     template,
