@@ -607,7 +607,7 @@ function downloadCsv(rows: string[][], fileName: string) {
 
 /**
  * The next step after importing or opening a list: a new campaign with only
- * this list ticked, opened on step 2 (Prepare). While another campaign is in
+ * this list ticked, opened on step 2 (Write). While another campaign is in
  * preparation, it opens that one instead, since only one is prepared at a time.
  */
 export function StartCampaignButton({ listId }: { listId: string }) {

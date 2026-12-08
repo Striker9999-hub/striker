@@ -147,7 +147,7 @@ export function ReviewStep() {
 
   if (!data) return <p aria-busy="true">Loading…</p>;
   if (!batch || drafts.length === 0) {
-    return <EmptyState title="Nothing to review yet." text="Prepare the campaign's emails first." action={<a className="btn primary" href={`#${ROUTES.current("write")}`}>Go to Prepare</a>} />;
+    return <EmptyState title="Nothing to review yet." text="Write the campaign's emails first." action={<a className="btn primary" href={`#${ROUTES.current("write")}`}>Go to Write</a>} />;
   }
 
   const approved = drafts.filter(isApproved).length;
