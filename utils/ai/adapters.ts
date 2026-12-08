@@ -10,7 +10,7 @@
  * patterns and mapped to fixed messages. Requests go only to allow-listed
  * hosts (§17.3).
  */
-import { isAllowedApiUrl, isApprovedOpenRouterModel, presetById, type PresetId, type ProviderPreset } from "@/shared/aiProviders";
+import { baseUrlFor, isAllowedApiUrl, isApprovedOpenRouterModel, presetById, type PresetId, type ProviderPreset } from "@/shared/aiProviders";
 import { chooseModel, type ModelTier } from "../gemini";
 import { hasUnusualKeyCharacters } from "../settings";
 import { classifyHttp, errorMessage, type AiErrorClass } from "./errors";
@@ -33,6 +33,8 @@ export interface ProviderConfig {
   key: string;
   /** The model to use; Gemini "auto" picks the newest stable Flash. */
   model: string;
+  /** Cloudflare: the account ID (32 hex characters) that goes in the API path. */
+  accountId?: string;
 }
 
 export interface AiCallRequest {
@@ -87,11 +89,14 @@ async function networkClass(url: string): Promise<AiErrorClass> {
   }
 }
 
+/** The preset with this user's base URL; baseUrl is "" when a needed account ID isn't valid. */
 function presetOf(cfg: ProviderConfig): ProviderPreset {
   const p = presetById(cfg.id);
   if (!p) throw new Error(`Unknown AI provider ${cfg.id}`);
-  return p;
+  return { ...p, baseUrl: baseUrlFor(p, cfg.accountId) ?? "" };
 }
+
+const hostOf = (p: ProviderPreset) => p.siteAccessHost ?? (p.baseUrl ? new URL(p.baseUrl).hostname : p.label);
 
 const cleanKey = (key: string) => key.trim();
 
@@ -215,11 +220,11 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   const done = (r: { json: unknown } | { cls: AiErrorClass; retryAfterMs?: number }): AiCallResult => {
     const ms = aiTransport.now() - started;
     if ("json" in r) return { ok: true, json: r.json, model, ms };
-    const out: AiCallResult = { ok: false, cls: r.cls, message: errorMessage(r.cls, p.label, { host: new URL(p.baseUrl).hostname, model }), model, ms };
+    const out: AiCallResult = { ok: false, cls: r.cls, message: errorMessage(r.cls, p.label, { host: hostOf(p), model }), model, ms };
     if (r.retryAfterMs !== undefined) out.retryAfterMs = r.retryAfterMs;
     return out;
   };
-  if (key === "" || hasUnusualKeyCharacters(key)) return done({ cls: "bad_key" });
+  if (key === "" || hasUnusualKeyCharacters(key) || !p.baseUrl) return done({ cls: "bad_key" });
   if (p.id === "openrouter" && !isApprovedOpenRouterModel(model)) return done({ cls: "model_gone" });
   // Gemini "auto" on the full Flash tier: when the newest Flash is overloaded or hangs (seen 8 Dec 2026), drop to Flash-Lite once.
   let liteFallback = p.kind === "gemini" && model === "auto" && (req.tier ?? "flash") === "flash";
@@ -276,21 +281,25 @@ export type ListResult = { ok: true; models: string[] } | { ok: false; cls: AiEr
 export async function listModels(cfg: ProviderConfig): Promise<ListResult> {
   const p = presetOf(cfg);
   const key = cleanKey(cfg.key);
-  const fail = (cls: AiErrorClass): ListResult => ({ ok: false, cls, message: errorMessage(cls, p.label, { host: new URL(p.baseUrl).hostname }) });
-  if (key === "" || hasUnusualKeyCharacters(key)) return fail("bad_key");
-  const url = p.kind === "gemini" ? `${p.baseUrl}/models?pageSize=1000` : `${p.baseUrl}/models`;
+  const fail = (cls: AiErrorClass): ListResult => ({ ok: false, cls, message: errorMessage(cls, p.label, { host: hostOf(p) }) });
+  if (key === "" || hasUnusualKeyCharacters(key) || !p.baseUrl) return fail("bad_key");
+  // Cloudflare lists its models in its own API, beside the OpenAI-compatible one.
+  const url =
+    p.kind === "gemini" ? `${p.baseUrl}/models?pageSize=1000` : p.id === "cloudflare" ? `${p.baseUrl.replace(/\/ai\/v1$/, "")}/ai/models/search?task=Text%20Generation&per_page=100` : `${p.baseUrl}/models`;
   const headers: Record<string, string> = p.kind === "gemini" ? { "x-goog-api-key": key } : p.kind === "anthropic" ? anthropicHeaders(key) : { authorization: `Bearer ${key}` };
   const res = await fetchWithTimeout(url, { method: "GET", headers }, LIST_TIMEOUT_MS);
   if (res === "timeout") return fail("timeout");
   if (res === "error") return fail(await networkClass(url));
   if (!res.ok) return fail(classifyHttp(res.status, await res.text().catch(() => ""), res.headers).cls);
-  const body = (await res.json().catch(() => null)) as { models?: { name?: unknown; supportedGenerationMethods?: unknown }[]; data?: { id?: unknown }[] } | null;
+  const body = (await res.json().catch(() => null)) as { models?: { name?: unknown; supportedGenerationMethods?: unknown }[]; data?: { id?: unknown }[]; result?: { name?: unknown }[] } | null;
   if (!body) return fail("unreadable");
   let models: string[];
   if (p.kind === "gemini") {
     models = (body.models ?? [])
       .filter((m) => typeof m.name === "string" && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
       .map((m) => m.name as string);
+  } else if (p.id === "cloudflare") {
+    models = (body.result ?? []).map((m) => m.name).filter((n): n is string => typeof n === "string");
   } else {
     models = (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
     if (p.id === "openrouter") models = models.filter(isApprovedOpenRouterModel);

@@ -147,6 +147,30 @@ describe("OpenAI-compatible adapter", () => {
   });
 });
 
+describe("Cloudflare Workers AI", () => {
+  const ID = "0123456789abcdef0123456789abcdef";
+  const cf: ProviderConfig = { id: "cloudflare", key: "cf-token", model: "@cf/openai/gpt-oss-120b", accountId: ID };
+  it("calls the account's OpenAI-compatible endpoint with a Bearer token", async () => {
+    serve(chat('{"facts":[]}'));
+    expect(await callProvider(cf, REQ)).toMatchObject({ ok: true });
+    expect(calls[0]!.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ID}/ai/v1/chat/completions`);
+    expect(calls[0]!.init!.headers).toMatchObject({ authorization: "Bearer cf-token" });
+    expect(calls[0]!.body!.response_format).toBeUndefined();
+  });
+  it("an invalid account ID sends nothing", async () => {
+    serve(chat("{}"));
+    for (const accountId of [undefined, "", "evil.example/x", "0123"]) expect(await callProvider({ ...cf, accountId }, REQ)).toMatchObject({ ok: false, cls: "bad_key" });
+    expect(calls).toHaveLength(0);
+  });
+  it("lists text models from its own API, and a paid-only model (403, 5035) means switch model, not disable", async () => {
+    serve(json(200, { result: [{ name: "@cf/openai/gpt-oss-120b" }, { name: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }] }));
+    expect(await listModels(cf)).toEqual({ ok: true, models: ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"] });
+    expect(calls[0]!.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ID}/ai/models/search?task=Text%20Generation&per_page=100`);
+    serve(json(403, { errors: [{ code: 5035, message: "This model requires the Workers Paid plan" }] }));
+    expect(await callProvider(cf, REQ)).toMatchObject({ ok: false, cls: "model_gone" });
+  });
+});
+
 describe("Anthropic adapter", () => {
   it("sends the browser-access header and reads text blocks", async () => {
     serve(json(200, { stop_reason: "end_turn", content: [{ type: "text", text: '{"facts":["a"]}' }] }));

@@ -16,7 +16,7 @@
  */
 
 export type AiProviderKind = "gemini" | "openai-compatible" | "anthropic";
-export type PresetId = "gemini" | "groq" | "openrouter" | "mistral" | "cerebras" | "openai" | "anthropic" | "gemini-paid";
+export type PresetId = "gemini" | "groq" | "openrouter" | "mistral" | "cloudflare" | "cerebras" | "openai" | "anthropic" | "gemini-paid";
 export type AiJob = "reader" | "checker" | "writer";
 export type ProviderTier = "free" | "paid";
 
@@ -39,8 +39,18 @@ export interface ProviderPreset {
   label: string;
   kind: AiProviderKind;
   tier: ProviderTier;
-  /** The API base (…/v1); its host must be in ALLOWED_API_HOSTS. */
+  /**
+   * The API base (…/v1); its host must be in ALLOWED_API_HOSTS. Cloudflare's
+   * contains "{account_id}", filled from the user's validated account ID.
+   */
   baseUrl: string;
+  /** Needs the user's account ID (Cloudflare: 32 hex characters), never a typed address. */
+  needsAccountId?: true;
+  /**
+   * The API doesn't send CORS headers: Striker asks for optional site access
+   * to this host from the click that adds the provider (FR11).
+   */
+  siteAccessHost?: string;
   /** Used when the user doesn't choose one. Gemini: "auto" picks the newest stable Flash. */
   defaultModel: string;
   /** Good choices, best first; the closest-model switch prefers these. */
@@ -102,6 +112,7 @@ export const ALLOWED_API_HOSTS: readonly string[] = [
   "openrouter.ai",
   "api.mistral.ai",
   "api.cerebras.ai",
+  "api.cloudflare.com",
   "api.openai.com",
   "api.anthropic.com",
 ];
@@ -113,6 +124,21 @@ export const OPENROUTER_APPROVED_LABS: readonly string[] = ["google", "meta-llam
 export function isApprovedOpenRouterModel(id: string): boolean {
   const slash = id.indexOf("/");
   return slash > 0 && id.endsWith(":free") && OPENROUTER_APPROVED_LABS.includes(id.slice(0, slash).toLowerCase());
+}
+
+/** A Cloudflare account ID: exactly 32 hexadecimal characters. */
+export const ACCOUNT_ID = /^[0-9a-f]{32}$/;
+
+export function cleanAccountId(v: string): string | null {
+  const t = v.trim().toLowerCase();
+  return ACCOUNT_ID.test(t) ? t : null;
+}
+
+/** The preset's base URL for this user, or null when it needs an account ID that isn't valid. */
+export function baseUrlFor(p: Pick<ProviderPreset, "baseUrl" | "needsAccountId">, accountId?: string): string | null {
+  if (!p.needsAccountId) return p.baseUrl;
+  const id = cleanAccountId(accountId ?? "");
+  return id ? p.baseUrl.replace("{account_id}", id) : null;
 }
 
 /** Is this an https URL on an allowed API host? (No URL class here: shared code also runs in Apps Script.) */
@@ -239,6 +265,42 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     ...UNMEASURED,
     checkedOn: "2026-12-08",
     verified: DESK_CHECK,
+  },
+  {
+    id: "cloudflare",
+    label: "Cloudflare Workers AI",
+    kind: "openai-compatible",
+    tier: "free",
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    needsAccountId: true,
+    siteAccessHost: "api.cloudflare.com",
+    defaultModel: "@cf/openai/gpt-oss-120b",
+    models: ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-20b"],
+    keyUrl: "https://dash.cloudflare.com/profile/api-tokens",
+    pricingUrl: "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+    privacyUrl: "https://developers.cloudflare.com/workers-ai/platform/data-usage/",
+    freeLimit: "Free: 10,000 Neurons a day at no charge, reset at 00:00 UTC; up to 300 text requests a minute. Some models need a paid plan.",
+    cardNeeded: false,
+    privacy: "Cloudflare says it doesn't use what you send to Workers AI to train models, and doesn't keep inputs or outputs after answering.",
+    trainsOnFreeInputs: false,
+    sources: [
+      { claim: "10,000 Neurons a day free, reset 00:00 UTC; some models need a paid billing method", url: "https://developers.cloudflare.com/workers-ai/platform/pricing/", checkedOn: "2026-12-08" },
+      { claim: "Text generation: 300 requests a minute", url: "https://developers.cloudflare.com/workers-ai/platform/limits/", checkedOn: "2026-12-08" },
+      { claim: "No training on Customer Content; zero data retention for standard requests", url: "https://developers.cloudflare.com/workers-ai/platform/data-usage/", checkedOn: "2026-12-08" },
+      { claim: "OpenAI-compatible endpoint …/accounts/{account_id}/ai/v1 with a Bearer API token", url: "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/", checkedOn: "2026-12-08" },
+    ],
+    steps: [
+      "Sign in at dash.cloudflare.com (a free account is enough).",
+      "Copy your Account ID (32 characters) from the Workers AI page or your account home.",
+      "Under My Profile → API Tokens, create a token with the \"Workers AI\" template.",
+      "Paste the account ID and token into Striker, then allow access to api.cloudflare.com when Chrome asks.",
+    ],
+    concurrency: 2,
+    spacingMs: 1_000,
+    jsonMode: false,
+    ...UNMEASURED,
+    checkedOn: "2026-12-08",
+    verified: { by: "Claude (docs check), approved by the user", on: "2026-12-08", testSet: "pending" },
   },
   // ---- Paid (opt-in; Striker reminds the user to set a spending limit) ----
   {

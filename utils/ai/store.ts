@@ -7,7 +7,7 @@
  * existing research and drafting code read it there); its provider entry
  * holds only the model and on/off switch.
  */
-import { AI_PRESETS, presetById, type PresetId } from "@/shared/aiProviders";
+import { AI_PRESETS, cleanAccountId, presetById, type PresetId } from "@/shared/aiProviders";
 import { geminiApiKeyItem } from "../settings";
 import type { AiErrorClass } from "./errors";
 import { afterFailure, afterSuccess, reenabled, type ProviderHealth } from "./health";
@@ -19,6 +19,8 @@ export interface StoredProvider {
   key: string;
   model: string;
   enabled: boolean;
+  /** Cloudflare: the account ID (validated, 32 hex characters). */
+  accountId?: string;
   /** Paid providers: the user confirmed the spending-limit reminder (§16.5). */
   spendingLimitAcknowledged?: true;
   /** Mistral's free plan: the user confirmed they turned off training (§17.5); allows the Writer job. */
@@ -46,6 +48,7 @@ export async function loadProviders(): Promise<ProviderSetup[]> {
     const key = usesGeminiKeyItem(s.id) ? geminiKey.trim() : s.key;
     if (key === "") continue;
     const setup: ProviderSetup = { id: s.id, key, model: s.model, enabled: s.enabled };
+    if (s.accountId) setup.accountId = s.accountId;
     if (s.spendingLimitAcknowledged) setup.spendingLimitAcknowledged = true;
     if (s.trainingOptOutConfirmed) setup.trainingOptOutConfirmed = true;
     out.push(setup);
@@ -60,6 +63,11 @@ export async function saveProvider(p: ProviderSetup): Promise<void> {
   const stored = (await aiProvidersItem.getValue()).filter((s) => s.id !== p.id);
   const entry: StoredProvider = { id: p.id, key: usesGeminiKeyItem(p.id) ? "" : p.key.trim(), model: p.model, enabled: p.enabled };
   if (p.spendingLimitAcknowledged) entry.spendingLimitAcknowledged = true;
+  if (presetById(p.id)!.needsAccountId) {
+    const id = cleanAccountId(p.accountId ?? "");
+    if (!id) throw new Error("The account ID must be 32 letters a–f and digits.");
+    entry.accountId = id;
+  }
   if (p.trainingOptOutConfirmed) entry.trainingOptOutConfirmed = true;
   if (usesGeminiKeyItem(p.id)) await geminiApiKeyItem.setValue(p.key.trim());
   await aiProvidersItem.setValue([...stored, entry]);

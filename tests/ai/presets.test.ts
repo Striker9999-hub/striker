@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   AI_PRESETS,
   ALLOWED_API_HOSTS,
+  baseUrlFor,
   canDoJob,
+  cleanAccountId,
   presetById,
   FREE_PRESETS,
   isAllowedApiUrl,
@@ -14,7 +16,7 @@ import {
 
 describe("AI provider presets (§17)", () => {
   it("only verified free and paid providers; no custom provider", () => {
-    expect(FREE_PRESETS.map((p) => p.id)).toEqual(["gemini", "groq", "mistral", "openrouter"]);
+    expect(FREE_PRESETS.map((p) => p.id)).toEqual(["gemini", "groq", "mistral", "openrouter", "cloudflare"]);
     expect(PAID_PRESETS.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini-paid", "cerebras"]);
     expect(AI_PRESETS.some((p) => (p.id as string) === "other")).toBe(false);
     expect(FREE_PRESETS.every((p) => !p.cardNeeded && !spendsMoney(p))).toBe(true);
@@ -94,6 +96,27 @@ describe("AI provider presets (§17)", () => {
     expect(isApprovedOpenRouterModel("openrouter/free")).toBe(false);
     expect(isApprovedOpenRouterModel("meta-llama/llama-3.3-70b-instruct")).toBe(false); // paid variant
     expect(isApprovedOpenRouterModel("someone/model:free")).toBe(false);
+  });
+
+  it("Cloudflare: free, any job, account ID validated, site access asked for its API host", () => {
+    const cf = presetById("cloudflare")!;
+    expect(cf.tier).toBe("free");
+    expect(cf.trainsOnFreeInputs).toBe(false);
+    expect(canDoJob(cf, "writer", {})).toBe(true);
+    expect(cf.siteAccessHost).toBe("api.cloudflare.com");
+    expect(cf.sources.map((s) => s.url)).toEqual([
+      "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "https://developers.cloudflare.com/workers-ai/platform/limits/",
+      "https://developers.cloudflare.com/workers-ai/platform/data-usage/",
+      "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/",
+    ]);
+    const ID = "0123456789abcdef0123456789ABCDEF";
+    expect(cleanAccountId(` ${ID} `)).toBe(ID.toLowerCase());
+    for (const bad of ["", "0123", `${ID}0`, "0123456789abcdef0123456789abcdeg", "../../evil", "https://evil.example/"]) expect(cleanAccountId(bad), bad).toBeNull();
+    expect(baseUrlFor(cf, ID)).toBe(`https://api.cloudflare.com/client/v4/accounts/${ID.toLowerCase()}/ai/v1`);
+    expect(baseUrlFor(cf, "evil.example/x")).toBeNull();
+    expect(isAllowedApiUrl(baseUrlFor(cf, ID)!)).toBe(true);
+    expect(baseUrlFor(presetById("groq")!, "anything")).toBe("https://api.groq.com/openai/v1");
   });
 
   it("allowed hosts are fixed: no http, other hosts or credentials in URLs", () => {

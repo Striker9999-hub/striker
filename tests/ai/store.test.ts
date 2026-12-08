@@ -32,6 +32,12 @@ describe("AI provider store", () => {
     expect((await loadProviders())[0]!.trainingOptOutConfirmed).toBe(true);
   });
 
+  it("Cloudflare needs a valid account ID, stored lowercased", async () => {
+    await expect(saveProvider({ id: "cloudflare", key: "t", model: "@cf/openai/gpt-oss-120b", enabled: true, accountId: "nope" })).rejects.toThrow(/32/);
+    await saveProvider({ id: "cloudflare", key: "t", model: "@cf/openai/gpt-oss-120b", enabled: true, accountId: "0123456789ABCDEF0123456789abcdef" });
+    expect((await loadProviders())[0]!.accountId).toBe("0123456789abcdef0123456789abcdef");
+  });
+
   it("records failures, successes and model changes", async () => {
     await saveProvider({ id: "groq", key: "k", model: "old", enabled: true });
     await recordFailure("groq", { cls: "outage" }, 1000);

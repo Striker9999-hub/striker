@@ -760,6 +760,7 @@ Until point 5 is measured the entry says "verified: pending test set" and
   - Google Gemini (free tier);
   - Groq;
   - Mistral (its free "Experiment" plan; see §17.5 for training);
+  - Cloudflare Workers AI (added 8 Dec 2026, §17.7);
   - OpenRouter, **free models only, and only from approved labs**:
     Google, Meta, Mistral, Qwen, DeepSeek (the `:free` variants of their
     models; the random `openrouter/free` router is not used, because it
@@ -879,3 +880,21 @@ Checked against §17.1 on the providers' own pages (checked on
     (a fixed host with a validated 32-character ID in the path, not a
     free-form URL). That is a design decision for the user, so it is not
     added until decided.
+
+### 17.7 Cloudflare Workers AI added (decided 8 Dec 2026)
+
+- In the free list, and it may take **any job, the Writer included** (no
+  training, no retention).
+- **Site access on click:** adding it asks Chrome for optional access to
+  `api.cloudflare.com` from that click (`siteAccessHost`, FR11); without
+  it the provider can't be saved. Permissions stay `storage` +
+  `sidePanel`.
+- **Account ID, never an address:** the user types only the 32-character
+  hex account ID (`cleanAccountId`); the base URL is the fixed
+  `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1`.
+  An invalid ID sends nothing.
+- A model that needs Cloudflare's paid plan answers 403 (error 5035): that
+  switches to the closest free model instead of turning Cloudflare off.
+- Sources (checked 2026-12-08): pricing, limits, data usage and OpenAI
+  compatibility pages listed in §17.6. Test set: pending (bench needs
+  `STRIKER_AI_CLOUDFLARE_KEY` and `STRIKER_AI_CLOUDFLARE_ACCOUNT_ID`).

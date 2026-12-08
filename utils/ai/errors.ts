@@ -101,6 +101,7 @@ const DAILY = /per[ _-]?day|daily|tokens per day|requests per day|\bTPD\b|\bRPD\
 const MODEL_GONE = /model[^\n]{0,80}?(?:not found|does not exist|doesn't exist|decommissioned|deprecated|retired|no longer (?:supported|available)|not available)|model_not_found|model_decommissioned|unknown model|invalid model|no such model|NOT_FOUND/i;
 /** A limit message (Groq's 429/413 bodies also link the billing page: "Need more tokens? Upgrade…"). */
 const RATE = /rate limit|too many requests|try again in|tokens per (?:minute|day)|requests per (?:minute|day)|\b[TR]P[MD]\b|request too large/i;
+const PAID_MODEL = /\b5035\b|requires? (?:the )?Workers Paid|paid (?:plan|billing method) (?:is )?required for this model/i;
 const BAD_KEY = /API_KEY_INVALID|API key not valid|invalid[_ ]api[_ ]key|incorrect api key|invalid x-api-key|authentication|unauthori[sz]ed|expired/i;
 
 /** Milliseconds from a Retry-After header (seconds or an HTTP date) or Groq's "2m59.5s" reset headers. */
@@ -129,6 +130,8 @@ export function classifyHttp(status: number, body: string, headers?: Pick<Header
   // A request bigger than the provider's per-minute token limit never fits: next provider (or a smaller request).
   if (status === 413) return { cls: "unreadable" };
   if (status === 429 && RATE.test(body)) return DAILY.test(body) ? withWait("quota_today") : withWait("rate_limited");
+  // Cloudflare: a model that needs the paid plan answers 403 (internal error 5035) on the free plan; switch model, keep the provider.
+  if (status === 403 && PAID_MODEL.test(body)) return { cls: "model_gone" };
   if ([400, 403, 429].includes(status) && PAYMENT.test(body)) return { cls: "payment" };
   if (status === 401) return { cls: "bad_key" };
   if (status === 403) return MODEL_GONE.test(body) && !BAD_KEY.test(body) ? { cls: "model_gone" } : { cls: "bad_key" };

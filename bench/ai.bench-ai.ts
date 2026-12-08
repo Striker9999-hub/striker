@@ -6,7 +6,8 @@
  * - Each site is read once and cached in bench/pages.local.json, so every
  *   provider sees exactly the same pages (delete the file to re-read).
  * - Providers: every STRIKER_AI_<ID>_KEY in .env.test (GEMINI, GROQ,
- *   MISTRAL, CEREBRAS, OPENROUTER, OPENAI, ANTHROPIC, GEMINI_PAID). Keys are
+ *   MISTRAL, CLOUDFLARE (+ STRIKER_AI_CLOUDFLARE_ACCOUNT_ID), CEREBRAS,
+ *   OPENROUTER, OPENAI, ANTHROPIC, GEMINI_PAID). Keys are
  *   never printed. Limit with STRIKER_BENCH_PROVIDERS=groq,gemini.
  * - Records per provider and company: confirmed facts, kept facts,
  *   invented facts (dropped by the quote checks), the personal line and
@@ -71,7 +72,9 @@ function providers(env: Record<string, string>): ProviderConfig[] {
   for (const p of AI_PRESETS) {
     const key = env[`STRIKER_AI_${p.id.toUpperCase().replace(/-/g, "_")}_KEY`];
     if (!key || (only && !only.includes(p.id))) continue;
-    out.push({ id: p.id, key, model: env[`STRIKER_AI_${p.id.toUpperCase().replace(/-/g, "_")}_MODEL`] || p.defaultModel });
+    const cfg: ProviderConfig = { id: p.id, key, model: env[`STRIKER_AI_${p.id.toUpperCase().replace(/-/g, "_")}_MODEL`] || p.defaultModel };
+    if (p.needsAccountId) cfg.accountId = env[`STRIKER_AI_${p.id.toUpperCase()}_ACCOUNT_ID`] ?? "";
+    out.push(cfg);
   }
   return out;
 }
