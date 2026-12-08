@@ -442,3 +442,9 @@ button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-
 .review-actions > button { margin: 0; }
 .details-panel h4 { margin: var(--space-3) 0 var(--space-1); }
 .test-send { margin: var(--space-2) 0 0; }
+/* Write: companies with a live status (UX redesign §11.1). */
+.write-controls { margin-top: var(--space-2); }
+.write-controls button { margin: 0; }
+.write-list { margin-top: var(--space-4); }
+.write-list .row-actions { display: inline-flex; gap: var(--space-1); }
+.write-list .row-actions button { margin: 0; }

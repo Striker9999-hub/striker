@@ -1,59 +1,49 @@
 /**
- * Campaign step 2 (M9 §4, U4): one button researches the companies that
- * need it (looking for missing websites too), then drafts every email (AI or
- * template, by the existing routing). Same budget, stop and resume as the
- * Research and Drafts pages; their details stay one click away.
+ * Campaign step 2, Write (UX redesign §11.1): research each company, then
+ * write each email (your template with a personal line, or the existing
+ * routing). The screen is the list of companies with one plain live status
+ * each (Waiting → Reading website → Checking facts → Writing → Ready, or "No
+ * facts found: template used"), overall progress with time left, Pause /
+ * Resume / Cancel, and per company Retry / Use template / Skip on problems.
+ * Finished emails can be reviewed while the rest are written. It ends with a
+ * plain summary.
  */
-import { Section, SectionGroup } from "@/components/Section";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Chip, Icon, ProgressBar, StepFooter, type ChipTone, type StepNext } from "@/components/ui";
+import { useConfirm } from "@/components/Dialog";
+import { Chip, ProgressBar, StepFooter, type StepNext } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findTarget, isUndrafted, wantsResearch } from "@/utils/campaignPlan";
+import { setSelected } from "@/utils/contacts";
 import { runDrafting, toDraft } from "@/utils/draftRun";
-import { newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, type DraftBatch } from "@/utils/draftStore";
+import { newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, skipDraft, switchToTemplate, updateBatchDraft, type Draft, type DraftBatch } from "@/utils/draftStore";
 import { openProfilePage } from "@/utils/profileStore";
 import { runResearch, type RunEvent, type RunStage } from "@/utils/researchRun";
 import type { ResearchCompany } from "@/utils/researchDomains";
-import { STATUS_LABELS } from "@/utils/researchStore";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
 import { awaitingConfirmation, confirmFound, findWebsites, targetDomains } from "@/utils/websiteFinder";
+import { companyStatus, timeLeft, writeSummary, type WriteStatus } from "@/utils/writeProgress";
 import { included, loadCampaignData, plural, routedContacts, type CampaignData } from "./campaignData";
 
 type Phase = "idle" | "research" | "draft";
 type Message = { ok: boolean; text: string };
+type Stop = "pause" | "cancel" | null;
 
-const STAGE: Record<RunStage, [ChipTone, string]> = {
-  finding: ["blue", "Looking for website"],
-  reading: ["blue", "Reading website"],
-  summarising: ["blue", "Summarising"],
-  done: ["green", "Researched"],
-  held: ["yellow", "Held: check it"],
-  none: ["gray", "Nothing found"],
-  failed: ["red", "Failed"],
-  not_done: ["gray", "Not done"],
-  found: ["yellow", "Website found"],
-  template: ["gray", "Template"],
-};
 const FINISHED = new Set<RunStage>(["done", "held", "none", "failed", "not_done", "found", "template"]);
-const SHORT_LIST = 8;
 
 /** Companies still without research that would otherwise be left out. */
 const waitingCompanies = (d: CampaignData) => d.routed.filter((rc) => rc.contacts.some((c) => c.route.kind === "left_out" && c.route.reason === "not_researched")).map((rc) => rc.company);
-
-function companyChip(c: ResearchCompany, d: CampaignData, ev: RunEvent | undefined): [ChipTone, string] {
-  if (ev) return STAGE[ev.stage];
-  if (!c.domain) return awaitingConfirmation(d.finds[c.key]) ? ["yellow", "Website found"] : ["gray", "Template (no website)"];
-  const rec = currentRecord(c, d.records[c.key]);
-  if (!rec?.researchedAt) return ["gray", "To research"];
-  return [rec.status === "ready" ? "green" : rec.status === "failed" ? "red" : rec.status === "held" ? "yellow" : "gray", STATUS_LABELS[rec.status]];
-}
 
 export function PrepareStep() {
   const [data, setData] = useState<CampaignData | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [events, setEvents] = useState<Map<string, RunEvent>>(new Map());
   const [message, setMessage] = useState<Message | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [run, setRun] = useState<{ at: number; doneBefore: number; total: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [ask, confirmDialog] = useConfirm();
   const cancel = useRef(false);
+  const stop = useRef<Stop>(null);
   const refresh = useCallback(async () => {
     const d = await loadCampaignData();
     setData(d);
@@ -62,12 +52,17 @@ export function PrepareStep() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(() => {
+    if (phase === "idle") return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [phase]);
   if (!data) return <p aria-busy="true">Loading…</p>;
 
-  const now = new Date();
+  const today = new Date();
   /** Companies the user sent to the template (or the setting did): not researched (D4). */
   const templated = new Set(data.routed.filter((rc) => rc.contacts.some((c) => c.route.kind === "template" && c.route.reason === "not_researched")).map((rc) => rc.company.key));
-  const toResearch = data.batch ? [] : data.companies.filter((c) => !templated.has(c.key) && canTick(c, currentRecord(c, data.records[c.key])) && wantsResearch(c, currentRecord(c, data.records[c.key]), data.finds[c.key], now));
+  const toResearch = data.batch ? [] : data.companies.filter((c) => !templated.has(c.key) && canTick(c, currentRecord(c, data.records[c.key])) && wantsResearch(c, currentRecord(c, data.records[c.key]), data.finds[c.key], today));
   const research = data.key ? toResearch.filter((c) => !!c.domain) : [];
   const find = toResearch.filter((c) => !c.domain);
   const possible = routedContacts(data).filter((c) => c.route.kind !== "left_out" || c.route.reason === "not_researched").length;
@@ -77,14 +72,28 @@ export function PrepareStep() {
   const blocked = !data.batch && !data.key && waiting.length > 0;
   const undrafted = data.batch ? data.batch.drafts.filter(isUndrafted).length : 0;
   const canDraft = !!data.batch && toDraft(data.batch).length > 0 && !!data.key && data.readiness.ready;
-  const found = data.companies.filter((c) => !c.domain && awaitingConfirmation(data.finds[c.key]));
+  const running = phase !== "idle";
+  const stoppedHere = () => (stop.current ? stop.current : null);
+
+  /** After a run: Pause shows Resume; Cancel and normal ends show what happened. */
+  const finish = (text: string, ok: boolean) => {
+    const s = stoppedHere();
+    stop.current = null;
+    setRun(null);
+    if (s === "pause") {
+      setPaused(true);
+      setMessage(null);
+      return;
+    }
+    setMessage({ ok, text: s === "cancel" ? `Cancelled. ${text} The finished emails are kept.`.trim() : text });
+  };
 
   const draft = async (d: CampaignData, prefix: string, existing?: DraftBatch) => {
     let b = existing;
     if (!b) {
       const inc = included(d).slice(0, d.limit);
       if (inc.length === 0) {
-        setMessage({ ok: false, text: `${prefix}No emails to prepare: everyone selected is left out.`.trim() });
+        finish(`${prefix}No emails to write: everyone selected is left out.`.trim(), false);
         return;
       }
       b = await saveBatch(newBatch(inc, d.template));
@@ -92,26 +101,28 @@ export function PrepareStep() {
       setData({ ...d, batch: b });
     }
     let text = prefix;
-    if (toDraft(b).length > 0 && d.key && d.readiness.ready) {
-      cancel.current = false;
+    const pending = toDraft(b).length;
+    if (pending > 0 && d.key && d.readiness.ready && !cancel.current) {
       setPhase("draft");
+      setRun({ at: Date.now(), doneBefore: b.drafts.length - b.drafts.filter(isUndrafted).length, total: pending });
       try {
         const r = await runDrafting(d.key, b.id, { cancelled: () => cancel.current, onSaved: (nb) => setData((x) => (x ? { ...x, batch: nb } : x)) });
-        text += ` ${plural(r.done, "email")} drafted${r.failed ? `, ${r.failed} couldn't be drafted` : ""}.`;
-        if (r.stopped === "cancelled") text += " Stopped: draft the rest with Prepare.";
-        else if (r.stopped) text += ` Stopped: ${r.message ?? "Gemini didn't answer."}`;
+        if (r.stopped && r.stopped !== "cancelled") text += ` Stopped: ${r.message ?? "the AI didn't answer."}`;
       } finally {
         setPhase("idle");
       }
     }
     const fresh = await refresh();
     const left = fresh.batch ? fresh.batch.drafts.filter(isUndrafted).length : 0;
-    setMessage({ ok: left === 0, text: (left === 0 ? `${text} Every email is ready to review.` : `${text} ${plural(left, "email")} still to draft.`).trim() });
+    finish(left === 0 ? text.trim() : `${text} ${plural(left, "email")} still to write.`.trim(), left === 0);
   };
 
   /** Must run straight from the click: Chrome needs the gesture for its single prompt (R2, W9). */
   const prepare = () => {
     setMessage(null);
+    setPaused(false);
+    cancel.current = false;
+    stop.current = null;
     if (data.batch) {
       void draft(data, "", data.batch);
       return;
@@ -126,50 +137,101 @@ export function PrepareStep() {
       }
       let prefix = "";
       if (research.length + targets.length > 0) {
-        cancel.current = false;
         setPhase("research");
         setEvents(new Map());
+        setRun({ at: Date.now(), doneBefore: 0, total: research.length + targets.length });
         const onEvent = (e: RunEvent) => setEvents((m) => new Map(m).set(e.key, e));
-        const run = [...research];
+        const go = [...research];
         try {
           if (targets.length > 0) {
             const f = await findWebsites(targets, { useExact: data.useExact, onEvent, cancelled: () => cancel.current });
             for (const u of f.used) {
               const c = find.find((x) => x.key === u.key);
-              if (c) run.push({ ...c, domain: u.domain, source: "override" });
+              if (c) go.push({ ...c, domain: u.domain, source: "override" });
             }
-            if (f.found.length) prefix += `${plural(f.found.length, "website")} found for you to confirm. `;
           }
-          if (run.length > 0 && data.key && !cancel.current) {
-            const r = await runResearch(data.key, run, { onEvent, cancelled: () => cancel.current });
-            prefix += `${plural(r.done.length, "company", "companies")} researched${r.failed.length ? `, ${r.failed.length} failed` : ""}.`;
-            if (r.stopped && r.stopped !== "cancelled") prefix += ` Stopped: ${r.message ?? "Gemini didn't answer."}`;
+          if (go.length > 0 && data.key && !cancel.current) {
+            const r = await runResearch(data.key, go, { onEvent, cancelled: () => cancel.current });
+            if (r.stopped && r.stopped !== "cancelled") prefix += `Stopped: ${r.message ?? "the AI didn't answer."} `;
           }
         } finally {
           setPhase("idle");
         }
       }
       const fresh = await refresh();
-      setEvents(new Map());
       const still = waitingCompanies(fresh);
       if (cancel.current || still.length > 0) {
-        setMessage({
-          ok: false,
-          text: `${prefix} ${plural(still.length, "company", "companies")} not researched yet. Prepare again to continue, or use your template for them.`.trim(),
-        });
+        finish(`${prefix}${plural(still.length, "company", "companies")} not researched yet: press Next to continue, or choose Use template on them.`.trim(), false);
         return;
       }
       await draft(fresh, prefix);
     });
   };
 
-  const running = phase !== "idle";
+  // ---- per company actions -------------------------------------------------
+  const draftsOf = (c: ResearchCompany): Draft[] => data.batch?.drafts.filter((d) => d.company.key === c.key) ?? [];
+  const withBatch = async (c: ResearchCompany, f: (d: Draft) => Draft | null) => {
+    if (!data.batch) return;
+    let b: DraftBatch | null = data.batch;
+    for (const d of draftsOf(c)) {
+      if (d.state === "queued") continue;
+      const next = f(d);
+      if (next) b = await updateBatchDraft(data.batch.id, d.id, () => next);
+    }
+    if (b) setData({ ...data, batch: b });
+  };
+  const useTemplate = (c: ResearchCompany) =>
+    data.batch ? void withBatch(c, (d) => (d.mode === "ai" ? switchToTemplate(d, data.template) : null)) : void setUseTemplateMany([c.key], true).then(refresh);
+  const skip = (c: ResearchCompany) => {
+    if (data.batch) return void withBatch(c, (d) => skipDraft(d));
+    const byList = new Map<string, string[]>();
+    for (const r of c.contacts) byList.set(r.listId, [...(byList.get(r.listId) ?? []), r.contactId]);
+    void Promise.all([...byList].map(([list, ids]) => setSelected(list, ids, false))).then(refresh);
+  };
+  const retry = (c: ResearchCompany) => {
+    setMessage(null);
+    if (data.batch) {
+      const ids = draftsOf(c).filter((d) => d.mode === "ai" && d.state === "failed").map((d) => d.id);
+      if (!ids.length || !data.key) return;
+      setPhase("draft");
+      void runDrafting(data.key, data.batch.id, { onlyIds: ids, onSaved: (nb) => setData((x) => (x ? { ...x, batch: nb } : x)) }).finally(() => {
+        setPhase("idle");
+        void refresh();
+      });
+      return;
+    }
+    if (!c.domain || !data.key) return;
+    void requestSiteAccess([c.domain]).then(async (access) => {
+      if (!access.ok) return setMessage({ ok: false, text: access.message });
+      setPhase("research");
+      try {
+        await runResearch(data.key, [c], { onEvent: (e) => setEvents((m) => new Map(m).set(e.key, e)) });
+      } finally {
+        setPhase("idle");
+        await refresh();
+      }
+    });
+  };
+
+  // ---- view ---------------------------------------------------------------
+  const writingKey = phase === "draft" ? data.batch?.drafts.find((d) => d.state === "pending" && d.mode === "ai")?.company.key : undefined;
+  const statusOf = (c: ResearchCompany): WriteStatus =>
+    companyStatus({
+      event: events.get(c.key),
+      record: data.records[c.key],
+      drafts: draftsOf(c),
+      writing: writingKey === c.key,
+      running,
+      siteFound: !c.domain && awaitingConfirmation(data.finds[c.key]) ? data.finds[c.key]!.match!.domain : undefined,
+    });
   const progress =
     phase === "draft" && data.batch
-      ? { done: data.batch.drafts.length - data.batch.drafts.filter(isUndrafted).length, total: data.batch.drafts.length, label: "Drafting emails" }
-      : { done: [...events.values()].filter((e) => FINISHED.has(e.stage)).length, total: Math.max(events.size, research.length + find.length), label: "Researching companies" };
-  const shown = data.companies.slice(0, SHORT_LIST);
+      ? { done: data.batch.drafts.length - data.batch.drafts.filter(isUndrafted).length - (run?.doneBefore ?? 0), total: run?.total ?? data.batch.drafts.length, label: "Writing" }
+      : { done: [...events.values()].filter((e) => FINISHED.has(e.stage)).length, total: run?.total ?? Math.max(events.size, 1), label: "Researching" };
+  const left = run ? timeLeft(run.at, progress.done, progress.total, now) : null;
   const ready = data.batch ? data.batch.drafts.filter((d) => d.state === "drafted").length : 0;
+  const finished = !running && !paused && !!data.batch && undrafted === 0;
+
   const review = `#${ROUTES.current("review")}`;
   const next: StepNext = running
     ? ready > 0
@@ -179,150 +241,153 @@ export function PrepareStep() {
       ? { label: `Next: Review ${plural(data.batch.drafts.length, "email")}`, href: review }
       : data.batch
         ? {
-            label: `Next: Write ${plural(toDraft(data.batch).length, "email")}`,
+            label: paused ? `Resume: write ${plural(toDraft(data.batch).length, "email")}` : `Next: Write ${plural(toDraft(data.batch).length, "email")}`,
             onClick: prepare,
-            ...(canDraft ? {} : { blocked: !data.key ? "Add your AI key in Settings to write the rest, or use your template for them." : "Finish Your email in Settings first: AI emails need it." }),
+            ...(canDraft ? {} : { blocked: !data.key ? "Add your AI key in Settings to write the rest, or choose Use template on them." : "Finish Your email first: AI personal lines need it." }),
           }
         : {
-            label: `Next: Write ${plural(emails, "email")}`,
+            label: paused ? "Resume" : `Next: Write ${plural(emails, "email")}`,
             onClick: prepare,
             ...(emails === 0
               ? { blocked: "Nobody is in this campaign yet: go back and tick a list." }
               : blocked
-                ? { blocked: "These companies need your AI key (Settings) or your template: choose “Use template” above." }
+                ? { blocked: "Some companies need your AI key (Settings) or your template: choose “Use template for them” above." }
                 : {}),
           };
 
   return (
-    <SectionGroup name="prepare">
+    <>
+      {confirmDialog}
       {!data.readiness.ready && (
         <p className="notice" role="note">
-          AI drafts need your profile, sample email and preferences; until then only template emails get drafted.{" "}
+          Personal lines need Your email first; until then emails use your template only.{" "}
           <button type="button" className="link" onClick={() => void openProfilePage()}>
-            Open profile
+            Open Your email
           </button>
         </p>
       )}
       {!data.template && (
         <p className="notice" role="note">
-          No email template yet: companies with little information can't get an email until you save one.{" "}
+          No email template yet: companies without facts can't get an email until you save one.{" "}
           <button type="button" className="link" onClick={() => void openProfilePage("template")}>
-            Write a template
+            Write your template
           </button>
         </p>
       )}
-      <Section
-        className="card"
-        storeKey="prepare"
-        title={
+      {blocked && (
+        <div className="notice" role="note">
+          {plural(waiting.length, "company", "companies")} can't be researched without your AI key.{" "}
+          <a href={`#${ROUTES.settings}`}>Add your AI key</a> or{" "}
+          <button type="button" className="link" onClick={() => void setUseTemplateMany(waiting.map((c) => c.key), true).then(refresh)}>
+            Use template for {waiting.length === 1 ? "it" : "them"}
+          </button>
+        </div>
+      )}
+
+      <section className="card" aria-labelledby="write-h">
+        <h2 id="write-h">
+          {running
+            ? `${progress.label} ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
+            : paused
+              ? "Paused"
+              : finished
+                ? "Done"
+                : data.batch
+                  ? `${plural(undrafted, "email")} still to write`
+                  : `${plural(emails, "email")} to ${plural(data.companies.length, "company", "companies")}`}
+        </h2>
+        {running && (
           <>
-            <Icon name="bolt" /> Prepare
+            <ProgressBar value={progress.done} max={Math.max(1, progress.total)} label={progress.label} />
+            <div className="hstack write-controls">
+              <span className="muted" aria-live="polite">
+                {left ?? "Working out the time left…"}
+                {ready > 0 && ` · ${plural(ready, "email")} ready to review`}
+              </span>
+              <span style={{ flex: 1 }} />
+              <button
+                type="button"
+                className="sm"
+                onClick={() => {
+                  stop.current = "pause";
+                  cancel.current = true;
+                }}
+              >
+                Pause
+              </button>
+              <button
+                type="button"
+                className="sm"
+                onClick={async () => {
+                  if (await ask({ title: "Cancel writing?", body: "Finished emails are kept; the rest stay unwritten.", confirmLabel: "Cancel writing" })) {
+                    stop.current = "cancel";
+                    cancel.current = true;
+                  }
+                }}
+              >
+                Cancel
+              </button>
+            </div>
           </>
-        }
-      >
-        {data.batch ? (
-          <p className="muted">
-            {undrafted === 0 ? `All ${plural(data.batch.drafts.length, "email")} are drafted.` : `${plural(undrafted, "email")} of ${data.batch.drafts.length} still to draft.`}
-          </p>
-        ) : (
-          <p className="muted">
-            {research.length + find.length > 0
-              ? `Researches ${plural(research.length, "company", "companies")}${find.length ? ` and looks for ${plural(find.length, "website")}` : ""}, then drafts each email.`
-              : "Research is up to date: drafts each email."}
+        )}
+        {paused && <p>Paused after the current company. Finished emails are kept; press Resume to go on.</p>}
+        {!running && !paused && !data.batch && <p className="muted">Press Next: Striker reads each company's website, checks the facts, then writes each email.</p>}
+        {finished && data.batch && (
+          <p role="status" className="status">
+            {writeSummary(data.batch.drafts)} Next: Review.
           </p>
         )}
-        {blocked && (
-          <div className="notice" role="note">
-            {plural(waiting.length, "company", "companies")} can't be researched without your Gemini API key (<a href={`#${ROUTES.settings}`}>Settings</a>).{" "}
-            <button
-              type="button"
-              className="link"
-              onClick={() =>
-                void setUseTemplateMany(
-                  waiting.map((c) => c.key),
-                  true,
-                ).then(refresh)
-              }
-            >
-              Use template for {waiting.length === 1 ? "it" : "them"}
-            </button>
-          </div>
-        )}
-        {!blocked && !data.batch && waiting.length > 0 && message && !message.ok && (
-          <p>
-            <button
-              type="button"
-              className="link"
-              onClick={() =>
-                void setUseTemplateMany(
-                  waiting.map((c) => c.key),
-                  true,
-                ).then(refresh)
-              }
-            >
-              Use template for {plural(waiting.length, "unresearched company", "unresearched companies")}
-            </button>
-          </p>
-        )}
-        {running ? (
-          <>
-            <ProgressBar value={progress.done} max={progress.total} label={progress.label} />
-            <p className="muted" aria-live="polite">
-              {progress.label}: {progress.done} of {progress.total}
-            </p>
-            <button type="button" onClick={() => (cancel.current = true)}>
-              Stop after this {phase === "draft" ? "email" : "company"}
-            </button>
-          </>
-        ) : null}
-        {message && (
+        {message && !finished && (
           <p role={message.ok ? "status" : "alert"} className={message.ok ? "status" : "warning"}>
             {message.text}
           </p>
         )}
-      </Section>
-      {found.length > 0 && (
-        <Section className="card" storeKey="found" title={`${plural(found.length, "website")} found`}>
-          <ul className="plain">
-            {found.map((c) => (
-              <li key={c.key}>
-                {c.name} → {data.finds[c.key]!.match!.domain}
-              </li>
-            ))}
-          </ul>
-          <p className="muted">{data.batch ? "This campaign uses your template for them; confirmed websites are researched next time." : "Confirm to research them; otherwise they get your template."}</p>
-          <button
-            type="button"
-            onClick={() =>
-              void confirmFound(
-                found.map((c) => c.key),
-                [],
-              ).then(refresh)
-            }
-          >
-            Confirm all
-          </button>
-        </Section>
-      )}
-      <Section title="Companies">
-        <ul className="rows" aria-label="Companies">
-          {shown.map((c) => {
-            const [tone, text] = companyChip(c, data, events.get(c.key));
+
+        <ul className="rows write-list" aria-label="Companies">
+          {data.companies.map((c) => {
+            const st = statusOf(c);
+            const problem = st.kind === "failed_research" || st.kind === "failed_draft";
             return (
               <li key={c.key}>
-                <strong style={{ flex: 1 }}>{c.name}</strong>
-                <span className="muted">{plural(c.contacts.length, "contact")}</span>
-                <Chip tone={tone}>{text}</Chip>
+                <strong style={{ flex: 1, minWidth: 0 }}>{c.name}</strong>
+                <Chip tone={st.tone} {...(st.live ? { dot: true } : {})}>
+                  {st.text}
+                </Chip>
+                {!running && (
+                  <span className="row-actions">
+                    {st.kind === "site_found" && (
+                      <button type="button" className="sm" onClick={() => void confirmFound([c.key], []).then(refresh)}>
+                        Use it
+                      </button>
+                    )}
+                    {problem && data.key && (
+                      <button type="button" className="sm" onClick={() => retry(c)}>
+                        Retry
+                      </button>
+                    )}
+                    {(problem || st.kind === "site_found") && (
+                      <button type="button" className="sm" onClick={() => useTemplate(c)}>
+                        Use template
+                      </button>
+                    )}
+                    {st.kind === "needs_template" && (
+                      <button type="button" className="sm" onClick={() => void openProfilePage("template")}>
+                        Write your template
+                      </button>
+                    )}
+                    {(problem || st.kind === "template_used" || st.kind === "site_found") && (
+                      <button type="button" className="sm ghost" onClick={() => skip(c)}>
+                        Skip
+                      </button>
+                    )}
+                  </span>
+                )}
               </li>
             );
           })}
         </ul>
-        {data.companies.length > SHORT_LIST && <p className="muted">and {data.companies.length - SHORT_LIST} more.</p>}
-        <p>
-          <a href={`#${ROUTES.research}`}>Research details</a> · <a href={`#${ROUTES.drafts}`}>Draft details</a>
-        </p>
-      </Section>
+      </section>
       <StepFooter back={{ href: `#${ROUTES.current("recipients")}` }} next={next} />
-    </SectionGroup>
+    </>
   );
 }

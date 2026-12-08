@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
@@ -13,7 +13,6 @@ import { ContactsStep } from "@/screens/campaign/ContactsStep";
 import { PrepareStep } from "@/screens/campaign/PrepareStep";
 import { CampaignFlow, stepStates } from "@/screens/CampaignFlow";
 import { saveBatch, setCurrentBatch, loadBatch } from "@/utils/draftStore";
-import { within } from "@testing-library/react";
 import { geminiReply, restoreGemini, useFakeGemini } from "../helpers/fakeGemini";
 import { acmeDraft, seedDrafting } from "../helpers/draftFixtures";
 
@@ -97,16 +96,21 @@ describe("Contacts step", () => {
   });
 });
 
-describe("Prepare step", () => {
+describe("Write step (UX redesign §11.1)", () => {
   it("one button creates the batch and drafts it", async () => {
     await seedDrafting();
     await templateUnresearchedItem.setValue(true);
     const g = useFakeGemini([() => geminiReply({ drafts: [...g.prompts.at(-1)!.matchAll(/^(\S+) at C\d+; job title/gm)].map((m) => acmeDraft(m[1]!)) })]);
     const user = userEvent.setup();
     render(<PrepareStep />);
-    expect(await screen.findByText("Research is up to date: drafts each email.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "3 emails to 3 companies" })).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Companies" })).getAllByText("Facts checked").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Next: Write 3 emails →" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Every email is ready to review.");
+    // Ends with a plain summary, and each company says Ready.
+    expect((await screen.findByRole("status")).textContent).toBe("3 emails ready: 1 with a personal line, 2 template only (no facts found). Next: Review.");
+    const companies = within(screen.getByRole("list", { name: "Companies" }));
+    expect(companies.getAllByText("Ready")).toHaveLength(1);
+    expect(companies.getAllByText("No facts found: template used")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Next: Review 3 emails →" })).toBeTruthy();
     const b = (await loadCurrentBatch())!;
     expect(b.drafts.map((d) => d.state)).toEqual(["drafted", "drafted", "drafted"]);
@@ -120,11 +124,11 @@ describe("Prepare step", () => {
     // Blocked: Next stays enabled and says why instead of doing nothing.
     await user.click(await screen.findByRole("button", { name: "Next: Write 3 emails →" }));
     expect((await screen.findByRole("alert")).textContent).toContain("need your AI key");
-    expect(screen.getByText(/1 company can't be researched without your Gemini API key/)).toBeTruthy();
+    expect(screen.getByText(/1 company can't be researched without your AI key/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Use template for it" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     await user.click(screen.getByRole("button", { name: "Next: Write 3 emails →" }));
-    await waitFor(() => expect(screen.getByText(/1 email still to draft\./)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/1 email still to write\./)).toBeTruthy());
     await user.click(screen.getByRole("button", { name: "Next: Write 1 email →" }));
     expect((await screen.findByText(/Add your AI key in Settings/)).getAttribute("role")).toBe("alert");
     expect(campaignStep(await loadCurrentBatch())).toBe("write");
@@ -168,6 +172,21 @@ describe("Prepare step", () => {
       Object.assign(siteTransport, orig.s);
       Object.assign(summaryTransport, orig.m);
     }
+  });
+});
+
+describe("Write step: per company fixes", () => {
+  it("Skip on a company without facts leaves it out of this campaign", async () => {
+    await seedDrafting();
+    const user = userEvent.setup();
+    render(<PrepareStep />);
+    const list = within(await screen.findByRole("list", { name: "Companies" }));
+    const beta = list.getByText("Beta").closest("li")!;
+    expect(within(beta).getByText("No facts found: template used")).toBeTruthy();
+    await user.click(within(beta).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Companies" })).queryByText("Beta")).toBeNull());
+    const all = await loadAllContacts();
+    expect(all.find((x) => x.contact.email === "bo@beta.example")!.contact.selected).toBe(false);
   });
 });
 
