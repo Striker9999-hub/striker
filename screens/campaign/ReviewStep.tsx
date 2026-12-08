@@ -20,6 +20,7 @@ import {
   skipDraft,
   unapproveDraft,
   updateBatchDraft,
+  useHelloMany,
   type Draft,
   type DraftBatch,
 } from "@/utils/draftStore";
@@ -28,6 +29,7 @@ import { contactPositions } from "@/utils/listOrder";
 import { loadConfirmedProfile, loadPreferences, loadReadiness, loadTemplate } from "@/utils/profileStore";
 import { loadGeminiKey } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
+import { emptyReviewReasons } from "@/utils/reviewSummary";
 import { plural } from "./campaignData";
 import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 
@@ -186,7 +188,7 @@ export function ReviewStep() {
             Review
           </h2>
           <span className="muted">
-            {approved} of {reviewable} approved{mustFix ? ` · ${mustFix} must fix` : ""}
+            {reviewable === 0 ? "Nothing to approve yet" : `${approved} of ${reviewable} approved`}{mustFix ? ` · ${mustFix} must fix` : ""}
             {undrafted ? ` · ${undrafted} not drafted` : ""}
           </span>
           <InfoTip label="Keyboard shortcuts">
@@ -205,7 +207,44 @@ export function ReviewStep() {
             </a>
           )}
         </div>
-        <ProgressBar value={approved} max={Math.max(1, reviewable)} label="Approved" tone={approved === reviewable ? "green" : undefined} />
+        {reviewable === 0 ? (
+          <div className="notice" role="note" aria-label="Why there is nothing to approve">
+            <p>
+              <strong>No email is ready to approve yet.</strong> Here is why, and how to fix it:
+            </p>
+            <ul>
+              {emptyReviewReasons(drafts).map((r) => (
+                <li key={r.why}>
+                  {r.why} {r.fix}{" "}
+                  {r.action === "hello_all" && data.template && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void useHelloMany(
+                          batch.id,
+                          drafts.filter((d) => d.state === "skipped" && d.missing === "first_name").map((d) => d.id),
+                          data.template,
+                        ).then((b) => {
+                          if (b) setBatch(b);
+                          setMessage(`${plural(r.count, "email")} now start with “Hello,”.`);
+                        })
+                      }
+                    >
+                      Use “Hello,” for all {r.count}
+                    </button>
+                  )}
+                  {(r.action === "write" || r.action === "prepare") && (
+                    <a className="btn" href={`#${ROUTES.current("prepare")}`}>
+                      Go to Write
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <ProgressBar value={approved} max={Math.max(1, reviewable)} label="Approved" tone={approved === reviewable ? "green" : undefined} />
+        )}
         {message && (
           <p role="status" className="status">
             {message}

@@ -85,3 +85,21 @@ describe("Review step (M9 U5, U6)", () => {
     expect(await screen.findByText("Nothing to review yet.")).toBeTruthy();
   });
 });
+
+describe("Review with nothing to approve (bug fix 9 Dec 2026)", () => {
+  it("explains why instead of 0 of 0, and Use “Hello,” for all fixes it", async () => {
+    await seedBatch();
+    const b = (await loadCurrentBatch())!;
+    await saveBatch({ ...b, drafts: b.drafts.map((x) => ({ ...x, fields: { ...x.fields, firstName: "" }, state: "skipped" as const, missing: "first_name" as const, subject: "", text: "" })) });
+    const user = userEvent.setup();
+    render(<ReviewStep />);
+    expect(await screen.findByText("Nothing to approve yet")).toBeTruthy();
+    expect(screen.queryByText(/0 of 0/)).toBeNull();
+    const why = within(screen.getByRole("note", { name: "Why there is nothing to approve" }));
+    expect(why.getByText(/3 emails have no first name in your list/)).toBeTruthy();
+    await user.click(why.getByRole("button", { name: "Use “Hello,” for all 3" }));
+    await waitFor(() => expect(screen.getByText("0 of 3 approved")).toBeTruthy());
+    const after = (await loadCurrentBatch())!;
+    expect(after.drafts.every((x) => x.state === "drafted" && x.text.startsWith("Hello,"))).toBe(true);
+  });
+});
