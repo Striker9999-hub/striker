@@ -5,13 +5,14 @@
  * where docs/design-system.md §2.3 allows it: status (green done/sent,
  * amber waiting/paused, red problem, cyan in progress), the current menu
  * item and step, company avatars, Home stat icons, and the cyan→pink line
- * under the logo. Light is the default; the theme is chosen in Settings →
+ * under the logo. Dark is the default; the theme is chosen in Settings →
  * Appearance and set as <html data-theme="light|dark|system"> before the
  * first paint (public/theme.js). Every token is defined once with
  * light-dark(); tests/components/contrast.test.ts checks WCAG AA for both.
  */
 :root {
-  color-scheme: light;
+  /* Dark until a page says otherwise, so nothing flashes light on load. */
+  color-scheme: dark;
   --bg: light-dark(#ffffff, #0b0b0c);
   --sidebar: light-dark(#f7f7f8, #111113);
   --card: light-dark(#ffffff, #151517);
@@ -98,7 +99,7 @@
   --danger: var(--red);
   --ok: var(--green);
 }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="system"] { color-scheme: light dark; }
 
 * { box-sizing: border-box; }
@@ -150,8 +151,7 @@ button.accent, .btn.accent { background: var(--primary); border-color: var(--pri
 button.accent:hover:not(:disabled), .btn.accent:hover { background: var(--primary); opacity: 0.88; }
 button.danger, .btn.danger { background: var(--card); border-color: var(--red); color: var(--red); }
 button.danger:hover:not(:disabled) { background: var(--red-soft); }
-button.danger.solid { background: var(--red); color: #fff; }
-@media (prefers-color-scheme: dark) { button.danger.solid { color: #1a0505; } }
+button.danger.solid { background: var(--red); color: light-dark(#ffffff, #1a0505); }
 button.ghost, .btn.ghost { border-color: transparent; background: none; }
 button.ghost:hover:not(:disabled) { background: var(--gray-soft); border-color: transparent; }
 button.sm, .btn.sm { padding: 4px 10px; font-size: var(--text-sm); margin-top: 0; }
@@ -178,10 +178,6 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .chip.blue { background: var(--cyan-soft); color: var(--cyan); }
 .chip.yellow { background: var(--yellow-soft); color: var(--yellow-ink); }
 .chip.red { background: var(--red-soft); color: var(--red); }
-@media (prefers-color-scheme: dark) {
-  .chip.yellow { background: rgba(251, 191, 36, 0.15); }
-  .chip.red { background: rgba(248, 113, 113, 0.15); }
-}
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* Progress bar and big numbers */

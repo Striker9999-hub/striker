@@ -94,7 +94,7 @@ export function OptionsApp() {
   );
 }
 
-/** Light (default), Dark or Follow system; applies at once, on every Striker page. */
+/** Dark (default), Light or Follow system; applies at once, on every Striker page. */
 export function AppearanceSection() {
   const [theme, setTheme] = useState<Theme>(loadTheme);
   return (

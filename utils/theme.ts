@@ -1,22 +1,22 @@
 /**
- * Light (default), Dark or Follow system (UX redesign §2). Kept in
+ * Dark (default for new installs), Light or Follow system (UX redesign §2). Kept in
  * localStorage, which every extension page shares and can read before the
  * first paint (public/theme.js); this is a display choice, not user data.
  */
 export type Theme = "light" | "dark" | "system";
-export const THEMES: readonly Theme[] = ["light", "dark", "system"];
+export const THEMES: readonly Theme[] = ["dark", "light", "system"];
 export const THEME_LABELS: Readonly<Record<Theme, string>> = { light: "Light", dark: "Dark", system: "Follow system" };
 export const THEME_KEY = "striker.theme";
 
 export function cleanTheme(v: unknown): Theme {
-  return v === "dark" || v === "system" ? v : "light";
+  return v === "light" || v === "system" ? v : "dark";
 }
 
 export function loadTheme(): Theme {
   try {
     return cleanTheme(localStorage.getItem(THEME_KEY));
   } catch {
-    return "light";
+    return "dark";
   }
 }
 

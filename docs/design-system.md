@@ -46,7 +46,7 @@ it.
 
 ## 2. Tokens
 
-Light (default), Dark or Follow system (Settings → Appearance); every
+Dark (default for new installs), Light or Follow system (Settings → Appearance); every
 colour token is one `light-dark()` value, and
 `tests/components/contrast.test.ts` checks WCAG AA for both themes.
 
