@@ -290,6 +290,7 @@ export function ReviewStep() {
         next={{
           label: approved > 0 ? `Next: Send ${plural(approved, "email")}` : "Next: Send",
           href: `#${ROUTES.current("send")}`,
+          secondary: remaining.length > 0,
           ...(approved > 0 ? {} : { blocked: "Approve at least one email first: only approved emails are sent." }),
         }}
       />

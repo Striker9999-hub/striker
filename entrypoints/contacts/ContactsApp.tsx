@@ -327,7 +327,6 @@ function MapColumns({
                       </option>
                     ))}
                   </select>
-                  {field && REQUIRED_FIELDS.includes(field) && <span className="chip green"> needed</span>}
                   {field === "email" && draft.emailFromValues && <span className="muted"> found from the values</span>}
                 </td>
               </tr>

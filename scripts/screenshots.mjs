@@ -39,15 +39,22 @@ const app = (route) => `chrome-extension://${id}/app.html#${route}`;
 
 const shots = [
   ["home", async () => page.goto(app("/home"))],
+  ["import-file", async () => page.goto(app("/contacts"))],
   [
-    "contacts-import",
+    "import-match",
     async () => {
       await page.goto(app("/contacts"));
-      const input = page.locator('input[type="file"]').first();
-      await input.setInputFiles(csvPath);
-      await page.waitForTimeout(400);
-      const next = page.getByRole("button", { name: /preview|check|next/i }).first();
-      if (await next.count()) await next.click().catch(() => undefined);
+      await page.getByLabel("CSV file", { exact: true }).setInputFiles(csvPath);
+      await page.getByRole("heading", { name: "Match the columns" }).waitFor();
+    },
+  ],
+  [
+    "import-check",
+    async () => {
+      await page.goto(app("/contacts"));
+      await page.getByLabel("CSV file", { exact: true }).setInputFiles(csvPath);
+      await page.getByRole("button", { name: /^Next: Check/ }).click();
+      await page.getByRole("heading", { name: "Check" }).waitFor();
     },
   ],
   ["write", async () => page.goto(app("/campaigns/current/write"))],
@@ -68,7 +75,7 @@ for (const theme of ["light", "dark"]) {
     await page.evaluate((t) => localStorage.setItem("striker.theme", t), theme);
     await go();
     await page.reload();
-    if (name === "contacts-import" || name === "review-warning") await go();
+    if (name.startsWith("import-") || name === "review-warning") await go();
     await page.waitForTimeout(700);
     const file = join(outDir, `${name}-${theme}.png`);
     await page.screenshot({ path: file, fullPage: false });

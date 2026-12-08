@@ -220,6 +220,8 @@ export interface StepNext {
   /** Why Next can't go yet. The button stays enabled; clicking it says this (a greyed-out button explains nothing). */
   blocked?: string;
   busy?: boolean;
+  /** Grey while another button on the screen is the main one (Review: Approve). */
+  secondary?: boolean;
 }
 
 /**
@@ -251,13 +253,13 @@ export function StepFooter({ back, next }: { back?: { href?: string; onClick?: (
         )}
         {next &&
           (next.href && !next.blocked ? (
-            <a className="btn primary" href={next.href}>
+            <a className={next.secondary ? "btn" : "btn primary"} href={next.href}>
               {text}
             </a>
           ) : (
             <button
               type="button"
-              className="primary"
+              className={next.secondary ? undefined : "primary"}
               aria-busy={next.busy || undefined}
               disabled={next.busy}
               onClick={() => {
