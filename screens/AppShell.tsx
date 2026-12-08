@@ -64,12 +64,12 @@ export function AppShell() {
       <nav className="app-nav" aria-label="Striker">
         <div className="brand">
           <SignalMark />
-          Striker
+          <span className="nav-label">Striker</span>
         </div>
         {MENU.map((m) => (
-          <a key={m.route} href={`#${m.route}`} aria-current={m.route === active ? "page" : undefined}>
+          <a key={m.route} href={`#${m.route}`} aria-current={m.route === active ? "page" : undefined} title={m.label}>
             <Icon name={m.icon} />
-            {m.label}
+            <span className="nav-label">{m.label}</span>
           </a>
         ))}
         <div className="foot">

@@ -20,6 +20,7 @@ import { loadBatch, loadFullAiDrafts, newBatch, saveBatch, setCurrentBatch, setU
 import { openProfilePage } from "@/utils/profileStore";
 import { runResearch, type RunEvent, type RunStage } from "@/utils/researchRun";
 import type { ResearchCompany } from "@/utils/researchDomains";
+import type { CompanyResearch } from "@/utils/researchStore";
 import { requestSiteAccess, type AccessResult } from "@/utils/siteAccess";
 import { awaitingConfirmation, confirmFound, findWebsites, targetDomains } from "@/utils/websiteFinder";
 import { companyStatus, timeLeft, writeSummary, type WriteStatus } from "@/utils/writeProgress";
@@ -42,6 +43,7 @@ export function PrepareStep() {
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState<{ at: number; doneBefore: number; total: number } | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [picked, setPicked] = useState<string | null>(null);
   const [ask, confirmDialog] = useConfirm();
   const cancel = useRef(false);
   const stop = useRef<Stop>(null);
@@ -298,7 +300,8 @@ export function PrepareStep() {
         </div>
       )}
 
-      <section className="card" aria-labelledby="write-h">
+      <div className="panes">
+      <section className="card pane-list" aria-labelledby="write-h">
         <h2 id="write-h">
           {running
             ? `${progress.label} ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
@@ -361,13 +364,18 @@ export function PrepareStep() {
           {data.companies.map((c) => {
             const st = statusOf(c);
             const problem = st.kind === "failed_research" || st.kind === "failed_draft";
+            const isSel = (picked ?? data.companies[0]?.key) === c.key;
             return (
-              <li key={c.key}>
+              <li key={c.key} className={isSel ? "is-selected" : undefined}>
                 <Avatar name={c.name} />
-                <strong style={{ flex: 1, minWidth: 0 }}>{c.name}</strong>
-                <Chip tone={st.tone} {...(st.live ? { dot: true } : {})}>
-                  {st.text}
-                </Chip>
+                <span className="row-main">
+                  <button type="button" className="row-name" aria-pressed={isSel} onClick={() => setPicked(c.key)}>
+                    {c.name}
+                  </button>
+                  <Chip tone={st.tone} {...(st.live ? { dot: true } : {})}>
+                    {st.text}
+                  </Chip>
+                </span>
                 {!running && (
                   <span className="row-actions">
                     {st.kind === "site_found" && (
@@ -402,7 +410,59 @@ export function PrepareStep() {
           })}
         </ul>
       </section>
+      {data.companies.length > 0 && (
+        <CompanyDetail
+          company={data.companies.find((c) => c.key === (picked ?? data.companies[0]!.key)) ?? data.companies[0]!}
+          record={data.records[(picked ?? data.companies[0]!.key)] ?? null}
+          drafts={(data.batch?.drafts ?? []).filter((d) => d.company.key === (picked ?? data.companies[0]!.key))}
+          status={statusOf(data.companies.find((c) => c.key === (picked ?? data.companies[0]!.key)) ?? data.companies[0]!)}
+        />
+      )}
+      </div>
       <StepFooter back={{ href: `#${ROUTES.current("recipients")}` }} next={next} />
     </>
+  );
+}
+
+/** The selected company's details (UI polish §1): website, checked facts, and each email's subject and personal line. */
+function CompanyDetail({ company, record, drafts, status }: { company: ResearchCompany; record: CompanyResearch | null; drafts: readonly Draft[]; status: WriteStatus }) {
+  const facts = (record?.facts ?? []).filter((f) => f.kind !== "person");
+  return (
+    <aside className="card pane-detail" aria-labelledby="company-h">
+      <div className="hstack">
+        <Avatar name={company.name} />
+        <h2 id="company-h" style={{ margin: 0, flex: 1 }}>
+          {company.name}
+        </h2>
+        <Chip tone={status.tone}>{status.text}</Chip>
+      </div>
+      <p className="muted">{company.domain ?? "No website"}</p>
+      <h3>Facts checked</h3>
+      {facts.length ? (
+        <ul className="plain">
+          {facts.map((f, i) => (
+            <li key={i}>
+              {f.text} <span className="muted small">({f.label})</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">None yet.</p>
+      )}
+      {drafts.length > 0 && (
+        <>
+          <h3>Emails</h3>
+          <ul className="plain">
+            {drafts.map((d) => (
+              <li key={d.id}>
+                <strong>{d.email}</strong>
+                <div className="cell-sub">Subject: {d.subject || "not written yet"}</div>
+                <div>{d.personalLine ? `“${d.personalLine}”` : d.mode === "ai" ? (d.state === "drafted" ? "Written by AI." : "Not written yet.") : d.lineDropped ? `Template only: ${d.lineDropped}` : "Template only."}</div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
   );
 }

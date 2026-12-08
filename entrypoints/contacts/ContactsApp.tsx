@@ -165,7 +165,16 @@ export function ContactsApp() {
         />
       )}
       {stage.kind === "done" && <Done result={stage.result} rejected={stage.rejected} onHome={goHome} onOpen={() => setStage({ kind: "list", listId: stage.result.list.id })} />}
-      {stage.kind === "list" && <ListView listId={stage.listId} onBack={goHome} />}
+      {stage.kind === "list" && (
+        <div className="panes">
+          <div className="pane-list">
+            <Lists lists={lists} selected={stage.listId} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
+          </div>
+          <div className="pane-detail">
+            <ListView key={stage.listId} listId={stage.listId} onBack={goHome} />
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -695,7 +704,7 @@ function sheetState(list: ContactList): [ChipTone, string] {
 }
 
 
-function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
+function Lists({ lists, onOpen, onChanged, selected }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void>; selected?: string }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   if (lists === null) return <p aria-busy="true">Loading…</p>;
   if (lists.length === 0) return <EmptyState title="No contacts yet." text="Import a CSV to start." />;
@@ -716,7 +725,7 @@ function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOp
         {lists.map((l) => {
           const [tone, state] = sheetState(l);
           return (
-            <li key={l.id}>
+            <li key={l.id} className={selected === l.id ? "is-selected" : undefined}>
               <Avatar name={l.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{l.name}</strong>

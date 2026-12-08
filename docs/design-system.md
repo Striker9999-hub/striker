@@ -82,6 +82,21 @@ Colour always means something. Anywhere not listed here stays neutral.
 Status colours are never accents, and the accent is never a status, except
 cyan "in progress", which is a tint, never a filled button.
 
+### 2.4 Layout
+
+- The page fills the window up to 1600px; no narrow fixed column.
+  Paragraphs, notices and email previews keep about 720px reading width;
+  tables, lists and panes stretch.
+- At 1280px and wider, list-and-detail screens use two panes (`.panes`
+  with `.pane-list` and `.pane-detail`): Review (emails + preview), Write
+  (companies + the selected company), Contacts (lists + the open list).
+  Below 1280px the panes stack.
+- Below 1024px the menu collapses to icons (labels stay for screen
+  readers and as tooltips).
+- `node scripts/layout-check.mjs <seed.json> [shots]` checks 1280×720,
+  1440×900, 1920×1080, 2560×1440 and 125%/150% zoom in Dark and Light
+  for cut-off buttons, overlapping controls and sideways scrolling.
+
 ## 3. Components
 
 | Component | Where | Notes |

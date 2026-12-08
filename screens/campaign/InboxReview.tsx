@@ -239,6 +239,34 @@ export function InboxReview(p: InboxReviewProps) {
         </span>
       </div>
 
+      {!editing && (
+        <div className="review-actions">
+          {d.state === "drafted" && (
+            <button type="button" disabled={p.disabled} onClick={startEdit}>
+              Edit
+            </button>
+          )}
+          {!out && d.state !== "queued" && (
+            <button type="button" disabled={p.disabled} onClick={p.onSkip}>
+              Skip
+            </button>
+          )}
+          <button type="button" className="link" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>
+            Details
+          </button>
+          <span style={{ flex: 1 }} />
+          {d.state === "drafted" &&
+            (p.approved ? (
+              <button type="button" onClick={p.onUnapprove}>
+                Undo approval
+              </button>
+            ) : (
+              <button type="button" className="primary" disabled={p.disabled || blocked} title={blocked ? "Fix the red warning in the email first." : undefined} onClick={p.onApprove}>
+                <Icon name="check" /> Approve
+              </button>
+            ))}
+        </div>
+      )}
       {editing ? (
         <div className="card inbox">
           <label htmlFor={`${id}-subject`}>Subject for {name}</label>
@@ -280,35 +308,7 @@ export function InboxReview(p: InboxReviewProps) {
         <div className="card inbox">{notShown()}</div>
       )}
 
-      {!editing && (
-        <div className="review-actions">
-          {d.state === "drafted" && (
-            <button type="button" disabled={p.disabled} onClick={startEdit}>
-              Edit
-            </button>
-          )}
-          {!out && d.state !== "queued" && (
-            <button type="button" disabled={p.disabled} onClick={p.onSkip}>
-              Skip
-            </button>
-          )}
-          <button type="button" className="link" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>
-            Details
-          </button>
-          <span style={{ flex: 1 }} />
-          {d.state === "drafted" &&
-            (p.approved ? (
-              <button type="button" onClick={p.onUnapprove}>
-                Undo approval
-              </button>
-            ) : (
-              <button type="button" className="primary" disabled={p.disabled || blocked} title={blocked ? "Fix the warning marked above first." : undefined} onClick={p.onApprove}>
-                <Icon name="check" /> Approve
-              </button>
-            ))}
-        </div>
-      )}
-      {blocked && d.state === "drafted" && !editing && <p className="muted small">Approve is off until the red warning above is fixed.</p>}
+      {blocked && d.state === "drafted" && !editing && <p className="muted small">Approve is off until the red warning in the email is fixed.</p>}
       {d.state === "drafted" && !editing && (
         <p className="test-send">
           <button

@@ -229,8 +229,20 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .app-nav svg { stroke-width: 1.5; }
 .app-nav .foot { margin-top: auto; padding: 10px 12px; font-size: 12px; color: var(--muted); display: grid; gap: 4px; justify-items: start; }
 .app-main { padding: 28px 36px 56px; min-width: 0; }
-.app-main > main, .app-main main { max-width: 1040px; margin: 0; padding: 0; }
-@media (max-width: 760px) { .app { grid-template-columns: 1fr; } .app-nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; } .app-nav .foot { display: none; } }
+.app-main > main, .app-main main { max-width: 1600px; margin: 0; padding: 0; }
+/* Reading width (UI polish §1): text and email previews stay near 720px; tables, lists and panes stretch. */
+.app-main main p, .app-main .notice, .app-main .page-head .sub, .app-main details > p { max-width: 720px; }
+.app-main .rows p, .app-main table p, .app-main .pane-list p { max-width: none; }
+/* Below 1024px the menu collapses to icons (labels stay for screen readers and as tooltips). */
+@media (max-width: 1023px) {
+  .app { grid-template-columns: 64px 1fr; }
+  .app-nav { padding: 16px 8px; align-items: center; }
+  .app-nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app-nav a { justify-content: center; padding: 10px; }
+  .brand { margin: 0 0 14px; justify-content: center; }
+  .app-nav .foot { display: none; }
+  .app-main { padding: 20px 20px 48px; }
+}
 .sub { color: var(--muted); margin: 0 0 18px; }
 
 /* Stepper (campaign steps) */
@@ -444,8 +456,9 @@ button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-
 .step-why { margin: 0 0 var(--space-2); text-align: right; }
 
 /* Review: the finished email as the recipient sees it (UX redesign §5.3). */
-.review-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-@media (max-width: 1000px) { .review-layout { grid-template-columns: 1fr; } .review-rail { display: none; } }
+.review-layout { display: grid; grid-template-columns: 1fr; gap: var(--space-5); align-items: start; }
+@media (min-width: 1280px) { .review-layout { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); } }
+@media (max-width: 1279px) { .review-rail ul.review-list { max-height: 240px; overflow: auto; } }
 .review-rail { position: sticky; top: var(--space-4); }
 .review-rail ul.review-list button { padding: 6px 8px; }
 .inbox-review { max-width: 720px; }
@@ -527,3 +540,17 @@ details.advanced > summary::-webkit-details-marker { display: none; }
 details.advanced > summary::before { content: "▸"; color: var(--muted); }
 details.advanced[open] > summary::before { content: "▾"; }
 details.advanced > summary .group-h { margin: 0; display: inline; }
+
+/* Two panes at 1280px and wider (UI polish §1): a list on the left, the selected item on the right; stacked below. */
+.panes { display: grid; gap: var(--space-5); align-items: start; }
+@media (min-width: 1280px) { .panes { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); } .panes > .pane-detail { position: sticky; top: 16px; } }
+.pane-list { min-width: 0; }
+.pane-detail { min-width: 0; }
+.rows li.is-selected { background: var(--nav-current); }
+.rows li.clickable { cursor: pointer; }
+.rows li.clickable:hover { background: var(--secondary); }
+button.row-name { flex: 1; min-width: 0; margin: 0; padding: 2px 0; border: 0; background: none; color: var(--ink); font-weight: 600; text-align: left; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.row-name:hover { background: none; color: var(--ink); }
+.inbox-review > .review-actions { margin: 0 0 var(--space-3); }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.row-main button.row-name { flex: none; max-width: 100%; }
