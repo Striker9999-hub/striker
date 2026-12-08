@@ -843,3 +843,39 @@ on" date.
     (the older "Free" tier still shown on Cerebras's pricing page is out
     of date). Trial limits are 5 requests a minute for gpt-oss-120b, so
     Striker spaces Cerebras calls 12 seconds apart.
+
+### 17.6 Evaluated, not added (8 Dec 2026)
+
+Checked against §17.1 on the providers' own pages (checked on
+2026-12-08, by Claude for the user):
+
+- **GitHub Models: fails point 2 (no free plan, no API).** "As of July
+  30, 2026, GitHub Models has been fully retired … The playground, model
+  catalog, inference API, and bring your own key (BYOK) are no longer
+  available to any customer."
+  Source: https://docs.github.com/en/github-models/use-github-models/prototyping-with-ai-models
+- **Cloudflare Workers AI: passes points 1–3, fails point 4 as written;
+  test set not run.**
+  - Free plan: 10,000 Neurons a day at no charge, reset at 00:00 UTC;
+    some models need a paid billing method. Whether a card is needed to
+    sign up isn't stated.
+    https://developers.cloudflare.com/workers-ai/platform/pricing/
+  - Limits: text generation 300 requests a minute (paid-only models 20).
+    https://developers.cloudflare.com/workers-ai/platform/limits/
+  - Privacy: "Cloudflare does not use Customer Content processed by
+    Workers AI to train AI models"; inputs and outputs aren't retained
+    after the request (zero data retention, with stated exceptions for
+    stateful features and AI Gateway logging).
+    https://developers.cloudflare.com/workers-ai/platform/data-usage/
+  - OpenAI-compatible endpoint:
+    `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1`,
+    Bearer token. https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
+  - **Fails "works from the extension":** api.cloudflare.com sends no
+    CORS headers (an extension-origin preflight got 405 and a POST got
+    401, both without `Access-Control-Allow-Origin`), so a page in the
+    extension can't read its replies. It would work only with optional
+    site access to api.cloudflare.com granted at runtime (FR11 allows
+    that, per site, from a click), plus an account ID typed by the user
+    (a fixed host with a validated 32-character ID in the path, not a
+    free-form URL). That is a design decision for the user, so it is not
+    added until decided.

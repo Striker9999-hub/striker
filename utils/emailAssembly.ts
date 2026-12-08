@@ -59,7 +59,7 @@ export function finalBody(text: string, signature: string, optOutLine: string = 
 export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical";
 
 /** Flags only AI drafts get (drafting.ts). */
-export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research" | "familiarity";
+export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research" | "familiarity" | "filler";
 
 export interface EmailFlag {
   code: BodyCode | SubjectFlag["code"] | AiCode;

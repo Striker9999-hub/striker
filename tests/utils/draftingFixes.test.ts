@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAFT_SYSTEM, aiFlags, draftPrompt, shapeParagraphs, targetParagraphs } from "@/utils/drafting";
+import { DRAFT_SYSTEM, LINE_SYSTEM, aiFlags, checkLine, draftPrompt, fillerPhrases, shapeParagraphs, targetParagraphs } from "@/utils/drafting";
 import { checkDraft } from "@/utils/emailAssembly";
 import { linksInText } from "@/utils/preferences";
 
@@ -53,5 +53,48 @@ describe("no claimed familiarity (NFR03)", () => {
       expect(aiFlags({ subject: "s", text, ai: AI }).map((f) => f.code), t).toContain("familiarity");
     }
     expect(aiFlags({ subject: "s", text: "Hi Ann,\n\nI read that your team ships weekly.\n\nBest,", ai: AI }).map((f) => f.code)).not.toContain("familiarity");
+  });
+});
+
+describe("no generic filler in the Writer's line or email (8 Dec 2026)", () => {
+  const FACT = { id: "f1", kind: "product" as const, text: "GitLab offers an intelligent orchestration platform for teams.", quote: "an intelligent orchestration platform for teams", url: "https://gitlab.com/", label: "confirmed" as const, origin: "research" as const };
+
+  it("finds the phrases from the bench lines and their variants", () => {
+    for (const [t, label] of [
+      ["I'm excited by GitLab's platform.", "I'm excited"],
+      ["I’m so excited to contribute.", "I'm excited"],
+      ["I am thrilled about it.", "I'm excited"],
+      ["which aligns with my passion for building tools", "my passion for"],
+      ["I'm passionate about open source.", "passionate about"],
+      ["This aligns with my values.", "aligns with my…"],
+      ["It really resonates with me.", "aligns with my…"],
+      ["Your mission truly inspired me.", "truly inspired"],
+      ["It would be a perfect fit.", "perfect fit"],
+      ["I love what your team builds.", "love what you do"],
+    ] as const) expect(fillerPhrases(t), t).toContain(label);
+  });
+
+  it("leaves plain, specific sentences alone", () => {
+    for (const t of [
+      "Your page says GitLab ships a monthly release; I run monthly releases for a 12-person team.",
+      "I read that Hugging Face hosts models, datasets and applications in one place.",
+      "The values in your config file are typed.",
+      "Our team is passionately debated.",
+    ]) expect(fillerPhrases(t), t).toEqual([]);
+  });
+
+  it("fails a personal line that uses filler, even when every name is backed by the fact", () => {
+    const line = "I'm excited by GitLab's intelligent orchestration platform for teams, which aligns with my passion for building collaborative engineering solutions.";
+    expect(checkLine(line, FACT, "GitLab")).toMatch(/generic filler \(“I'm excited”, “excited to\/about”, “my passion for”/);
+    expect(checkLine("Your site describes GitLab's intelligent orchestration platform for teams, the kind of tooling I build.", FACT, "GitLab")).toBeNull();
+  });
+
+  it("tells the Writer, and flags filler in a full AI email for review", () => {
+    expect(LINE_SYSTEM).toMatch(/No generic filler/);
+    expect(LINE_SYSTEM).toMatch(/only those real profile facts/);
+    expect(DRAFT_SYSTEM).toMatch(/No generic filler/);
+    const flags = aiFlags({ subject: "s", text: "Hi Ann,\n\nI'm passionate about developer tools.\n\nBest,", ai: AI });
+    expect(flags.find((f) => f.code === "filler")).toMatchObject({ severity: "warn", message: expect.stringContaining("passionate about") });
+    expect(aiFlags({ subject: "s", text: "Hi Ann,\n\nI read that your team ships weekly.\n\nBest,", ai: AI }).map((f) => f.code)).not.toContain("filler");
   });
 });

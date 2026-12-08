@@ -67,7 +67,7 @@ describe("OpenAI-compatible adapter", () => {
     await callProvider(groq, { ...REQ, prompt: "x".repeat(14_000), maxOutputTokens: 5_120 });
     const asked = calls[0]!.body!.max_completion_tokens as number;
     expect(asked).toBeLessThan(5_120);
-    expect(asked + Math.ceil((14_000 + 2_000) / 3.5)).toBeLessThanOrEqual(7_200 + 20);
+    expect(asked + Math.ceil((14_000 + 2_000) / 4)).toBeLessThanOrEqual(7_200 + 20);
     serve(chat("{}"));
     await callProvider({ id: "openai", key: "sk", model: "gpt-5-mini" }, { ...REQ, maxOutputTokens: 5_120 });
     expect(calls[0]!.body!.max_completion_tokens).toBe(5_120);
@@ -94,11 +94,25 @@ describe("OpenAI-compatible adapter", () => {
     }
   });
 
+  it("a reasoning model cut off while thinking gets one retry with low reasoning effort", async () => {
+    serve(chat('{"facts":', "length"), chat('{"facts":["a"]}'));
+    expect(await callProvider(groq, REQ)).toMatchObject({ ok: true, json: { facts: ["a"] } });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.body!.reasoning_effort).toBeUndefined();
+    expect(calls[1]!.body!.reasoning_effort).toBe("low");
+    serve(chat('{"facts":', "length"));
+    expect(await callProvider(groq, REQ)).toMatchObject({ ok: false, cls: "unreadable" });
+    expect(calls).toHaveLength(2); // only one retry
+    serve(chat('{"facts":', "length"));
+    await callProvider({ id: "mistral", key: "m", model: "mistral-small-latest" }, REQ);
+    expect(calls).toHaveLength(1); // not a reasoning model
+  });
+
   it("an unreadable or cut-off answer is 'unreadable'", async () => {
     serve(chat("not json at all"));
     expect(await callProvider(groq, REQ)).toMatchObject({ ok: false, cls: "unreadable" });
     serve(chat('{"facts":', "length"));
-    expect(await callProvider(groq, REQ)).toMatchObject({ ok: false, cls: "unreadable" });
+    expect(await callProvider({ id: "mistral", key: "m", model: "mistral-small-latest" }, REQ)).toMatchObject({ ok: false, cls: "unreadable" });
     serve(json(200, { nothing: true }));
     expect(await callProvider(groq, REQ)).toMatchObject({ ok: false, cls: "unreadable" });
   });

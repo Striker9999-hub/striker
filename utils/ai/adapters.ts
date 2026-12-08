@@ -99,7 +99,7 @@ interface Wire {
   url: string;
   init: RequestInit;
   /** The text answer, or a class when the reply itself says it failed. */
-  read: (body: unknown) => { text: string } | { cls: AiErrorClass };
+  read: (body: unknown) => { text: string } | { cls: AiErrorClass; cutOff?: true };
 }
 
 function geminiWire(p: ProviderPreset, key: string, model: string, req: AiCallRequest): Wire {
@@ -129,7 +129,10 @@ function geminiWire(p: ProviderPreset, key: string, model: string, req: AiCallRe
   };
 }
 
-function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRequest, jsonMode: boolean): Wire {
+/** OpenAI's open-weight reasoning models: their thinking counts against the output limit, and `reasoning_effort` shortens it. */
+export const hasReasoningEffort = (model: string) => /(?:^|\/)gpt-oss-/.test(model);
+
+function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRequest, jsonMode: boolean, lowEffort = false): Wire {
   const body: Record<string, unknown> = {
     model,
     messages: [
@@ -139,8 +142,9 @@ function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRe
   };
   let maxTokens = req.maxOutputTokens ?? 16_384;
   if (p.tokensPerMinute) {
-    // The provider counts prompt + requested output against its per-minute limit: ask for what fits (about 3.5 characters a token, 10% margin).
-    const promptTokens = Math.ceil((req.system.length + req.prompt.length + 2_000) / 3.5);
+    // The provider counts prompt + requested output against its per-minute limit: ask for what fits
+    // (about 4 characters a token for English, measured on Groq; 2,000 characters for the schema and wrapping; 10% margin).
+    const promptTokens = Math.ceil((req.system.length + req.prompt.length + 2_000) / 4);
     maxTokens = Math.max(1_024, Math.min(maxTokens, Math.floor(p.tokensPerMinute * 0.9) - promptTokens));
   }
   // OpenAI's GPT-5 models take only the default temperature and name the limit max_completion_tokens; Mistral wants max_tokens.
@@ -150,6 +154,7 @@ function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRe
     body[p.id === "mistral" ? "max_tokens" : "max_completion_tokens"] = maxTokens;
   }
   if (jsonMode) body.response_format = { type: "json_object" };
+  if (lowEffort) body.reasoning_effort = "low";
   const headers: Record<string, string> = { authorization: `Bearer ${key}`, "content-type": "application/json" };
   if (p.id === "openrouter") headers["x-title"] = "Striker";
   return {
@@ -158,7 +163,8 @@ function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRe
     read: (b) => {
       const c = (b as { choices?: { finish_reason?: string; message?: { content?: unknown } }[] } | null)?.choices?.[0];
       if (!c || typeof c.message?.content !== "string") return { cls: "unreadable" };
-      if (c.finish_reason === "length" || c.finish_reason === "content_filter") return { cls: "unreadable" };
+      if (c.finish_reason === "length") return { cls: "unreadable", cutOff: true };
+      if (c.finish_reason === "content_filter") return { cls: "unreadable" };
       return { text: c.message.content };
     },
   };
@@ -219,8 +225,9 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   if (p.kind === "gemini" && !model.startsWith("models/")) model = `models/${model}`;
 
   let jsonMode = p.jsonMode;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const wire = p.kind === "gemini" ? geminiWire(p, key, model, req) : p.kind === "anthropic" ? anthropicWire(p, key, model, req) : openAiWire(p, key, model, req, jsonMode);
+  let lowEffort = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const wire = p.kind === "gemini" ? geminiWire(p, key, model, req) : p.kind === "anthropic" ? anthropicWire(p, key, model, req) : openAiWire(p, key, model, req, jsonMode, lowEffort);
     const res = await fetchWithTimeout(wire.url, wire.init, req.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS);
     if (res === "timeout") return done({ cls: "timeout" });
     if (res === "error") return done({ cls: await networkClass(wire.url) });
@@ -235,7 +242,14 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
     }
     const body = await res.json().catch(() => null);
     const read = wire.read(body);
-    if ("cls" in read) return done(read);
+    if ("cls" in read) {
+      // Cut off while thinking: once more with shorter thinking (the answer format and checks stay the same).
+      if ("cutOff" in read && !lowEffort && p.kind === "openai-compatible" && hasReasoningEffort(model)) {
+        lowEffort = true;
+        continue;
+      }
+      return done({ cls: read.cls });
+    }
     const json = parseJsonText(read.text);
     return json === undefined || json === null || typeof json !== "object" ? done({ cls: "unreadable" }) : done({ json });
   }
