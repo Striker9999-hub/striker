@@ -8,6 +8,7 @@
  * Finished emails can be reviewed while the rest are written. It ends with a
  * plain summary.
  */
+import { Avatar } from "@/components/Avatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/Dialog";
 import { Chip, ProgressBar, StepFooter, type StepNext } from "@/components/ui";
@@ -349,6 +350,7 @@ export function PrepareStep() {
             const problem = st.kind === "failed_research" || st.kind === "failed_draft";
             return (
               <li key={c.key}>
+                <Avatar name={c.name} />
                 <strong style={{ flex: 1, minWidth: 0 }}>{c.name}</strong>
                 <Chip tone={st.tone} {...(st.live ? { dot: true } : {})}>
                   {st.text}

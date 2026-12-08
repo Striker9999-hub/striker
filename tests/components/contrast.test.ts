@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../../components/striker.css", import.meta.url), "utf8");
 const tokens = new Map<string, [string, string]>();
-for (const m of css.matchAll(/--([a-z-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) tokens.set(m[1]!, [m[2]!, m[3]!]);
+for (const m of css.matchAll(/--([a-z0-9-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) tokens.set(m[1]!, [m[2]!, m[3]!]);
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -30,6 +30,18 @@ const PAIRS: [string, string, number][] = [
   ["gray-ink", "sidebar", TEXT],
   ["gray-ink", "nav-current", TEXT],
   ["on-primary", "primary", TEXT],
+  // The cyan button and focus ring stand out from the page (non-text 3:1).
+  ["primary", "bg", NON_TEXT],
+  ["primary", "card", NON_TEXT],
+  ["primary", "sidebar", NON_TEXT],
+  // Cyan as text: current step, the "in progress" chip, the current menu icon.
+  ["cyan", "cyan-soft", TEXT],
+  ["cyan", "card", TEXT],
+  ["cyan", "bg", TEXT],
+  ["cyan", "nav-current", NON_TEXT],
+  ["ink", "cyan-soft", TEXT],
+  ["pink-line", "sidebar", NON_TEXT],
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => [`av${i}-fg`, `av${i}-bg`, TEXT] as [string, string, number]),
   ["primary-ink", "card", TEXT],
   ["green", "green-soft", TEXT],
   ["green", "card", TEXT],
@@ -61,5 +73,7 @@ describe("design tokens pass WCAG AA in Light and Dark", () => {
     expect(tokens.get("card")).toEqual(["#ffffff", "#151517"]);
     expect(tokens.get("line")).toEqual(["#e5e7eb", "#26262a"]);
     expect(tokens.get("muted")![0]).toBe("#6b7280");
+    expect(tokens.get("primary")).toEqual(["#0e7490", "#67e8f9"]);
+    expect(tokens.get("on-primary")![0]).toBe("#ffffff");
   });
 });

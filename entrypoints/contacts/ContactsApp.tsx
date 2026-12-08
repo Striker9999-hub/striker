@@ -1,4 +1,5 @@
 import { Chip, EmptyState, Icon, type ChipTone, PageHeader } from "@/components/ui";
+import { Avatar } from "@/components/Avatar";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { campaignStep } from "@/utils/campaignPlan";
@@ -694,13 +695,6 @@ function sheetState(list: ContactList): [ChipTone, string] {
   }
 }
 
-const initials = (name: string) =>
-  name
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
 
 function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void> }) {
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -724,9 +718,7 @@ function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOp
           const [tone, state] = sheetState(l);
           return (
             <li key={l.id}>
-              <span className="avatar" aria-hidden="true">
-                {initials(l.name)}
-              </span>
+              <Avatar name={l.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{l.name}</strong>
                 <div className="muted">

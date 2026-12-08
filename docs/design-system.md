@@ -16,9 +16,8 @@ it.
 
 1. **One layout.** Title, a one-line hint, the primary action top right
    (`PageHeader`), then content in cards.
-2. **At most one primary button per screen.** Cyan `primary` in general.
-   Pink `accent` is for the brand moments (the next step, Approve, Send),
-   and counts as the primary. Everything else is secondary.
+2. **At most one primary button per screen.** It is cyan (`primary`;
+   `accent` is an alias). Everything else is a neutral grey secondary.
 3. **Half the words.** One short hint per screen or card. Longer
    explanations go behind `LearnMore` ("Learn more") or `InfoTip` (ⓘ).
 4. **Buttons say exactly what happens:** "Send 6 now", "Approve 2 emails",
@@ -47,22 +46,41 @@ it.
 
 ## 2. Tokens
 
-Light and dark follow the system setting; every token has both values.
+Light (default), Dark or Follow system (Settings → Appearance); every
+colour token is one `light-dark()` value, and
+`tests/components/contrast.test.ts` checks WCAG AA for both themes.
 
 | Group | Tokens | Use |
 |---|---|---|
-| Surface | `--bg`, `--card`, `--line`, `--ink`, `--muted` | page, cards, borders, text |
-| Action | `--primary` (cyan), `--primary-ink`, `--primary-soft`, `--on-primary` | buttons, links, progress, focus |
-| Brand | `--pink`, `--pink-ink`, `--pink-soft`, `--on-pink` | next step, active step, Approve, Send only |
-| Status | `--green`/`--green-soft`, `--yellow`/`--yellow-soft`/`--yellow-ink`, `--red`/`--red-soft`, `--gray-soft`/`--gray-ink` | sent/running, needs you/paused, failed/must fix, waiting |
+| Surface | `--bg`, `--sidebar`, `--card`, `--line`, `--line-strong`, `--ink`, `--muted` | page, menu, cards, borders, text |
+| Primary | `--primary` (Light #0E7490 / Dark #67E8F9), `--on-primary` (white / near-black) | the one primary button and the focus ring only |
+| Neutral | `--secondary`, `--secondary-hover`, `--primary-ink` (links, ink-coloured) | secondary buttons, links |
+| Cyan state | `--cyan`, `--cyan-soft`, `--nav-current` | current menu item, current step, "in progress" chips |
+| Status | `--green`/`--green-soft`, `--yellow`/`--yellow-soft`/`--yellow-ink`, `--red`/`--red-soft`, `--gray-soft`/`--gray-ink` | see §2.3 |
+| Avatars | `--av1-bg`/`--av1-fg` … `--av8-…` | company and recipient avatars |
 | Spacing | `--space-1` … `--space-6` = 4, 8, 12, 16, 24, 32 px | gaps and padding |
 | Type | `--text-xs` 12, `--text-sm` 13, `--text-md` 14 (body), `--text-lg` 16 (h2), `--text-xl` 24 (h1) | |
-| Radius | `--radius-sm` 6, `--radius-md` 10 (controls), `--radius` 14 (cards), `--radius-pill` | |
-| Shadow | `--shadow-1` (cards, light only), `--shadow-2` (dialogs, menus, tips) | |
-| Focus | `--focus` | the ring on every focusable element |
+| Radius | `--radius-sm` 6, `--radius-md` 8, `--radius` 12 (cards), `--radius-pill` | |
+| Shadow | `--shadow-2` (dialogs, menus, tips) | |
+| Focus | `--focus` (cyan ring) | the ring on every focusable element |
 
-Pink is never a status colour, and the status colours are never used as
-accents. Text on every tint passes WCAG AA in both themes.
+### 2.3 Where colour is allowed
+
+Colour always means something. Anywhere not listed here stays neutral.
+
+| Colour | Allowed for |
+|---|---|
+| Cyan, filled (`--primary`) | The one primary button per screen; focus rings. |
+| Cyan, tint + text (`--cyan`, `--cyan-soft`) | The active menu item (soft tint, cyan icon); the current campaign or import step; "Writing", "In progress" chips (`Chip tone="blue"`); the Emails sent stat icon. |
+| Green | Done steps (✓); Ready, Sent, Connected chips; the Replies stat icon; success lines. |
+| Amber | Waiting, Paused, needs-you chips and warnings. |
+| Red | Problem chips, errors, destructive actions. |
+| Grey | Upcoming steps, neutral chips, secondary buttons. |
+| Avatar palette (8 tints) | The first-letter circle on company, recipient and list rows (`Avatar`); the tint comes from the name, so a company keeps its colour everywhere. |
+| Cyan → pink gradient | Only the thin line under the sidebar logo (and the logo itself). |
+
+Status colours are never accents, and the accent is never a status, except
+cyan "in progress", which is a tint, never a filled button.
 
 ## 3. Components
 
@@ -84,6 +102,7 @@ accents. Text on every tint passes WCAG AA in both themes.
 | `UpdateBanner` | UpdateBanner.tsx | "A sender update is ready". On Settings it shows the steps; elsewhere its button opens Settings. `LATEST_SENDER_VERSION` and `SENDER_CHANGES` in `utils/connection.ts`; a test keeps the version equal to the sender's. |
 | `Section` | Section.tsx | A page section whose title line toggles it: a button with a chevron (▸ closed, ▾ open), so Enter and Space work, with `aria-expanded` and `aria-controls`. Every section can be collapsed or expanded by hand, finished or not; `done` sections start closed. The choice is remembered per page (localStorage, UI state only). A link to its `id` (`#id` or `#/page/id`) opens it. `action` adds controls beside the title; a non-text `title` needs a `storeKey`. Used on Profile, Settings, Setup and Prepare. |
 | `SectionGroup`, `ExpandCollapseAll` | Section.tsx | Wrap a page in `SectionGroup name="…"` (keys the remembered choices) and put `ExpandCollapseAll` under the header: it shows "Expand all · Collapse all" once the page has 4 or more sections. |
+| `Avatar` | Avatar.tsx | First letter in a round tint from the 8-colour palette, chosen from the name (`avatarTone`). Decorative (`aria-hidden`): the name is always written next to it. |
 | `SenderErrorMessage` | SenderErrorMessage.tsx | A message, an optional checklist, and "Details for support" with the code. |
 | `DropZone` | DropZone.tsx | The one file upload (CSV import, resume). A dashed card with an upload icon, "Drop your {kind} here or browse" and a small hint line ("CSV, up to 5 MB · Download template"); the border and fill turn the primary colour while a file is dragged over. After choosing: name, size and `detail` (row count) with Replace and Remove. The real input is visually hidden but keeps its label (`label`, e.g. "CSV file"); the card is a `role=button` that opens the picker on click, Enter or Space and has the focus ring. Uses only tokens, so it works in both themes. |
 | `StepFooter` | ui.tsx | Sticky footer of a step: Back on the left, the one "Next: …" button on the right. A `blocked` Next stays clickable and shows why (role=alert). Used in the campaign steps and the import wizard (File → Match columns → Check → Done). |

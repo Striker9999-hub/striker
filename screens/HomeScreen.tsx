@@ -67,16 +67,26 @@ export function HomeScreen() {
         <div className="grid cols-21">
           <SendingCard conn={conn} />
           <div className="grid" style={{ gap: 12 }} aria-label="Numbers">
-            <div className="card">
-              <div className="muted">Emails sent</div>
-              <div className="big">{all ? all.sent : (status?.counts.sent ?? "–")}</div>
-            </div>
-            <div className="card">
-              <div className="muted">Replies</div>
-              <div className="big">
-                {all ? all.replied : "–"} {all && <small>{percent(all.replied, all.sent)}</small>}
+            <div className="card stat">
+              <span className="stat-icon cyan" aria-hidden="true">
+                <Icon name="send" />
+              </span>
+              <div>
+                <div className="muted">Emails sent</div>
+                <div className="big">{all ? all.sent : (status?.counts.sent ?? "–")}</div>
               </div>
-              <div className="muted">What you marked</div>
+            </div>
+            <div className="card stat">
+              <span className="stat-icon green" aria-hidden="true">
+                <Icon name="reply" />
+              </span>
+              <div>
+                <div className="muted">Replies</div>
+                <div className="big">
+                  {all ? all.replied : "–"} {all && <small>{percent(all.replied, all.sent)}</small>}
+                </div>
+                <div className="muted">What you marked</div>
+              </div>
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@
  * "Approve all remaining" approves only emails without one. Approvals are
  * kept on the drafts; queueing happens at the start of Send & track.
  */
+import { Avatar } from "@/components/Avatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dialogOpen, useConfirm } from "@/components/Dialog";
 import { Chip, EmptyState, Icon, StepFooter, type ChipTone } from "@/components/ui";
@@ -236,6 +237,7 @@ export function ReviewStep() {
               return (
                 <li key={d.id}>
                   <button type="button" aria-current={d.id === cur.id ? "true" : undefined} onClick={() => setAt(d.id)}>
+                    <Avatar name={d.company.name || nameOf(d)} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       {nameOf(d)}
                       <small>{d.company.name}</small>
