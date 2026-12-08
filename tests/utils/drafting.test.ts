@@ -4,7 +4,7 @@ import type { Draft } from "@/utils/draftStore";
 import {
   aiFlags,
   checkLine,
-  checkSubject,
+  checkAiSubject,
   cleanMiddle,
   draftContacts,
   draftPersonalLines,
@@ -267,17 +267,17 @@ describe("personal lines (D9)", () => {
 
   it("checks AI subjects: 3–7 words, sentence case, honest, no tricks", () => {
     const fact = { id: "C1f2", kind: "technology" as const, text: "Streams telemetry through Kafka.", label: "confirmed" as const, origin: "research" as const };
-    expect(checkSubject("Kafka telemetry at Acme", fact, "Acme")).toBeNull();
-    expect(checkSubject("Kafka", fact, "Acme")).toMatch(/3 to 7 words/);
-    expect(checkSubject("Re: Kafka telemetry at Acme", fact, "Acme")).toMatch(/reply or forward/);
-    expect(checkSubject("Quick question about your Kafka", fact, "Acme")).toMatch(/quick question/);
-    expect(checkSubject("Kafka telemetry at Acme!", fact, "Acme")).toMatch(/exclamation/);
-    expect(checkSubject("Kafka telemetry at Acme 🚀", fact, "Acme")).toMatch(/emoji/);
-    expect(checkSubject("URGENT Kafka telemetry at Acme", fact, "Acme")).toMatch(/capitals|clickbait/);
-    expect(checkSubject("Last chance on Kafka telemetry", fact, "Acme")).toMatch(/clickbait/);
-    expect(checkSubject("Kafka Telemetry Platform Streams Engineering Work", fact, "Acme")).toMatch(/sentence case/);
-    expect(checkSubject("Kafka telemetry at Acme and Google", fact, "Acme")).toMatch(/Google/);
-    expect(checkSubject("Leveraging Kafka telemetry at Acme", fact, "Acme")).toMatch(/banned phrase/);
+    expect(checkAiSubject("Kafka telemetry at Acme", fact, "Acme")).toBeNull();
+    expect(checkAiSubject("Kafka", fact, "Acme")).toMatch(/3 to 7 words/);
+    expect(checkAiSubject("Re: Kafka telemetry at Acme", fact, "Acme")).toMatch(/reply or forward/);
+    expect(checkAiSubject("Quick question about your Kafka", fact, "Acme")).toMatch(/quick question/);
+    expect(checkAiSubject("Kafka telemetry at Acme!", fact, "Acme")).toMatch(/exclamation/);
+    expect(checkAiSubject("Kafka telemetry at Acme 🚀", fact, "Acme")).toMatch(/emoji/);
+    expect(checkAiSubject("URGENT Kafka telemetry at Acme", fact, "Acme")).toMatch(/capitals|clickbait/);
+    expect(checkAiSubject("Last chance on Kafka telemetry", fact, "Acme")).toMatch(/clickbait/);
+    expect(checkAiSubject("Kafka Telemetry Platform Streams Engineering Work", fact, "Acme")).toMatch(/sentence case/);
+    expect(checkAiSubject("Kafka telemetry at Acme and Google", fact, "Acme")).toMatch(/Google/);
+    expect(checkAiSubject("Leveraging Kafka telemetry at Acme", fact, "Acme")).toMatch(/banned phrase/);
   });
 
   it("checks claims about the sender against About you only", () => {

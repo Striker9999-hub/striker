@@ -181,12 +181,12 @@ export class FakeAi {
       messages?: { role: string; content: string }[];
       response_format?: { json_schema?: { schema?: unknown } };
     };
-    const schema = body.response_format?.json_schema?.schema;
-    this.record("groq", schema);
     const system = body.messages?.find((m) => m.role === "system")?.content ?? "";
     const prompt = body.messages?.find((m) => m.role === "user")?.content ?? "";
-    // Its schema is JSON Schema (lowercase types); the properties are the same.
-    const content = JSON.stringify(answerFor({ system, prompt }, schema ?? guessSchema(system)));
+    // JSON mode carries no schema: tell the request apart by its instructions.
+    const schema = body.response_format?.json_schema?.schema ?? guessSchema(system);
+    this.record("groq", schema);
+    const content = JSON.stringify(answerFor({ system, prompt }, schema));
     return route.fulfill({ json: { choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content } }], usage: { prompt_tokens: 1, completion_tokens: 1 } } });
   }
 }

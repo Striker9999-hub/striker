@@ -120,6 +120,12 @@ describe("draft batches", () => {
     expect(b.drafts[2]!.note).toMatch(/No first name/);
   });
 
+  it("with personal lines on, thin research gets the template plus a line; nothing found stays template only", () => {
+    const b = newBatch([routed("a@x", { kind: "template", reason: "thin" }), routed("b@x", { kind: "template", reason: "none" }), routed("c@x", { kind: "ai" })], template, NOW, { personalLines: true });
+    expect(b.drafts.map((d) => d.templateReason)).toEqual(["personal", "none", "personal"]);
+    expect(newBatch([routed("a@x", { kind: "template", reason: "thin" })], template, NOW).drafts[0]!.templateReason).toBe("thin");
+  });
+
   it("asks for a template when none is saved", () => {
     const b = newBatch([routed("b@x", { kind: "template", reason: "none" })], null, NOW);
     expect(b.drafts[0]).toMatchObject({ state: "needs_template", note: expect.stringContaining("Save an email template") });

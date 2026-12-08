@@ -113,7 +113,10 @@ export function SendStep({ id }: { id: string }) {
       )}
       {error && (
         <p role="alert" className="error">
-          {error} Nothing is sent twice if you try again.
+          {error} Nothing is sent twice if you try again.{" "}
+          <button type="button" className="sm" disabled={busy} onClick={() => void queue()}>
+            Try again
+          </button>
         </p>
       )}
     </section>

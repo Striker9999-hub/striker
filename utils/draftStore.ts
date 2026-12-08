@@ -419,10 +419,11 @@ export function newBatch(
     const k = seen.get(c.company.key) ?? 0;
     seen.set(c.company.key, k + 1);
     const base = { id: crypto.randomUUID(), listId: c.listId, contactId: c.contactId, email: c.email, fields: c.fields, company: c.company, ...(rotate ? { subjectPick: companyIndex.get(c.company.key)! + k } : {}) };
-    if (c.route.kind === "template") return templateDraft(base, template, c.route.reason);
+    // Thin research still has a checked fact, which is all one personal line needs.
+    if (c.route.kind === "template" && !(opts.personalLines && template && c.route.reason === "thin")) return templateDraft(base, template, c.route.reason);
     if (opts.personalLines && template) return templateDraft(base, template, "personal");
     const d: Draft = { ...base, mode: "ai", state: "pending", subject: "", text: "", edited: false };
-    if (c.route.staleSince) d.staleSince = c.route.staleSince;
+    if (c.route.kind === "ai" && c.route.staleSince) d.staleSince = c.route.staleSince;
     return d;
   });
   return { id, campaignId: id, createdAt: now.toISOString(), updatedAt: now.toISOString(), drafts };

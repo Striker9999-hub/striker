@@ -35,7 +35,8 @@ export interface WriteStatus {
 
 const S = (kind: WriteKind, text: string, tone: WriteTone, live?: true): WriteStatus => ({ kind, text, tone, ...(live ? { live } : {}) });
 
-const WEAK = new Set(["thin", "none", "failed", "no_website", "held", "not_researched"]);
+/** Template used because research found nothing usable. Thin research found a little: it has its own label. */
+const WEAK = new Set(["none", "failed", "no_website", "held", "not_researched"]);
 
 export interface StatusInput {
   /** The latest event of this run for the company. */
@@ -63,6 +64,7 @@ export function companyStatus(i: StatusInput): WriteStatus {
       return S("waiting", i.running ? "Waiting for its personal line" : "Personal line not written yet", "gray");
     const personal = ds.some((d) => d.mode === "ai" || !!d.personalLine);
     if (!personal && ds.some((d) => d.templateReason && WEAK.has(d.templateReason))) return S("template_used", "No facts found: template used", "yellow");
+    if (!personal && ds.some((d) => d.templateReason === "thin")) return S("template_used", "Few facts: template used", "yellow");
     return S("ready", "Ready", "green");
   }
   const e = i.event;
@@ -92,6 +94,7 @@ export function companyStatus(i: StatusInput): WriteStatus {
   if (i.record?.researchedAt) {
     if (i.record.status === "ready") return S("checked", "Facts checked", "green");
     if (i.record.status === "failed") return S("failed_research", "Website didn't load", "red");
+    if (i.record.status === "thin") return S("checked", "Few facts checked", "green");
     return S("template_used", "No facts found: template used", "yellow");
   }
   return S("waiting", "Waiting", "gray");

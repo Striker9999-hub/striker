@@ -557,7 +557,7 @@ const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u;
  * sentence case, every name or number backed by the fact, the company or
  * About you, and the same human-style rules as the line.
  */
-export function checkSubject(subject: string, fact: EvidenceFact | undefined, companyName: string, about: readonly EvidenceItem[] = []): string | null {
+export function checkAiSubject(subject: string, fact: EvidenceFact | undefined, companyName: string, about: readonly EvidenceItem[] = []): string | null {
   const t = subject.replace(/\s+/g, " ").trim();
   const n = t ? t.split(" ").length : 0;
   if (n < 3 || n > 7) return "The subject wasn't 3 to 7 words.";
@@ -675,7 +675,7 @@ export async function draftPersonalLines(
         const problem = e ? checkLine(line, fact, d.company.name, built.items, profileId) : "The AI's answer left this contact out.";
         const item = built.items.find((it) => it.id === profileId);
         const subject = str(e?.subject, 200).replace(/\s+/g, " ").trim();
-        const subjectOk = !!subject && checkSubject(subject, fact, d.company.name, built.items) === null;
+        const subjectOk = !!subject && checkAiSubject(subject, fact, d.company.name, built.items) === null;
         const outcome: LineOutcome = {
           ...(problem ? { ok: false as const, message: problem } : { ok: true as const, line, factId: fact!.id, ...(item ? { profileId: item.id, aboutText: item.text } : {}) }),
           ...(subjectOk ? { subject } : {}),

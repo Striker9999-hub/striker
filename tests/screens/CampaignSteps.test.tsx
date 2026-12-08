@@ -8,6 +8,7 @@ import { campaignStep } from "@/utils/campaignPlan";
 import { draftTransport } from "@/utils/drafting";
 import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
 import { templateUnresearchedItem } from "@/utils/draftStore";
+import { saveNothing } from "@/utils/researchStore";
 import { saveGeminiKey } from "@/utils/settings";
 import { loadAllContacts } from "@/utils/contacts";
 import { ContactsStep } from "@/screens/campaign/ContactsStep";
@@ -125,10 +126,11 @@ describe("Write step (UX redesign §11.1)", () => {
     expect(within(screen.getByRole("list", { name: "Companies" })).getAllByText("Facts checked").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Next: Write 3 emails →" }));
     // Ends with a plain summary, and each company says Ready.
-    expect((await screen.findByRole("status")).textContent).toBe("3 emails ready: 1 with a personal line, 2 template only (no facts found). Next: Review.");
+    expect((await screen.findByRole("status")).textContent).toBe("3 emails ready: 1 with a personal line, 2 template only (1 with no facts found). Next: Review.");
     const companies = within(screen.getByRole("list", { name: "Companies" }));
-    expect(companies.getAllByText("Ready")).toHaveLength(1);
-    expect(companies.getAllByText("No facts found: template used")).toHaveLength(2);
+    // Beta's research is thin (one fact): it was asked for a line too, which didn't pass and was dropped.
+    expect(companies.getAllByText("Ready")).toHaveLength(2);
+    expect(companies.getAllByText("No facts found: template used")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Next: Review 3 emails →" })).toBeTruthy();
     const b = (await loadCurrentBatch())!;
     expect(b.drafts.map((d) => d.state)).toEqual(["drafted", "drafted", "drafted"]);
@@ -203,6 +205,7 @@ describe("Write step (UX redesign §11.1)", () => {
 describe("Write step: per company fixes", () => {
   it("Skip on a company without facts leaves it out of this campaign", async () => {
     await seedDrafting();
+    await saveNothing({ key: "beta.example", domain: "beta.example", name: "Beta", note: "The page had nothing usable.", researchedAt: new Date().toISOString() });
     const user = userEvent.setup();
     render(<PrepareStep />);
     const list = within(await screen.findByRole("list", { name: "Companies" }));
