@@ -780,7 +780,7 @@ function ResolvePanel(props: { item: QueueItemView; busy: boolean; onClose: () =
   );
 }
 
-function outcomeMessage(to: string, outcome: Outcome, action: "add" | "remove", excluded: string[], skipped: number): string {
+export function outcomeMessage(to: string, outcome: Outcome, action: "add" | "remove", excluded: string[], skipped: number): string {
   const label = OUTCOME_LABELS[outcome];
   if (action === "remove") return outcome === "opted_out" ? `Unmarked Opted out for ${to}. They stay on your do-not-contact list; remove them from the Sheet's Exclusions tab if that was a mistake.` : `Unmarked ${label} for ${to}.`;
   let text = `Marked ${label} for ${to}.`;

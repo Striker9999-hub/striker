@@ -548,6 +548,19 @@ Each state says why in one sentence and has the fix right there.
   the links in your signature (a line left as just "LinkedIn:" goes too).
   Follow-ups and replies keep the signature as it is.
 
+### 11.2b Home numbers and their pages (9 Dec 2026)
+
+- Home's cards only show numbers: "Sent (all time)" and "Replies: x of y (z%)"
+  ("marked by you" is the ⓘ tip until reply detection exists). Both are links.
+- `#/sent`: every sent email, filtered by campaign and date (any time, today,
+  7 or 30 days) and searched by address or subject; open one to read it as sent;
+  mark Replied, Bounced, Not now or Opted out (the last two ask first).
+- `#/replies`: everyone marked with a reply outcome; mark Interview, Positive,
+  Not now or Opted out, plus a short note per contact (this browser only,
+  `contactNotes` in local storage).
+- Sending card: "Running · nothing waiting to send" when idle; "Change" next to
+  "Sent today" opens Settings → Sending limits (`#/settings/limits`).
+
 ### 11.3 Send now
 
 Send now needs sender 1.8.0 or later. On an older sender the button

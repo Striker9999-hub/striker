@@ -42,10 +42,14 @@ describe("Home (M9 §3)", () => {
     ]);
     render(<HomeScreen />);
     expect(await screen.findByRole("button", { name: "Start a campaign" })).toBeTruthy();
-    expect(await screen.findByText("Sent today: 3 of 20")).toBeTruthy();
+    expect((await screen.findByText(/Sent today: 3 of 20/)).textContent).toContain("Change");
     const numbers = screen.getByLabelText("Numbers");
     await within(numbers).findByText("3");
-    expect(numbers.textContent).toContain("Replies1 33%");
+    expect(numbers.textContent).toContain("Sent (all time)3");
+    expect(numbers.textContent).toContain("Replies1 of 3 (33%)");
+    expect(within(numbers).getByRole("link", { name: /Sent \(all time\)/ }).getAttribute("href")).toBe("#/sent");
+    expect(within(numbers).getByRole("link", { name: /Replies/ }).getAttribute("href")).toBe("#/replies");
+    expect(within(numbers).getByRole("button", { name: "About Replies" })).toBeTruthy();
     const list = within(screen.getByRole("list", { name: "Campaigns" }));
     expect(list.getAllByRole("listitem")).toHaveLength(2);
     expect(list.getAllByRole("listitem")[0]!.textContent).toContain("2 of 3 sent");

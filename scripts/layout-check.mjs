@@ -27,7 +27,7 @@ const SIZES = [
   [1440, 900, 1.25],
   [1440, 900, 1.5],
 ];
-const PAGES = ["/home", "/campaigns", "/contacts", "/campaigns/current/recipients", "/campaigns/current/write", "/campaigns/current/review", "/campaigns/current/send", "/settings"];
+const PAGES = ["/home", "/campaigns", "/contacts", "/campaigns/current/recipients", "/campaigns/current/write", "/campaigns/current/review", "/campaigns/current/send", "/settings", "/sent", "/replies"];
 
 const ctx = await chromium.launchPersistentContext("", {
   channel: "chromium",

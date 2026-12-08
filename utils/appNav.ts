@@ -18,6 +18,11 @@ export const ROUTES = {
   research: "/campaigns/current/research",
   drafts: "/campaigns/current/drafts",
   allCampaigns: "/campaigns/all",
+  /** Every sent email, and the people who replied (behind Home's numbers). */
+  sent: "/sent",
+  replies: "/replies",
+  /** Settings, opened at Sending limits. */
+  limits: "/settings/limits",
 } as const;
 
 export type CampaignStep = "recipients" | "write" | "review" | "send";

@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { NextStepCard, SendingCard, useQueueOverview } from "@/components/HomeCards";
-import { Chip, EmptyState, Icon, PageHeader, ProgressBar, type ChipTone } from "@/components/ui";
+import { Chip, EmptyState, Icon, InfoTip, PageHeader, ProgressBar, type ChipTone } from "@/components/ui";
 import { useNextStep } from "@/hooks/useNextStep";
 import { useSenderConnection } from "@/hooks/useSenderConnection";
 import { ROUTES } from "@/utils/appNav";
@@ -67,26 +67,36 @@ export function HomeScreen() {
         <div className="grid cols-21">
           <SendingCard conn={conn} />
           <div className="grid" style={{ gap: 12 }} aria-label="Numbers">
-            <div className="card stat">
+            <a className="card stat card-link" href={`#${ROUTES.sent}`}>
               <span className="stat-icon cyan" aria-hidden="true">
                 <Icon name="send" />
               </span>
               <div>
-                <div className="muted">Emails sent</div>
+                <div className="muted">Sent (all time)</div>
                 <div className="big">{all ? all.sent : (status?.counts.sent ?? "–")}</div>
               </div>
-            </div>
-            <div className="card stat">
-              <span className="stat-icon green" aria-hidden="true">
-                <Icon name="reply" />
-              </span>
-              <div>
-                <div className="muted">Replies</div>
-                <div className="big">
-                  {all ? all.replied : "–"} {all && <small>{percent(all.replied, all.sent)}</small>}
+            </a>
+            <div className="stat-wrap">
+              <a className="card stat card-link" href={`#${ROUTES.replies}`}>
+                <span className="stat-icon green" aria-hidden="true">
+                  <Icon name="reply" />
+                </span>
+                <div>
+                  <div className="muted">Replies</div>
+                  <div className="big">
+                    {all ? all.replied : "–"}
+                    {all && (
+                      <small>
+                        {" "}
+                        of {all.sent} ({percent(all.replied, all.sent)})
+                      </small>
+                    )}
+                  </div>
                 </div>
-                <div className="muted">What you marked</div>
-              </div>
+              </a>
+              <span className="stat-tip">
+                <InfoTip label="Replies">Marked by you. Striker doesn't read your inbox yet.</InfoTip>
+              </span>
             </div>
           </div>
         </div>

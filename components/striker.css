@@ -570,3 +570,25 @@ button.row-name:hover { background: none; color: var(--ink); }
 @media (max-width: 760px) { .campaigns-list .num.muted { display: none; } .page-head { flex-wrap: wrap; } }
 .page-head > div:first-child { min-width: 0; }
 .page-head .page-action { flex: none; }
+
+/* Sent and Replies pages (UI polish §4) */
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+.filters label.grow { flex: 1; min-width: 220px; }
+.filters select, .filters input { margin-top: 0; }
+ul.sent-list > li.sent-row { display: block; }
+.sent-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sent-head button.row-name { display: flex; flex-direction: column; align-items: flex-start; white-space: normal; }
+.sent-head .row-main { flex: 1; min-width: 0; }
+.mark-row { flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mark-row button.small { margin: 0; padding: 4px 10px; font-size: var(--text-sm); }
+.mark-row button[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+.sent-email { margin-top: 10px; max-width: 720px; }
+.email-body { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; line-height: 1.6; }
+.note-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; max-width: 720px; }
+.note-field input { flex: 1; min-width: 200px; margin-top: 0; }
+a.card-link.stat { color: inherit; }
+a.card-link.stat:hover { border-color: var(--cyan); }
+.stat-wrap { position: relative; }
+.stat-wrap > a.card { display: flex; }
+.stat-wrap .stat-tip { position: absolute; top: 10px; right: 12px; }

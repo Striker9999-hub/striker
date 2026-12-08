@@ -15,6 +15,7 @@ import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import { CampaignsScreen } from "./CampaignsScreen";
 import { CampaignFlow } from "./CampaignFlow";
 import { HomeScreen } from "./HomeScreen";
+import { RepliesScreen, SentScreen } from "./SentScreen";
 
 const MENU: { route: string; label: string; icon: IconName }[] = [
   { route: ROUTES.home, label: "Home", icon: "home" },
@@ -42,6 +43,10 @@ export function screenFor(route: string): ReactNode {
       return <ContactsApp />;
     case "setup":
       return <SetupApp />;
+    case "sent":
+      return <SentScreen />;
+    case "replies":
+      return <RepliesScreen />;
     case "campaigns": {
       if (parts.length === 1) return <CampaignsScreen />;
       if (parts[1] === "all") return <CampaignApp />;

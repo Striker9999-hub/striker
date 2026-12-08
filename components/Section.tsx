@@ -45,6 +45,11 @@ export function Section({
     if (!done) setOpen(true);
   }, [done]);
 
+  // Opened by a link: bring it into view once.
+  useEffect(() => {
+    if (hashTargets(id)) document.getElementById(id!)?.scrollIntoView?.({ block: "start" });
+  }, [id]);
+
   useEffect(() => {
     if (!id) return;
     const onHash = () => hashTargets(id) && setOpen(true);

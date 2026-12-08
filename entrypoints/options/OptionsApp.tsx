@@ -578,7 +578,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     set({ days: form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day].sort((a, b) => a - b) });
 
   return (
-    <Section title="Sending limits" done={!differs} summary={paceSummary(stored)}>
+    <Section title="Sending limits" id="limits" done={!differs} summary={paceSummary(stored)}>
       <p className="muted">
         Can only be stricter than {MAX_DAILY_SENDS} a day, a {MIN_GAP_MINUTES}-minute gap, weekdays {DEFAULT_WINDOW_START}–{DEFAULT_WINDOW_END}{" "}
         recipient time. New Gmail account? Start lower.

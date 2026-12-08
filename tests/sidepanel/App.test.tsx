@@ -87,7 +87,7 @@ describe("side panel (M9 U7)", () => {
     render(<App />);
     expect((await screen.findByRole("alert")).textContent).toMatch(/secret doesn't match/);
     await user.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(await screen.findByText("Nothing to send.")).toBeTruthy();
+    expect(await screen.findByText("Running · nothing waiting to send")).toBeTruthy();
     expect(t.calls).toHaveLength(2);
   });
 

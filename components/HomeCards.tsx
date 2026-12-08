@@ -11,7 +11,7 @@ import type { SenderConnection } from "@/hooks/useSenderConnection";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { AUTHORIZATION_HELP, sentCountLabel, statusLine, watchdogWarning } from "@/shared/statusText";
 import type { ContactOutcomes, QueueItemView, SenderStatus } from "@/shared/types";
-import { openApp } from "@/utils/appNav";
+import { openApp, ROUTES } from "@/utils/appNav";
 import { canResume, PAUSE_GUIDANCE, REFRESH_MS, resumeConfirmation, senderCall, supportsCampaigns, updateBadge } from "@/utils/campaign";
 import type { NextStep } from "@/utils/nextStep";
 import type { SenderError } from "@/utils/sender";
@@ -60,11 +60,14 @@ export function SendingView(props: {
   return (
     <>
       <p className="status-line" role="status">
-        {statusLine(status)}
+        {!status.paused && status.idleReason === "nothing queued" ? "Running · nothing waiting to send" : statusLine(status)}
       </p>
       {status.paused && <p className="muted">{PAUSE_GUIDANCE[status.pauseReason ?? "user"]}</p>}
       <p>
-        {sentCountLabel(status)}: {status.sentToday} of {status.dailyCap}
+        {sentCountLabel(status)}: {status.sentToday} of {status.dailyCap}{" "}
+        <button type="button" className="link" aria-label="Change the daily limit" onClick={() => void openApp(ROUTES.limits)}>
+          Change
+        </button>
       </p>
       <ProgressBar value={status.sentToday} max={status.dailyCap} label={sentCountLabel(status)} />
       {props.extra}
