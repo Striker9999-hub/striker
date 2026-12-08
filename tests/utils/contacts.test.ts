@@ -15,6 +15,8 @@ import {
   recipientTimeZone,
   rememberMapping,
   saveNewList,
+  saveImport,
+  saveFirstName,
   saveSheetCheck,
   inCampaign,
   setListInCampaign,
@@ -181,7 +183,7 @@ describe("selection, deletion and delete-all", () => {
 
   it("is removed by delete-all (NFR14)", async () => {
     await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
-    await rememberMapping("email", { email: 0 });
+    await rememberMapping("email", { email: 0 }, ["Email"]);
     await deleteAllLocalData();
     expect(await browser.storage.local.get(null)).toEqual({});
   });
@@ -242,7 +244,7 @@ describe("cross-list lookups and remembered mappings", () => {
   });
 
   it("remembers a mapping per header signature", async () => {
-    await rememberMapping("company|email", { email: 1, company: 0 });
+    await rememberMapping("company|email", { email: 1, company: 0 }, ["Company", "Email"]);
     expect(await loadRememberedMapping("company|email", ["Company", "Email"])).toEqual({ email: 1, company: 0 });
     expect(await loadRememberedMapping("company|email", ["Email"])).toBeNull(); // no longer fits
     expect(await loadRememberedMapping("other", ["Email"])).toBeNull();
@@ -295,5 +297,38 @@ describe("time zones (§3.2, §3.4)", () => {
       [undefined, undefined, undefined],
       ["Europe/Paris", "time_zone", { ok: false, reason: "several_zones", place: "Texas" }],
     ]);
+  });
+});
+
+describe("saveImport (re-import, 9 Dec 2026)", () => {
+  it("updates a stored contact in place of duplicating it: same id, tick and Sheet result, new data, in the new list", async () => {
+    const old = await saveNewList({ name: "October", fileName: "oct.csv", contacts: [vc("ann@callback.io", 2, { company: "luxoft" }), vc("bo@keep.io", 3)], rejected: 0 }, NOW);
+    const [ann] = await loadContacts(old.id);
+    await setSelected(old.id, [ann!.id], false);
+    const r = await saveImport({ name: "December", fileName: "dec.csv", contacts: [vc("ann@callback.io", 2, { firstName: "Ann", company: "Callback" }), vc("new@zeta.io", 3)], rejected: 0 }, NOW);
+    expect(r).toMatchObject({ added: 1, updated: 1, emptied: [] });
+    const now = await loadContacts(r.list.id);
+    expect(now.find((c) => c.email === "ann@callback.io")).toMatchObject({ id: ann!.id, firstName: "Ann", company: "Callback", selected: false });
+    expect((await loadContacts(old.id)).map((c) => c.email)).toEqual(["bo@keep.io"]);
+    expect((await loadAllContacts()).filter((x) => x.contact.email === "ann@callback.io")).toHaveLength(1);
+    expect(r.moved).toEqual([expect.objectContaining({ from: { listId: old.id, contactId: ann!.id }, to: { listId: r.list.id, contactId: ann!.id } })]);
+  });
+
+  it("replaces a list whose contacts all came again", async () => {
+    const old = await saveNewList({ name: "October", fileName: "oct.csv", contacts: [vc("ann@callback.io", 2)], rejected: 0 }, NOW);
+    const r = await saveImport({ name: "October v2", fileName: "oct2.csv", contacts: [vc("ann@callback.io", 2, { firstName: "Ann" })], rejected: 0 }, NOW);
+    expect(r.emptied).toEqual(["October"]);
+    expect((await loadLists()).map((l) => l.name)).toEqual(["October v2"]);
+    expect(Object.keys(await browser.storage.local.get(null))).not.toContain(`contacts:${old.id}`);
+  });
+});
+
+describe("saveFirstName", () => {
+  it("saves a typed first name on the contact and drops the no-name warning", async () => {
+    const l = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("x@y.io", 2, { warnings: ["no_name"] })], rejected: 0 }, NOW);
+    const [c] = await loadContacts(l.id);
+    expect(await saveFirstName(l.id, c!.id, "  Maria ")).toBe(true);
+    expect((await loadContacts(l.id))[0]).toMatchObject({ firstName: "Maria", warnings: [] });
+    expect(await saveFirstName(l.id, c!.id, " ")).toBe(false);
   });
 });

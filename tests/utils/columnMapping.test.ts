@@ -6,6 +6,8 @@ import {
   headerSignature,
   normalizeHeader,
   restoreMapping,
+  rememberable,
+  withRequired,
   setField,
 } from "@/utils/columnMapping";
 
@@ -88,12 +90,35 @@ describe("remembered mappings", () => {
 
   it("restores only a mapping that fits the headers and has Email", () => {
     const headers = ["a", "b", "c"];
-    expect(restoreMapping({ email: 2, company: 0 }, headers)).toEqual({ email: 2, company: 0 });
-    expect(restoreMapping({ email: 3 }, headers)).toBeNull();
-    expect(restoreMapping({ email: 1.5 }, headers)).toBeNull();
-    expect(restoreMapping({ company: 0 }, headers)).toBeNull();
+    expect(restoreMapping({ email: "c", company: "a" }, headers)).toEqual({ email: 2, company: 0 });
+    expect(restoreMapping({ email: "d" }, headers)).toBeNull();
+    expect(restoreMapping({ company: "a" }, headers)).toBeNull();
     expect(restoreMapping("x", headers)).toBeNull();
-    expect(restoreMapping({ email: 0, company: 0 }, headers)).toBeNull(); // collapses to company only
+    expect(restoreMapping({ email: "a", company: "a" }, headers)).toBeNull(); // collapses to company only
+  });
+
+  it("ignores mappings saved as column numbers (they broke when columns moved)", () => {
+    expect(restoreMapping({ email: 2, company: 0 }, ["a", "b", "c"])).toBeNull();
+  });
+
+  it("maps by header name, so the same columns in another order still match", () => {
+    const first = ["Email", "Company", "First Name"];
+    const saved = rememberable({ email: 0, company: 1, firstName: 2 }, first);
+    expect(restoreMapping(saved, ["First Name", "Email", "Company"])).toEqual({ firstName: 0, email: 1, company: 2 });
+  });
+
+  it("adds a required field the remembered mapping lacks when its column is free", () => {
+    // An old choice ignored "First Name": detection brings it back.
+    expect(withRequired({ email: 0 }, { email: 0, firstName: 2 })).toEqual({ email: 0, firstName: 2 });
+    // The column already feeds another field: left as chosen.
+    expect(withRequired({ email: 0, company: 2 }, { email: 0, firstName: 2 })).toEqual({ email: 0, company: 2 });
+  });
+});
+
+describe("re-import headers (9 Dec 2026)", () => {
+  it("maps Company site to Company website and a long First Name header to First name", () => {
+    expect(detectMapping(["Email", "Company site", "Contact First Name"], []).mapping).toEqual({ email: 0, website: 1, firstName: 2 });
+    expect(detectMapping(["Email", "First Name", "Company", "Company site"], []).mapping).toEqual({ email: 0, firstName: 1, company: 2, website: 3 });
   });
 });
 

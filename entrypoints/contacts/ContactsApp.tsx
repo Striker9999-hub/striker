@@ -2,13 +2,14 @@ import { Chip, EmptyState, Icon, type ChipTone, PageHeader } from "@/components/
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { campaignStep } from "@/utils/campaignPlan";
-import { loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
+import { followContacts, loadCurrentBatch, saveBatch, type DraftBatch } from "@/utils/draftStore";
+import { loadTemplate } from "@/utils/profileStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
 import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
 import { loadSendSettings } from "@/utils/settings";
 import type { SendWindow } from "@/shared/limits";
-import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField } from "@/utils/columnMapping";
+import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField, withRequired } from "@/utils/columnMapping";
 import {
   type Preview,
   type PreviewRow,
@@ -19,6 +20,7 @@ import {
   rejectedRows,
   rowNotes,
   sheetNotes,
+  UPDATABLE_LABELS,
   withSheetResults,
 } from "@/utils/contactImport";
 import {
@@ -32,7 +34,8 @@ import {
   loadLists,
   loadRememberedMapping,
   rememberMapping,
-  saveNewList,
+  saveImport,
+  type ImportResult,
   saveSheetCheck,
   setSelected,
   startCampaignWithList,
@@ -57,7 +60,7 @@ interface Draft {
   defaultTimeZone: string;
 }
 
-type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; list: ContactList; rejected: string[][] } | { kind: "list"; listId: string };
+type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; result: ImportResult; rejected: string[][] } | { kind: "list"; listId: string };
 
 const DELIMITER_LABELS: Record<Delimiter, string> = { ",": "Comma (,)", ";": "Semicolon (;)", "\t": "Tab" };
 const PAGE = 200;
@@ -119,7 +122,7 @@ export function ContactsApp() {
             setError(null);
             const { draft } = stage;
             try {
-              const list = await saveNewList({
+              const result = await saveImport({
                 name: draft.name,
                 fileName: draft.fileName,
                 contacts: contactsToImport(preview),
@@ -130,15 +133,23 @@ export function ContactsApp() {
                   sheetCheck: { state: outcome.state, checked: outcome.checked.size, ...(outcome.state === "never" ? {} : { at: new Date().toISOString() }) },
                 }),
               });
-              await rememberMapping(headerSignature(draft.table.headers), draft.mapping).catch(() => undefined);
-              setStage({ kind: "done", list, rejected: rejectedRows(draft.table, preview) });
+              await rememberMapping(headerSignature(draft.table.headers), draft.mapping, draft.table.headers).catch(() => undefined);
+              if (result.moved.length) {
+                // Drafts in preparation follow the updated contacts.
+                const [batch, template] = await Promise.all([loadCurrentBatch(), loadTemplate()]);
+                if (batch) {
+                  const next = followContacts(batch, result.moved, template);
+                  if (next !== batch) await saveBatch(next);
+                }
+              }
+              setStage({ kind: "done", result, rejected: rejectedRows(draft.table, preview) });
             } catch (e) {
               setError(e instanceof StorageFullError ? e.message : "Couldn't save the contacts. Try again.");
             }
           }}
         />
       )}
-      {stage.kind === "done" && <Done list={stage.list} rejected={stage.rejected} onHome={goHome} onOpen={() => setStage({ kind: "list", listId: stage.list.id })} />}
+      {stage.kind === "done" && <Done result={stage.result} rejected={stage.rejected} onHome={goHome} onOpen={() => setStage({ kind: "list", listId: stage.result.list.id })} />}
       {stage.kind === "list" && <ListView listId={stage.listId} onBack={goHome} />}
     </main>
   );
@@ -162,7 +173,7 @@ function ChooseFile({ onReady, onError }: { onReady: (d: Draft) => void; onError
         text: r.text,
         encoding: r.encoding,
         table: r.table,
-        mapping: remembered ?? detected.mapping,
+        mapping: remembered ? withRequired(remembered, detected.mapping) : detected.mapping,
         emailFromValues: remembered ? false : detected.emailFromValues,
         defaultTimeZone: "",
       });
@@ -285,7 +296,7 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
   );
 }
 
-type Filter = "all" | "ready" | "warned" | "rejected" | "excluded" | "prior" | "other" | "company";
+type Filter = "all" | "ready" | "warned" | "rejected" | "excluded" | "prior" | "updated" | "other" | "company";
 
 function matches(r: PreviewRow, f: Filter): boolean {
   switch (f) {
@@ -297,6 +308,8 @@ function matches(r: PreviewRow, f: Filter): boolean {
       return r.verdict.ok && r.verdict.contact.warnings.length > 0;
     case "rejected":
       return !r.verdict.ok;
+    case "updated":
+      return !!r.update?.changes.length;
     case "excluded":
       return r.sheet?.excluded === true;
     case "prior":
@@ -380,10 +393,13 @@ function PreviewStep({
     ["rejected", "Rejected", c.rejected],
     ["excluded", "Do-not-contact", c.excluded],
     ["prior", "Already contacted", c.prior],
-    ["other", "In other lists", c.inOtherLists],
+    ["updated", "Will be updated", c.updated],
+    ["other", "Already saved", c.inOtherLists],
     ["company", "Same company", c.sameCompany],
   ];
   const importable = c.ready + c.warned;
+  const fresh = importable - c.updated - c.unchanged;
+  const updates = preview.rows.filter((r) => r.update?.changes.length);
   const checking = check?.kind === "checking";
   const ctx = useZoneContext();
   return (
@@ -393,6 +409,27 @@ function PreviewStep({
         {c.ready} ready · {c.warned} with warnings · {c.rejected} rejected
         {outcome && outcome.checked.size > 0 && ` · ${c.excluded} on your do-not-contact list · ${c.prior} already contacted`}
       </p>
+      {c.updated > 0 && (
+        <div className="notice" role="note" aria-label="Updates">
+          <strong>
+            {c.updated} {c.updated === 1 ? "contact" : "contacts"} will be updated
+          </strong>{" "}
+          with the data in this file{c.unchanged ? `; ${c.unchanged} already saved with nothing new` : ""}. They move to this list and keep their ticks.
+          <ul>
+            {updates.slice(0, 5).map((r) => (
+              <li key={r.row}>
+                {r.verdict.ok && r.verdict.contact.emailRaw}:{" "}
+                {r.update!.changes.map((ch) => `${UPDATABLE_LABELS[ch.field]} ${ch.from ? `"${ch.from}"` : "blank"} → ${ch.to ? `"${ch.to}"` : "blank"}`).join("; ")}
+              </li>
+            ))}
+          </ul>
+          {updates.length > 5 && (
+            <button type="button" className="link" onClick={() => (setFilter("updated"), setShown(PAGE))}>
+              Show all {updates.length}
+            </button>
+          )}
+        </div>
+      )}
       <p className="muted">A valid format doesn't prove the mailbox exists. Striker imports addresses exactly as written and never corrects them.</p>
       <SheetCheckStatus check={check} onRetry={() => void run()} />
       {(c.excluded > 0 || c.prior > 0) && (
@@ -429,7 +466,9 @@ function PreviewStep({
             }
           }}
         >
-          Import {importable} {importable === 1 ? "contact" : "contacts"} into "{draft.name.trim() || "Contacts"}"
+          {c.updated + c.unchanged > 0
+            ? `Import ${fresh} new and update ${c.updated + c.unchanged} into "${draft.name.trim() || "Contacts"}"`
+            : `Import ${importable} ${importable === 1 ? "contact" : "contacts"} into "${draft.name.trim() || "Contacts"}"`}
         </button>
       </div>
     </section>
@@ -545,13 +584,15 @@ export function StartCampaignButton({ listId }: { listId: string }) {
   );
 }
 
-function Done({ list, rejected, onHome, onOpen }: { list: ContactList; rejected: string[][]; onHome: () => void; onOpen: () => void }) {
-  const n = list.counts.imported;
+function Done({ result, rejected, onHome, onOpen }: { result: ImportResult; rejected: string[][]; onHome: () => void; onOpen: () => void }) {
+  const { list, added, updated, emptied } = result;
+  const n = (k: number) => `${k} ${k === 1 ? "contact" : "contacts"}`;
   return (
     <section aria-labelledby="done-h">
       <h2 id="done-h">Imported</h2>
       <p className="status" role="status">
-        {n} {n === 1 ? "contact" : "contacts"} imported into "{list.name}".
+        {updated ? `${n(added)} added and ${n(updated)} updated in "${list.name}".` : `${n(added)} imported into "${list.name}".`}
+        {emptied.length > 0 && ` "${emptied.join('", "')}" had only these contacts, so it was replaced by this list.`}
         {list.counts.rejected > 0 && ` ${list.counts.rejected} rejected rows were not imported.`}
       </p>
       {rejected.length > 1 && (

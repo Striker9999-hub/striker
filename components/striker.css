@@ -409,3 +409,10 @@ button.section-toggle:focus-visible { outline: 2px solid var(--primary); outline
 .muted.small { font-size: 0.85rem; margin-top: 8px; }
 .new-options { margin-top: var(--space-4); }
 .offers { margin: 8px 0 0; padding-left: 18px; }
+
+/* A label only screen readers hear. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Review: the one-field fix shown where the problem is (missing first name). */
+.fix-inline form { margin-top: var(--space-2); flex-wrap: wrap; }
+.fix-inline input { max-width: 220px; margin: 0; }
+.fix-inline button { margin: 0; }

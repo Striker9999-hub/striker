@@ -5,7 +5,7 @@
  * be sent, the evidence and match explanation, and the actions.
  */
 import { formatFullDate } from "@/utils/dates";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useConfirm } from "@/components/Dialog";
 import { finalBody, type EmailFlag } from "@/utils/emailAssembly";
@@ -14,17 +14,21 @@ import {
   acceptTerm,
   DRAFT_STATE_LABELS,
   editDraft,
+  fillMissing,
   includeAgain,
   refillTemplate,
   researchLater,
   skipDraft,
   switchToTemplate,
   updateBatchDraft,
+  useHello,
   type Draft,
   type DraftBatch,
 } from "@/utils/draftStore";
 import { FACT_KIND_LABELS } from "@/utils/researchSummary";
-import type { EmailTemplate } from "@/utils/template";
+import { TEMPLATE_FIELD_LABELS, type EmailTemplate } from "@/utils/template";
+import { saveFirstName } from "@/utils/contacts";
+import { NO_NAME_GREETING } from "@/utils/emailAssembly";
 
 export function draftLabel(d: Draft): string {
   if (d.mode === "ai") return d.staleSince ? "AI draft · research over 30 days old" : "AI draft";
@@ -69,6 +73,22 @@ export function DraftReview(props: {
     }
   }, [props.editSignal]);
   const name = [d.fields.firstName, d.fields.lastName].filter(Boolean).join(" ") || d.email;
+  const [missingValue, setMissingValue] = useState("");
+  const [missingError, setMissingError] = useState<string | null>(null);
+  const missingInput = useRef<HTMLInputElement>(null);
+  const askingMissing = d.mode === "template" && d.state === "skipped" && !!d.missing && !!props.template;
+  /** Fills the missing value typed inline; for a first name it's saved on the contact too. */
+  const fillTyped = async () => {
+    const v = missingValue.trim();
+    if (!v || !d.missing) {
+      setMissingError(`Type the ${d.missing ? TEMPLATE_FIELD_LABELS[d.missing] : "value"} first${d.missing === "first_name" ? `, or use “${NO_NAME_GREETING}” instead` : ""}.`);
+      missingInput.current?.focus();
+      return;
+    }
+    setMissingError(null);
+    if (d.missing === "first_name") await saveFirstName(d.listId, d.contactId, v).catch(() => false);
+    await change((x) => fillMissing(x, props.template, d.missing!, v));
+  };
   const change = async (f: (x: Draft) => Draft) => {
     const b = await updateBatchDraft(props.batchId, d.id, f);
     if (b) props.onBatch(b);
@@ -96,7 +116,48 @@ export function DraftReview(props: {
         <span className="tag">{DRAFT_STATE_LABELS[d.state]}</span>
         {d.edited && <span className="tag">Edited</span>}
       </div>
-      {d.note && <p className="muted">{d.note}</p>}
+      {d.note && !askingMissing && <p className="muted">{d.note}</p>}
+      {askingMissing && (
+        <div className="notice fix-inline" role="group" aria-label={`Fix the missing ${TEMPLATE_FIELD_LABELS[d.missing!]}`}>
+          <p>
+            Your template needs a {TEMPLATE_FIELD_LABELS[d.missing!]}, and {d.email} has none. Type it{d.missing === "first_name" ? `, or start with “${NO_NAME_GREETING}”` : ""}.
+          </p>
+          <form
+            className="hstack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void fillTyped();
+            }}
+          >
+            <label htmlFor={`${id}-missing`} className="sr-only">
+              {TEMPLATE_FIELD_LABELS[d.missing!][0]!.toUpperCase() + TEMPLATE_FIELD_LABELS[d.missing!].slice(1)} for {d.email}
+            </label>
+            <input
+              ref={missingInput}
+              id={`${id}-missing`}
+              type="text"
+              placeholder={TEMPLATE_FIELD_LABELS[d.missing!][0]!.toUpperCase() + TEMPLATE_FIELD_LABELS[d.missing!].slice(1)}
+              value={missingValue}
+              disabled={props.disabled}
+              onChange={(e) => setMissingValue(e.target.value)}
+            />
+            <button type="submit" className="primary" disabled={props.disabled}>
+              Use this {d.missing === "first_name" ? "name" : TEMPLATE_FIELD_LABELS[d.missing!]}
+            </button>
+            {d.missing === "first_name" && !d.hello && (
+              <button type="button" disabled={props.disabled} onClick={() => void change((x) => useHello(x, props.template))}>
+                Use “{NO_NAME_GREETING}” instead
+              </button>
+            )}
+          </form>
+          {d.hello && d.note && <p className="warning">{d.note}</p>}
+          {missingError && (
+            <p className="error" role="alert">
+              {missingError}
+            </p>
+          )}
+        </div>
+      )}
 
       {d.state === "drafted" && props.flags.length > 0 && (
         <ul className="warnings" aria-label={`Checks for ${name}`}>
@@ -243,7 +304,7 @@ export function DraftReview(props: {
           </button>
         )}
         {d.mode === "template" && (d.state === "needs_template" || (d.state === "skipped" && !d.edited)) && props.template && (
-          <button type="button" disabled={props.disabled} onClick={() => void change((x) => refillTemplate(x, props.template))}>
+          <button type="button" disabled={props.disabled} onClick={() => void (askingMissing ? fillTyped() : change((x) => refillTemplate(x, props.template)))}>
             Fill from template
           </button>
         )}

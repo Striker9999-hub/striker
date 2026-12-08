@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectMapping } from "@/utils/columnMapping";
-import { buildPreview, contactsToImport, displayName, rejectedRows, rowNotes, sheetNotes, withSheetResults } from "@/utils/contactImport";
+import { buildPreview, contactsToImport, displayName, fieldChanges, mergeContact, rejectedRows, rowNotes, sheetNotes, withSheetResults } from "@/utils/contactImport";
 import type { Contact, ContactList } from "@/utils/contacts";
 import { type CsvTable, parseCsv } from "@/utils/csv";
 
@@ -69,8 +69,7 @@ describe("buildPreview", () => {
     expect(p.rows[0]!.company).toEqual({ label: "acme.com", size: 2 });
     expect(p.counts.inOtherLists).toBe(1);
     expect(rowNotes(p.rows[0]!)).toEqual([
-      'Already in list "Fintech CTOs" (imported 2 Dec).',
-      'Already in list "Berlin" (imported 2 Dec).',
+      'Will be updated (now in "Fintech CTOs", "Berlin"; moves to this list): First name blank → "Ann"; Last name blank → "Lee"; Company blank → "Acme"; Website blank → "https://acme.com/".',
       "2 contacts at acme.com.",
     ]);
   });
@@ -124,5 +123,42 @@ describe("text helpers", () => {
     expect(displayName({ firstName: "Ann", lastName: "Lee" })).toBe("Ann Lee");
     expect(displayName({ fullName: "Lee Ann Smith" })).toBe("Lee Ann Smith");
     expect(displayName({})).toBe("");
+  });
+});
+
+describe("re-import updates stored contacts (9 Dec 2026)", () => {
+  const old = list("l1", "October");
+  const table = tableOf(["First Name,Email,Company,Company site", "Ann,ann@callback.io,Callback,callback.io", ",new@zeta.io,Zeta,"].join("\n"));
+  const { mapping } = detectMapping(table.headers, table.rows.map((r) => r.cells));
+
+  it("uses the file's First name and Company over stored data and counts the update", () => {
+    const p = buildPreview(table, mapping, [stored("ann@callback.io", old, { company: "luxoft", warnings: ["no_name"] })]);
+    const row = p.rows[0]!;
+    expect(row.verdict.ok && row.verdict.contact).toMatchObject({ firstName: "Ann", company: "Callback", website: "https://callback.io/" });
+    expect(row.verdict.ok && row.verdict.contact.warnings).not.toContain("no_name");
+    expect(row.update!.changes).toEqual([
+      { field: "firstName", from: "", to: "Ann" },
+      { field: "company", from: "luxoft", to: "Callback" },
+      { field: "website", from: "", to: "https://callback.io/" },
+    ]);
+    expect(p.counts).toMatchObject({ updated: 1, unchanged: 0 });
+    expect(p.rows[1]!.update).toBeUndefined();
+  });
+
+  it("keeps stored values where the file's cell is blank", () => {
+    const merged = mergeContact({ email: "a@x.io", emailRaw: "a@x.io", firstName: "Ann", title: "CTO", location: "Berlin", timeZone: "Europe/Berlin", timeZoneSource: "location", warnings: [], info: [] }, { email: "a@x.io", firstName: "", company: "X" });
+    expect(merged).toMatchObject({ firstName: "Ann", title: "CTO", company: "X", location: "Berlin", timeZone: "Europe/Berlin", timeZoneSource: "location" });
+  });
+
+  it("counts a stored contact with nothing new as unchanged", () => {
+    const p = buildPreview(table, mapping, [stored("ann@callback.io", old, { firstName: "Ann", company: "Callback", website: "https://callback.io/" })]);
+    expect(p.rows[0]!.update!.changes).toEqual([]);
+    expect(p.counts).toMatchObject({ updated: 0, unchanged: 1 });
+    expect(rowNotes(p.rows[0]!)[0]).toBe('Already saved, nothing new (now in "October"; moves to this list).');
+  });
+
+  it("lists only fields that differ", () => {
+    const base = { email: "a@x.io", emailRaw: "a@x.io", warnings: [], info: [] };
+    expect(fieldChanges({ ...base, company: "A" }, { ...base, company: "A" })).toEqual([]);
   });
 });

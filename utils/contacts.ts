@@ -10,7 +10,7 @@
  * storage.local.set call, so a failed write leaves the previous data intact.
  */
 import { openApp, ROUTES } from "./appNav";
-import { type Mapping, restoreMapping } from "./columnMapping";
+import { type Mapping, rememberable, restoreMapping } from "./columnMapping";
 import { type InfoCode, type TimeZoneSource, type ValidContact, type WarningCode } from "./contactRules";
 import { ianaZone } from "./timeZones";
 
@@ -230,6 +230,81 @@ export async function saveNewList(input: NewList, now = new Date()): Promise<Con
   return list;
 }
 
+export interface ImportResult {
+  list: ContactList;
+  added: number;
+  updated: number;
+  /** Lists every contact of which moved here, so they were removed. */
+  emptied: string[];
+  /** Old place → new place of each contact that moved (for drafts in preparation). */
+  moved: { from: { listId: string; contactId: string }; to: { listId: string; contactId: string }; contact: Contact }[];
+}
+
+/**
+ * Saves an import (re-import rule, 9 Dec 2026). An address already stored in
+ * any list is updated, not duplicated: it moves into the new list with the
+ * file's data (`contacts` already holds the merged values, see
+ * mergeContact), keeping its id, its tick and its Sheet results. Other
+ * copies of it are removed, and a list left empty is removed too. One
+ * storage write.
+ */
+export async function saveImport(input: NewList, now = new Date()): Promise<ImportResult> {
+  const lists = await loadLists();
+  const stored = new Map<string, Contact[]>();
+  for (const l of lists) stored.set(l.id, await loadContacts(l.id));
+  const firstCopy = new Map<string, { listId: string; contact: Contact }>();
+  for (const l of lists) for (const c of stored.get(l.id)!) if (!firstCopy.has(c.email)) firstCopy.set(c.email, { listId: l.id, contact: c });
+
+  const id = crypto.randomUUID();
+  const defaultTimeZone = ianaZone(input.defaultTimeZone) ?? undefined;
+  const moving = new Set<string>();
+  const moved: ImportResult["moved"] = [];
+  let updated = 0;
+  const contacts: Contact[] = input.contacts.map((c) => {
+    const sheet = input.sheet?.get(c.email);
+    const old = firstCopy.get(c.email);
+    if (old) {
+      moving.add(c.email);
+      updated++;
+      const contact: Contact = { ...withDefaultZone(c, defaultTimeZone), id: old.contact.id, selected: old.contact.selected && !sheet?.excluded };
+      const info = sheet ?? old.contact.sheet;
+      if (info) contact.sheet = { ...info };
+      moved.push({ from: { listId: old.listId, contactId: old.contact.id }, to: { listId: id, contactId: old.contact.id }, contact });
+      return contact;
+    }
+    const contact: Contact = { ...withDefaultZone(c, defaultTimeZone), id: crypto.randomUUID(), selected: !sheet?.excluded && !sheet?.prior };
+    if (sheet) contact.sheet = { ...sheet };
+    return contact;
+  });
+  const list: ContactList = {
+    id,
+    name: input.name.trim() || "Contacts",
+    fileName: input.fileName,
+    importedAt: now.toISOString(),
+    ...(defaultTimeZone ? { defaultTimeZone } : {}),
+    counts: { imported: contacts.length, warned: contacts.filter((c) => c.warnings.length > 0).length, rejected: input.rejected },
+    sheetCheck: input.sheetCheck ?? { state: "never", checked: 0 },
+  };
+
+  const items: Record<string, unknown> = { [contactsKey(id)]: contacts };
+  const kept: ContactList[] = [];
+  const emptied: ContactList[] = [];
+  for (const l of lists) {
+    const before = stored.get(l.id)!;
+    const after = before.filter((c) => !moving.has(c.email));
+    if (after.length === before.length) kept.push(l);
+    else if (after.length === 0) emptied.push(l);
+    else {
+      items[contactsKey(l.id)] = after;
+      kept.push({ ...l, counts: { ...l.counts, imported: after.length, warned: after.filter((c) => c.warnings.length > 0).length } });
+    }
+  }
+  items[LISTS_KEY] = [...kept, list];
+  await write(items);
+  if (emptied.length) await browser.storage.local.remove(emptied.map((l) => contactsKey(l.id)));
+  return { list, added: contacts.length - updated, updated, emptied: emptied.map((l) => l.name), moved };
+}
+
 /** The contact with the list default filled in when its own columns gave no zone. */
 export function withDefaultZone<C extends ValidContact>(c: C, defaultTimeZone: string | undefined): C {
   if (c.timeZone || !defaultTimeZone) return c;
@@ -248,6 +323,17 @@ export async function deleteList(listId: string): Promise<void> {
   const lists = (await loadLists()).filter((l) => l.id !== listId);
   await browser.storage.local.set({ [LISTS_KEY]: lists });
   await browser.storage.local.remove(contactsKey(listId));
+}
+
+/** Review's inline "First name" (9 Dec 2026): saved on the contact too, so later campaigns have it. */
+export async function saveFirstName(listId: string, contactId: string, firstName: string): Promise<boolean> {
+  const name = firstName.replace(/\s+/g, " ").trim();
+  if (!name) return false;
+  const contacts = await loadContacts(listId);
+  if (!contacts.some((c) => c.id === contactId)) return false;
+  const next = contacts.map((c) => (c.id === contactId ? { ...c, firstName: name, warnings: c.warnings.filter((w) => w !== "no_name") } : c));
+  await write({ [contactsKey(listId)]: next });
+  return true;
 }
 
 /** Selects or unselects contacts; excluded contacts stay unselected. */
@@ -350,10 +436,10 @@ export async function loadRememberedMapping(signature: string, headers: readonly
   return isRecord(raw) ? restoreMapping(raw[signature], headers) : null;
 }
 
-export async function rememberMapping(signature: string, mapping: Mapping): Promise<void> {
+export async function rememberMapping(signature: string, mapping: Mapping, headers: readonly string[]): Promise<void> {
   const raw = (await browser.storage.local.get(MAPPINGS_KEY))[MAPPINGS_KEY];
   const all = isRecord(raw) ? raw : {};
-  await write({ [MAPPINGS_KEY]: { ...all, [signature]: mapping } });
+  await write({ [MAPPINGS_KEY]: { ...all, [signature]: rememberable(mapping, headers) } });
 }
 
 /**

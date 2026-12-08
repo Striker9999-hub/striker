@@ -14,9 +14,11 @@
 import { storage } from "wxt/utils/storage";
 import { openApp, ROUTES } from "./appNav";
 import type { EmailFlag } from "./emailAssembly";
-import type { Route, RoutedContact, TemplateReason } from "./draftRouting";
+import { contactFields, type Route, type RoutedContact, type TemplateReason } from "./draftRouting";
+import type { Contact } from "./contacts";
 import type { FactKind, FactLabel } from "./researchSummary";
-import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate } from "./template";
+import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate, type ListField } from "./template";
+import { NO_NAME_GREETING } from "./emailAssembly";
 
 
 /** Opens the campaign's Review step in the Striker app (M9: drafts are reviewed there). */
@@ -94,6 +96,10 @@ export interface Draft {
   approved?: string;
   /** Why it was skipped or couldn't be drafted. */
   note?: string;
+  /** Skipped because the list has no value for this template field (Review asks for it inline). */
+  missing?: ListField;
+  /** The user chose "Use 'Hello,' instead" for this email: the template's greeting line becomes "Hello,". */
+  hello?: true;
   ai?: AiDetails;
 }
 
@@ -166,6 +172,8 @@ function restoreDraft(raw: unknown): Draft | null {
   if (str(raw.personalLine, 500)) d.personalLine = str(raw.personalLine, 500);
   if (str(raw.approved, 20)) d.approved = str(raw.approved, 20);
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
+  if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
+  if (raw.hello === true) d.hello = true;
   if (isRecord(raw.ai)) d.ai = raw.ai as unknown as AiDetails;
   return d;
 }
@@ -283,13 +291,84 @@ export async function loadTemplateUnresearched(): Promise<boolean> {
   return (await templateUnresearchedItem.getValue()) === true;
 }
 
+const GREETING_FIELD = /\{first_name\}/;
+
+/**
+ * The template with its greeting (the first line that uses {first_name})
+ * replaced by "Hello,", for one contact without a first name. Null when
+ * the template has no such line.
+ */
+export function helloTemplate<T extends Pick<EmailTemplate, "body">>(t: T): T | null {
+  const lines = t.body.split("\n");
+  const i = lines.findIndex((l) => GREETING_FIELD.test(l));
+  if (i < 0) return null;
+  lines[i] = NO_NAME_GREETING;
+  return { ...t, body: lines.join("\n") };
+}
+
 /** A template draft for one contact, or the reason it can't be made. */
 export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "text" | "edited">, template: EmailTemplate | null, reason: TemplateReason): Draft {
-  const d: Draft = { ...base, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
+  const { missing: _m, ...rest } = base;
+  const d: Draft = { ...rest, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
   if (!template) return { ...d, note: "Save an email template on the Profile page first." };
-  const filled = fillTemplate(template, base.fields, base.personalLine ?? "");
-  if (!filled.ok) return { ...d, state: "skipped", note: `No ${TEMPLATE_FIELD_LABELS[filled.missing]} in your list, and your template skips contacts without one.` };
-  return { ...d, state: "drafted", subject: filled.subject, text: filled.body };
+  const used = (base.hello && !base.fields.firstName && helloTemplate(template)) || template;
+  const filled = fillTemplate(used, base.fields, base.personalLine ?? "");
+  if (!filled.ok) {
+    const label = TEMPLATE_FIELD_LABELS[filled.missing];
+    const note =
+      filled.missing === "first_name" && base.hello
+        ? "Your template uses the first name outside the greeting too: type the first name."
+        : `No ${label} in your list, and your template needs one.`;
+    return { ...d, state: "skipped", missing: filled.missing, note };
+  }
+  const { note: _n, ...ok } = d;
+  return { ...ok, state: "drafted", subject: filled.subject, text: filled.body };
+}
+
+/** Review: the user typed the missing value for this email (bug fix 9 Dec 2026). */
+export function fillMissing(d: Draft, template: EmailTemplate | null, field: ListField, value: string): Draft {
+  const v = value.replace(/\s+/g, " ").trim();
+  if (!v) return d;
+  const key = ({ first_name: "firstName", last_name: "lastName", company: "company", job_title: "title" } as const)[field];
+  const { hello: _h, ...base } = baseOf(d);
+  return templateDraft({ ...base, fields: { ...d.fields, [key]: v } }, template, d.templateReason ?? "chosen");
+}
+
+/** Review: "Use 'Hello,' instead" for this email only. */
+export function useHello(d: Draft, template: EmailTemplate | null): Draft {
+  return templateDraft({ ...baseOf(d), hello: true }, template, d.templateReason ?? "chosen");
+}
+
+/** "Use 'Hello,' for all": the chosen drafts skipped for a missing first name, in one save. */
+export async function useHelloMany(batchId: string, draftIds: readonly string[], template: EmailTemplate | null, now = new Date()): Promise<DraftBatch | null> {
+  const b = await loadBatch(batchId);
+  if (!b) return null;
+  const ids = new Set(draftIds);
+  return saveBatch({ ...b, drafts: b.drafts.map((d) => (ids.has(d.id) && d.state === "skipped" && d.missing === "first_name" ? useHello(d, template) : d)) }, now);
+}
+
+/**
+ * After a re-import updated contacts (9 Dec 2026): the drafts in preparation
+ * follow them to their new list, with the new names and company. Unedited
+ * template drafts are filled again; an AI draft whose details changed loses
+ * its approval and says to check it. Queued drafts never change.
+ */
+export function followContacts(b: DraftBatch, moved: readonly { from: { listId: string; contactId: string }; to: { listId: string; contactId: string }; contact: Pick<Contact, "firstName" | "lastName" | "fullName" | "company" | "title"> }[], template: EmailTemplate | null): DraftBatch {
+  const byFrom = new Map(moved.map((m) => [`${m.from.listId}:${m.from.contactId}`, m]));
+  let changed = false;
+  const drafts = b.drafts.map((d) => {
+    const m = byFrom.get(`${d.listId}:${d.contactId}`);
+    if (!m || d.state === "queued") return d;
+    changed = true;
+    const fields = contactFields(m.contact);
+    const moved: Draft = { ...d, listId: m.to.listId, contactId: m.to.contactId, fields };
+    if (JSON.stringify(fields) === JSON.stringify(d.fields)) return moved;
+    if (d.mode === "template" && !d.edited && d.state !== "research_later" && d.note !== SKIPPED_BY_YOU) return templateDraft(baseOf(moved), template, d.templateReason ?? "chosen");
+    if (d.state !== "drafted") return moved;
+    const { approved: _a, ...rest } = moved;
+    return { ...rest, note: "The contact's details changed after this was written: check the name and company, or regenerate." };
+  });
+  return changed ? { ...b, drafts } : b;
 }
 
 /** A new batch from routed contacts (AI ones start pending; template ones are filled at once). */
@@ -315,10 +394,12 @@ export async function updateBatchDraft(batchId: string, draftId: string, change:
 // ---------------------------------------------------------------------------
 // Review actions (M6 design §9), as pure changes to one draft
 
-const baseOf = (d: Draft) => {
-  const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ai: _a, note: _n, templateReason: _r, staleSince: _st, ...base } = d;
+function baseOf(d: Draft) {
+  const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ai: _a, note: _n, templateReason: _r, staleSince: _st, approved: _ap, missing: _mi, ...base } = d;
   return base;
-};
+}
+
+const SKIPPED_BY_YOU = "Skipped by you.";
 
 /** The user's edits; marked "Edited" and kept on regenerate unless confirmed. */
 export function editDraft(d: Draft, subject: string, text: string): Draft {
@@ -342,7 +423,7 @@ export function refillTemplate(d: Draft, template: EmailTemplate | null): Draft 
 
 export function skipDraft(d: Draft): Draft {
   const { approved: _a, ...rest } = d;
-  return { ...rest, state: "skipped", note: "Skipped by you." };
+  return { ...rest, state: "skipped", note: SKIPPED_BY_YOU };
 }
 
 /** FNV-1a of the subject and text: an approval holds only for the exact email approved (U5). */

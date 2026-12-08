@@ -32,7 +32,7 @@ const SYNONYMS: Readonly<Record<ContactField, readonly string[]>> = {
   fullName: ["name", "fullname", "contactname", "contact", "person"],
   company: ["company", "companyname", "organisation", "organization", "employer", "account", "accountname", "org"],
   title: ["title", "jobtitle", "position", "role", "job", "designation"],
-  website: ["website", "companywebsite", "companyurl", "domain", "companydomain", "url", "site", "web", "homepage"],
+  website: ["website", "companywebsite", "companysite", "companyurl", "companywebsiteurl", "websiteurl", "domain", "companydomain", "url", "site", "web", "homepage"],
   profileUrl: ["linkedin", "linkedinurl", "profile", "profileurl", "linkedinprofile", "linkedinprofileurl", "personlinkedinurl"],
   location: ["location", "personlocation", "contactlocation", "basedin", "geography", "geo"],
   city: ["city", "personcity", "contactcity", "town"],
@@ -44,8 +44,11 @@ const SYNONYMS: Readonly<Record<ContactField, readonly string[]>> = {
 /** Second pass: a header that contains one of these words. */
 const CONTAINS: readonly [ContactField, string][] = [
   ["email", "email"],
+  ["firstName", "firstname"],
+  ["lastName", "lastname"],
   ["profileUrl", "linkedin"],
   ["website", "website"],
+  ["website", "site"],
 ];
 
 /** Lower-cased, without spaces, underscores, dashes, dots, brackets, colons or slashes ("E-mail" → "email"). */
@@ -148,17 +151,53 @@ export function headerSignature(headers: readonly string[]): string {
   return headers.map(normalizeHeader).sort().join("|");
 }
 
-/** A remembered mapping, if every index still fits these headers. */
+/** What is remembered: field → normalised header name (not a column number, so a reordered file still maps right). */
+export type RememberedMapping = Partial<Record<ContactField, string>>;
+
+export function rememberable(mapping: Mapping, headers: readonly string[]): RememberedMapping {
+  const out: RememberedMapping = {};
+  for (const f of CONTACT_FIELDS) {
+    const c = mapping[f];
+    if (c !== undefined && headers[c] !== undefined) out[f] = normalizeHeader(headers[c]!);
+  }
+  return out;
+}
+
+/**
+ * A remembered mapping for these headers, matched by header name. Mappings
+ * saved before 9 Dec 2026 held column numbers, which break when the same
+ * columns come in another order: those are ignored (detection runs again).
+ */
 export function restoreMapping(saved: unknown, headers: readonly string[]): Mapping | null {
   if (typeof saved !== "object" || saved === null || Array.isArray(saved)) return null;
+  const normalized = headers.map(normalizeHeader);
   let mapping: Mapping = {};
   for (const f of CONTACT_FIELDS) {
-    const c = (saved as Record<string, unknown>)[f];
-    if (c === undefined) continue;
-    if (!Number.isInteger(c) || (c as number) < 0 || (c as number) >= headers.length) return null;
-    mapping = setField(mapping, f, c as number);
+    const h = (saved as Record<string, unknown>)[f];
+    if (h === undefined) continue;
+    if (typeof h !== "string") return null;
+    const c = normalized.indexOf(h);
+    if (c < 0) return null;
+    mapping = setField(mapping, f, c);
   }
   return mapping.email === undefined ? null : mapping;
+}
+
+/** Fields a list needs: Email to send, First name for the greeting. */
+export const REQUIRED_FIELDS: readonly ContactField[] = ["email", "firstName"];
+
+/**
+ * A remembered mapping, with the required fields it lacks filled from
+ * detection when that column is free (an old choice never hides a "First
+ * Name" column).
+ */
+export function withRequired(remembered: Mapping, detected: Mapping): Mapping {
+  let out = remembered;
+  for (const f of REQUIRED_FIELDS) {
+    const c = detected[f];
+    if (out[f] === undefined && c !== undefined && fieldForColumn(out, c) === null) out = setField(out, f, c);
+  }
+  return out;
 }
 
 /** Cell values for one row by field. */
