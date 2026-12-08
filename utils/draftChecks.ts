@@ -16,8 +16,8 @@ export function draftFlags(d: Draft, signature: string, knownTerms: readonly str
   const companyNames = companyNamesOf(d);
   const flags = checkDraft({ subject: d.subject, text: d.text, signature, contact: d.fields, companyNames, ...(optOutLine ? { optOutLine } : {}) }, knownTerms);
   if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai, companyNames }));
-  // The AI personal line can't be checked against the profile yet: claims about the sender go to review (until the user edits the draft).
-  if (d.mode === "template" && d.personalLine && !d.edited) {
+  // Lines from before the About you check: claims about the sender go to review (until the user edits the draft).
+  if (d.mode === "template" && d.personalLine && !d.personalLineAbout && !d.edited) {
     const claims = selfClaims(d.personalLine);
     if (claims.length)
       flags.push({

@@ -26,7 +26,7 @@ import { YourEmailSections } from "@/entrypoints/profile/ProfileApp";
 import { loadTheme, saveTheme, THEME_LABELS, THEMES, type Theme } from "@/utils/theme";
 import { ConnectionSection } from "./ConnectionSection";
 import { useExactMatchesItem } from "@/utils/websiteFinder";
-import { templateUnresearchedItem } from "@/utils/draftStore";
+import { fullAiDraftsItem, templateUnresearchedItem } from "@/utils/draftStore";
 import {
   deleteAllLocalData,
   geminiKeyWarning,
@@ -176,13 +176,28 @@ export function NotNowSection() {
 /** Unresearched companies get the template without asking (off by default). */
 export function DraftingSection() {
   const [on, setOn] = useState<boolean | null>(null);
+  const [fullAi, setFullAi] = useState<boolean | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     void templateUnresearchedItem.getValue().then((v) => setOn(v === true));
+    void fullAiDraftsItem.getValue().then((v) => setFullAi(v === true));
   }, []);
-  if (on === null) return null;
+  if (on === null || fullAi === null) return null;
   return (
     <Section title="Drafting">
+      <label>
+        <input
+          type="checkbox"
+          checked={fullAi}
+          onChange={async (e) => {
+            const v = e.target.checked;
+            await fullAiDraftsItem.setValue(v);
+            setFullAi(v);
+            setNote(v ? "New campaigns: the AI writes the whole email for researched companies." : "New campaigns: your template plus one checked personal line.");
+          }}
+        />{" "}
+        Let the AI write the whole email (instead of my template plus one personal line)
+      </label>
       <p className="muted">Unresearched companies wait until you research them or pick your template.</p>
       <label>
         <input

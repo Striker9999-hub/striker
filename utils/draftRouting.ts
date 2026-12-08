@@ -21,7 +21,7 @@ import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
 import { NOT_NOW_DAYS, notNowState } from "./notNow";
 
-export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen";
+export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen" | "personal";
 export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now";
 
 export type Route =
@@ -37,6 +37,7 @@ export const TEMPLATE_REASON_LABELS: Record<TemplateReason, string> = {
   held: "Template (website not confirmed)",
   not_researched: "Template (not researched)",
   chosen: "Template (your choice)",
+  personal: "Your template with a personal line",
 };
 
 export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {

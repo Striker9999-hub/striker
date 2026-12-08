@@ -42,7 +42,7 @@ export const toDraft = (b: DraftBatch) => b.drafts.filter((d) => d.mode === "ai"
 
 /** Template drafts that may get a Gemini personal line: drafted, not edited, no line yet, and the company has facts. */
 export function wantsLine(d: Draft, records: Readonly<Record<string, CompanyResearch | null>>): boolean {
-  if (d.mode !== "template" || d.state !== "drafted" || d.edited || d.personalLine) return false;
+  if (d.mode !== "template" || d.state !== "drafted" || d.edited || d.personalLine || d.lineDropped) return false;
   return (records[d.company.key]?.facts ?? []).some((f) => f.kind !== "person" && f.label !== "unknown");
 }
 
@@ -76,13 +76,17 @@ export async function runDrafting(key: string, batchId: string, opts: { cancelle
   return result;
 }
 
-export async function runPersonalLines(key: string, batchId: string, opts: { cancelled?: () => boolean; onSaved?: (b: DraftBatch) => void } = {}): Promise<DraftRunResult> {
+export async function runPersonalLines(
+  key: string,
+  batchId: string,
+  opts: { cancelled?: () => boolean; onSaved?: (b: DraftBatch) => void; only?: (d: Draft) => boolean } = {},
+): Promise<DraftRunResult> {
   const batch = await loadBatch(batchId);
   const result: DraftRunResult = { done: 0, failed: 0, notDone: 0, requests: {}, timings: [] };
   if (!batch) return result;
   const { ctx, missing } = await loadDraftContext(batch.drafts.map((d) => d.company.key));
   if (!ctx) return { ...result, stopped: "error", message: `Personal lines need ${missing.join(" and ")} (Settings → Your email).` };
-  const eligible = batch.drafts.filter((d) => wantsLine(d, ctx.records));
+  const eligible = batch.drafts.filter((d) => wantsLine(d, ctx.records) && (opts.only?.(d) ?? true));
   const template = await loadTemplate();
   if (eligible.length === 0 || !template) return result;
   const out = await draftPersonalLines(key, eligible, ctx, {
@@ -90,11 +94,13 @@ export async function runPersonalLines(key: string, batchId: string, opts: { can
     onResult: async (id, outcome) => {
       if (!outcome.ok) {
         result.failed++;
+        const saved = await updateBatchDraft(batchId, id, (d) => ({ ...d, lineDropped: outcome.message }));
+        if (saved) opts.onSaved?.(saved);
         return;
       }
       const saved = await updateBatchDraft(batchId, id, (d) => {
         const { mode: _m, state: _s, subject: _su, text: _t, edited: _e, ...base } = d;
-        return templateDraft({ ...base, personalLine: outcome.line }, template, d.templateReason ?? "chosen");
+        return templateDraft({ ...base, personalLine: outcome.line, ...(outcome.aboutText ? { personalLineAbout: outcome.aboutText } : {}) }, template, d.templateReason ?? "chosen");
       });
       result.done++;
       if (saved) opts.onSaved?.(saved);

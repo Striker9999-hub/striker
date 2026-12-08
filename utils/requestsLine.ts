@@ -13,6 +13,7 @@ const REQUEST_REASONS: [RequestReason, (n: number) => string][] = [
   ["single", (n) => `${n} company by company after an unusable answer`],
   ["strict", (n) => `${n} stricter ${n === 1 ? "retry" : "retries"} after all facts were dropped`],
   ["wait", (n) => `${n} after waiting out a per-minute limit`],
+  ["rewrite", (n) => `${n} to rewrite personal lines that failed the check`],
 ];
 
 /** Drafting retries a timed-out contact on flash-lite (D11) and goes contact by contact. */

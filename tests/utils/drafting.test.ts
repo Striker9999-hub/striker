@@ -206,23 +206,61 @@ describe("draftContacts (§8, D10, D11)", () => {
 });
 
 describe("personal lines (D9)", () => {
-  it("drafts a line per template contact and checks it against its fact", async () => {
-    const ds = [draft("acme.example", { mode: "template" }), draft("acme.example", { mode: "template" })];
+  it("drafts a line per template contact from one fact and one About you item, and rewrites a failed line once", async () => {
+    const ds = [draft("acme.example", { mode: "template" }), draft("acme.example", { mode: "template" }), draft("acme.example", { mode: "template" })];
     const g = useFakeGemini([
       geminiReply({
         lines: [
-          { contact_id: ds[0]!.id, line: "Your warehouse robots are exactly the kind of system I like to work on.", fact_id: "C1f1" },
-          { contact_id: ds[1]!.id, line: "Your Kubernetes platform is impressive.", fact_id: "C1f1" },
+          { contact_id: ds[0]!.id, line: "Your warehouse robots are exactly the kind of system I like to work on.", fact_id: "C1f1", profile_id: "none" },
+          { contact_id: ds[1]!.id, line: "Your Kubernetes platform is impressive.", fact_id: "C1f1", profile_id: "none" },
+          { contact_id: ds[2]!.id, line: "Your robots matter to me because I have 10 years of robotics work.", fact_id: "C1f1", profile_id: "y" },
+        ],
+      }),
+      geminiReply({
+        lines: [
+          { contact_id: ds[1]!.id, line: "Your telemetry runs on Kafka; I built a RAG platform serving 40 teams on Kafka at Luxoft.", fact_id: "C1f2", profile_id: "a1" },
+          { contact_id: ds[2]!.id, line: "Your robots matter to me because I spent 10 years on them.", fact_id: "C1f1", profile_id: "y" },
         ],
       }),
     ]);
     const out: [string, string][] = [];
-    await draftPersonalLines(KEY, ds, CTX, { onResult: (id, o) => void out.push([id, o.ok ? o.line : o.message]) });
+    const about: (string | undefined)[] = [];
+    await draftPersonalLines(KEY, ds, CTX, {
+      onResult: (id, o) => {
+        out.push([id, o.ok ? o.line : o.message]);
+        if (o.ok) about.push(o.aboutText);
+      },
+    });
     expect(out).toEqual([
       [ds[0]!.id, "Your warehouse robots are exactly the kind of system I like to work on."],
-      [ds[1]!.id, "It mentioned Kubernetes, which the fact doesn't."],
+      [ds[1]!.id, "Your telemetry runs on Kafka; I built a RAG platform serving 40 teams on Kafka at Luxoft."],
+      [ds[2]!.id, "Dropped after one rewrite: It mentioned 10, which neither the fact nor About you says."],
     ]);
-    expect(g.systems[0]).toContain("one personal sentence per contact");
+    expect(about).toEqual([undefined, "Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft"]);
+    // The line writer gets About you, the style and the banned phrases; the rewrite says what failed.
+    expect(g.systems[0]).toContain("links exactly one checked company fact to exactly one fact about the sender");
+    expect(g.systems[0]).toContain("'reach out'");
+    expect(g.prompts[0]).toContain("[a1] Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft");
+    expect(g.prompts[1]).toMatch(/REWRITE: these lines failed the check/);
+    expect(g.prompts[1]).toContain("It mentioned Kubernetes");
+  });
+
+  it("checks claims about the sender against About you only", () => {
+    const fact = { id: "C1f2", kind: "technology" as const, text: "Streams telemetry through Kafka.", label: "confirmed" as const, origin: "research" as const };
+    const items = [
+      { id: "r", text: "Role: Senior Engineer" },
+      { id: "y", text: "Years of experience: 3" },
+      { id: "a1", text: "Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft" },
+    ];
+    expect(checkLine("Your telemetry runs on Kafka; I built a RAG platform on Kafka for 40 teams.", fact, "Acme", items, "a1")).toBeNull();
+    expect(checkLine("Your telemetry runs on Kafka; I have 3 years as a Senior Engineer.", fact, "Acme", items, "y")).toBeNull();
+    expect(checkLine("Your telemetry runs on Kafka, and I have 8 years of it.", fact, "Acme", items, "y")).toMatch(/8/);
+    expect(checkLine("Your telemetry runs on Kafka; I've led a Kafka team at Google.", fact, "Acme", items, "a1")).toMatch(/Google/);
+    expect(checkLine("Your telemetry runs on Kafka; I have deep experience with streaming databases.", fact, "Acme", items, "a1")).toMatch(/About you doesn't say/);
+    expect(checkLine("Your telemetry runs on Kafka; I came across it last week.", fact, "Acme", items, "none")).toMatch(/banned phrase/);
+    expect(checkLine("I've been following your Kafka telemetry work.", fact, "Acme", items, "none")).toMatch(/familiarity/);
+    expect(checkLine("Your telemetry runs on Kafka; I built it.", fact, "Acme", items, "a9")).toMatch(/isn't in About you/);
+    expect(checkLine(`Your telemetry runs on Kafka ${"and more ".repeat(20)}.`, fact, "Acme", items, "none")).toMatch(/longer than 35 words/);
   });
 
   it("refuses a hiring claim without a confirmed opening", () => {

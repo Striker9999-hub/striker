@@ -92,6 +92,10 @@ export interface Draft {
   text: string;
   edited: boolean;
   personalLine?: string;
+  /** The About you fact the personal line was checked against ("Achievement: …"). */
+  personalLineAbout?: string;
+  /** Why the personal line was dropped after one rewrite (the email uses the template alone). */
+  lineDropped?: string;
   /** M9 U5: approved in review; the key of the subject and text approved (approvalKey), so any change undoes it. */
   approved?: string;
   /** Why it was skipped or couldn't be drafted. */
@@ -170,6 +174,8 @@ function restoreDraft(raw: unknown): Draft | null {
   if (typeof raw.templateReason === "string") d.templateReason = raw.templateReason as TemplateReason;
   if (str(raw.staleSince, 40)) d.staleSince = str(raw.staleSince, 40);
   if (str(raw.personalLine, 500)) d.personalLine = str(raw.personalLine, 500);
+  if (str(raw.personalLineAbout, 400)) d.personalLineAbout = str(raw.personalLineAbout, 400);
+  if (str(raw.lineDropped, 500)) d.lineDropped = str(raw.lineDropped, 500);
   if (str(raw.approved, 20)) d.approved = str(raw.approved, 20);
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
@@ -287,6 +293,16 @@ export async function setUseTemplateMany(companyKeys: readonly string[], on: boo
 /** Setting, off by default: companies that aren't researched get the template without asking. */
 export const templateUnresearchedItem = storage.defineItem<boolean>("local:alwaysTemplateUnresearched", { fallback: false });
 
+/**
+ * Setting, off by default (human-sounding drafts §1): write the whole email
+ * with AI. Off means your template plus one checked AI personal line.
+ */
+export const fullAiDraftsItem = storage.defineItem<boolean>("local:fullAiDrafts", { fallback: false });
+
+export async function loadFullAiDrafts(): Promise<boolean> {
+  return (await fullAiDraftsItem.getValue()) === true;
+}
+
 export async function loadTemplateUnresearched(): Promise<boolean> {
   return (await templateUnresearchedItem.getValue()) === true;
 }
@@ -372,11 +388,18 @@ export function followContacts(b: DraftBatch, moved: readonly { from: { listId: 
 }
 
 /** A new batch from routed contacts (AI ones start pending; template ones are filled at once). */
-export function newBatch(contacts: readonly (RoutedContact & { route: Exclude<Route, { kind: "left_out" }> })[], template: EmailTemplate | null, now = new Date()): DraftBatch {
+export function newBatch(
+  contacts: readonly (RoutedContact & { route: Exclude<Route, { kind: "left_out" }> })[],
+  template: EmailTemplate | null,
+  now = new Date(),
+  /** Researched companies get the template plus one AI personal line instead of a full AI draft (the default; needs a template). */
+  opts: { personalLines?: boolean } = {},
+): DraftBatch {
   const id = crypto.randomUUID();
   const drafts = contacts.map((c): Draft => {
     const base = { id: crypto.randomUUID(), listId: c.listId, contactId: c.contactId, email: c.email, fields: c.fields, company: c.company };
     if (c.route.kind === "template") return templateDraft(base, template, c.route.reason);
+    if (opts.personalLines && template) return templateDraft(base, template, "personal");
     const d: Draft = { ...base, mode: "ai", state: "pending", subject: "", text: "", edited: false };
     if (c.route.staleSince) d.staleSince = c.route.staleSince;
     return d;

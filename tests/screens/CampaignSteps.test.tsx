@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fullAiDraftsItem } from "@/utils/draftStore";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -106,7 +107,18 @@ describe("Write step (UX redesign §11.1)", () => {
   it("one button creates the batch and drafts it", async () => {
     await seedDrafting();
     await templateUnresearchedItem.setValue(true);
-    const g = useFakeGemini([() => geminiReply({ drafts: [...g.prompts.at(-1)!.matchAll(/^(\S+) at C\d+; job title/gm)].map((m) => acmeDraft(m[1]!)) })]);
+    // The default: your template plus one checked personal line, linking a company fact to About you.
+    const g = useFakeGemini([
+      () =>
+        geminiReply({
+          lines: [...g.prompts.at(-1)!.matchAll(/^(\S+) at C\d+; job title/gm)].map((m) => ({
+            contact_id: m[1]!,
+            line: "Your telemetry runs through Kafka; I built a streaming platform on Kafka at Luxoft.",
+            fact_id: /\[(C\d+f\d+)\] \(technology/.exec(g.prompts.at(-1)!)![1],
+            profile_id: "a1",
+          })),
+        }),
+    ]);
     const user = userEvent.setup();
     render(<PrepareStep />);
     expect(await screen.findByRole("heading", { name: "3 emails to 3 companies" })).toBeTruthy();
@@ -120,11 +132,17 @@ describe("Write step (UX redesign §11.1)", () => {
     expect(screen.getByRole("link", { name: "Next: Review 3 emails →" })).toBeTruthy();
     const b = (await loadCurrentBatch())!;
     expect(b.drafts.map((d) => d.state)).toEqual(["drafted", "drafted", "drafted"]);
+    expect(b.drafts.map((d) => d.mode)).toEqual(["template", "template", "template"]);
+    const lined = b.drafts.find((d) => d.personalLine)!;
+    expect(lined.text).toContain("I built a streaming platform on Kafka at Luxoft.");
+    expect(lined.personalLineAbout).toBe("Achievement: Built a streaming platform on Kafka at Luxoft");
+    expect(g.systems[0]).toContain("one personal sentence per contact");
     expect(campaignStep(b)).toBe("review");
   });
 
   it("without a key, offers the template for unresearched companies, then drafts what it can", async () => {
     await seedDrafting({ key: false });
+    await fullAiDraftsItem.setValue(true); // the full-AI mode (Advanced): what needs a key stays to write
     const user = userEvent.setup();
     render(<PrepareStep />);
     // Blocked: Next stays enabled and says why instead of doing nothing.
@@ -142,6 +160,7 @@ describe("Write step (UX redesign §11.1)", () => {
 
   it("researches the companies that need it behind one prompt, then drafts", async () => {
     await seedDrafting();
+    await fullAiDraftsItem.setValue(true);
     await saveGeminiKey("AIzaTestKey123");
     const { permissionsApi } = await import("@/utils/siteAccess");
     const { siteTransport } = await import("@/utils/siteReader");

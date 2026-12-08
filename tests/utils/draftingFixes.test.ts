@@ -88,12 +88,15 @@ describe("no generic filler in the Writer's line or email (8 Dec 2026)", () => {
   it("fails a personal line that uses filler, even when every name is backed by the fact", () => {
     const line = "I'm excited by GitLab's intelligent orchestration platform for teams, which aligns with my passion for building collaborative engineering solutions.";
     expect(checkLine(line, FACT, "GitLab")).toMatch(/generic filler \(“I'm excited”, “excited to\/about”, “my passion for”/);
-    expect(checkLine("Your site describes GitLab's intelligent orchestration platform for teams, the kind of tooling I build.", FACT, "GitLab")).toBeNull();
+    // A claim about the sender passes only when About you backs it.
+    const line2 = "Your site describes GitLab's intelligent orchestration platform for teams, the kind of tooling I build.";
+    expect(checkLine(line2, FACT, "GitLab")).toMatch(/About you doesn't say/);
+    expect(checkLine(line2, FACT, "GitLab", [{ id: "a1", text: "Achievement: Built internal tooling for teams of 200 engineers" }], "a1")).toBeNull();
   });
 
   it("tells the Writer, and flags filler in a full AI email for review", () => {
-    expect(LINE_SYSTEM).toMatch(/No generic filler/);
-    expect(LINE_SYSTEM).toMatch(/only those real profile facts/);
+    expect(LINE_SYSTEM).toMatch(/Never use these phrases: .*'passionate about'/);
+    expect(LINE_SYSTEM).toMatch(/say only what the chosen ABOUT THE SENDER item says/);
     expect(DRAFT_SYSTEM).toMatch(/No generic filler/);
     const flags = aiFlags({ subject: "s", text: "Hi Ann,\n\nI'm passionate about developer tools.\n\nBest,", ai: AI });
     expect(flags.find((f) => f.code === "filler")).toMatchObject({ severity: "warn", message: expect.stringContaining("passionate about") });

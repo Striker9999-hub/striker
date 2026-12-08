@@ -296,7 +296,7 @@ export type SummaryOutcome =
   | { ok: false; kind: CountedKind | "missing" | "all_dropped"; message: string };
 
 /** Why each Gemini request in a run was sent (shown after the run). */
-export type RequestReason = "batch" | "split" | "shorter" | "single" | "strict" | "wait";
+export type RequestReason = "batch" | "split" | "shorter" | "single" | "strict" | "wait" | "rewrite";
 export type RequestCounts = Partial<Record<RequestReason, number>>;
 
 const dropSummary = (d: Partial<Record<DropReason, number>>) =>

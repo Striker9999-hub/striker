@@ -59,6 +59,8 @@ export function companyStatus(i: StatusInput): WriteStatus {
     if (ds.some((d) => d.state === "failed")) return S("failed_draft", "Couldn't write it", "red");
     if (ds.some((d) => d.state === "needs_template")) return S("needs_template", "Needs your template", "yellow");
     if (ds.some((d) => d.state === "pending")) return S("waiting", i.running ? "Waiting" : "Not written yet", "gray");
+    if (ds.some((d) => d.templateReason === "personal" && d.state === "drafted" && !d.edited && !d.personalLine && !d.lineDropped))
+      return S("waiting", i.running ? "Waiting for its personal line" : "Personal line not written yet", "gray");
     const personal = ds.some((d) => d.mode === "ai" || !!d.personalLine);
     if (!personal && ds.some((d) => d.templateReason && WEAK.has(d.templateReason))) return S("template_used", "No facts found: template used", "yellow");
     return S("ready", "Ready", "green");

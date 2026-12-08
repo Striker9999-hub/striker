@@ -15,8 +15,8 @@ import { Chip, ProgressBar, StepFooter, type StepNext } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findTarget, isUndrafted, wantsResearch } from "@/utils/campaignPlan";
 import { setSelected } from "@/utils/contacts";
-import { runDrafting, toDraft } from "@/utils/draftRun";
-import { newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, skipDraft, switchToTemplate, updateBatchDraft, type Draft, type DraftBatch } from "@/utils/draftStore";
+import { runDrafting, runPersonalLines, toDraft, wantsLine } from "@/utils/draftRun";
+import { loadBatch, loadFullAiDrafts, newBatch, saveBatch, setCurrentBatch, setUseTemplateMany, skipDraft, switchToTemplate, updateBatchDraft, type Draft, type DraftBatch } from "@/utils/draftStore";
 import { openProfilePage } from "@/utils/profileStore";
 import { runResearch, type RunEvent, type RunStage } from "@/utils/researchRun";
 import type { ResearchCompany } from "@/utils/researchDomains";
@@ -97,17 +97,30 @@ export function PrepareStep() {
         finish(`${prefix}No emails to write: everyone selected is left out.`.trim(), false);
         return;
       }
-      b = await saveBatch(newBatch(inc, d.template));
+      b = await saveBatch(newBatch(inc, d.template, new Date(), { personalLines: !(await loadFullAiDrafts()) }));
       await setCurrentBatch(b.id);
       setData({ ...d, batch: b });
     }
     let text = prefix;
     const pending = toDraft(b).length;
+    const onSaved = (nb: DraftBatch) => setData((x) => (x ? { ...x, batch: nb } : x));
     if (pending > 0 && d.key && d.readiness.ready && !cancel.current) {
       setPhase("draft");
       setRun({ at: Date.now(), doneBefore: b.drafts.length - b.drafts.filter(isUndrafted).length, total: pending });
       try {
-        const r = await runDrafting(d.key, b.id, { cancelled: () => cancel.current, onSaved: (nb) => setData((x) => (x ? { ...x, batch: nb } : x)) });
+        const r = await runDrafting(d.key, b.id, { cancelled: () => cancel.current, onSaved });
+        if (r.stopped && r.stopped !== "cancelled") text += ` Stopped: ${r.message ?? "the AI didn't answer."}`;
+      } finally {
+        setPhase("idle");
+      }
+    }
+    // The default: your template plus one checked personal line per contact (human-sounding drafts §1).
+    const records = (await loadCampaignData()).records;
+    const lines = (await loadBatch(b.id))?.drafts.filter((x) => x.templateReason === "personal" && wantsLine(x, records)).length ?? 0;
+    if (lines > 0 && d.key && d.readiness.ready && !cancel.current) {
+      setPhase("draft");
+      try {
+        const r = await runPersonalLines(d.key, b.id, { cancelled: () => cancel.current, onSaved, only: (x) => x.templateReason === "personal" });
         if (r.stopped && r.stopped !== "cancelled") text += ` Stopped: ${r.message ?? "the AI didn't answer."}`;
       } finally {
         setPhase("idle");
