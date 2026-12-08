@@ -4,7 +4,7 @@
  * LearnMore, the campaign stepper and EmptyState. The Dialog lives in
  * Dialog.tsx. Colour is never the only signal: chips always carry text.
  */
-import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, cloneElement, useId, useState } from "react";
+import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, cloneElement, useEffect, useId, useState } from "react";
 import { PulseLine } from "./Signal";
 
 const PATHS = {
@@ -78,7 +78,7 @@ export function Stepper({ steps }: { steps: StepInfo[] }) {
             <span className="n">{s.state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>
             <span>
               <b>{s.title}</b>
-              <small>{s.hint}</small>
+              {s.hint && <small>{s.hint}</small>}
             </span>
           </>
         );
@@ -209,5 +209,62 @@ export function LearnMore({ summary = "Learn more", children }: { summary?: stri
       <summary>{summary}</summary>
       {children}
     </details>
+  );
+}
+
+export interface StepNext {
+  /** "Next: Review 12 emails". The arrow is added. */
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  /** Why Next can't go yet. The button stays enabled; clicking it says this (a greyed-out button explains nothing). */
+  blocked?: string;
+  busy?: boolean;
+}
+
+/**
+ * The sticky footer on every campaign step (UX redesign §3): "← Back" and
+ * the one main button, "Next: <what comes next> →".
+ */
+export function StepFooter({ back, next }: { back?: { href: string; label?: string }; next?: StepNext }) {
+  const [why, setWhy] = useState<string | null>(null);
+  useEffect(() => setWhy(null), [next?.blocked, next?.label]);
+  const text = next && `${next.label} →`;
+  return (
+    <div className="step-footer" role="group" aria-label="Step navigation">
+      {why && (
+        <p className="warning step-why" role="alert">
+          {why}
+        </p>
+      )}
+      <div className="step-footer-row">
+        {back ? (
+          <a className="btn" href={back.href}>
+            ← {back.label ?? "Back"}
+          </a>
+        ) : (
+          <span />
+        )}
+        {next &&
+          (next.href && !next.blocked ? (
+            <a className="btn primary" href={next.href}>
+              {text}
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              aria-busy={next.busy || undefined}
+              disabled={next.busy}
+              onClick={() => {
+                if (next.blocked) setWhy(next.blocked);
+                else next.onClick?.();
+              }}
+            >
+              {text}
+            </button>
+          ))}
+      </div>
+    </div>
   );
 }

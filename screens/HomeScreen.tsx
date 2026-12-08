@@ -15,7 +15,7 @@ import { isApproved, loadCurrentBatch, type DraftBatch } from "@/utils/draftStor
 import { isSetupComplete, loadSetupProgress, STEP_IDS, type SetupProgress } from "@/utils/setup";
 import { formatWhen } from "@/entrypoints/campaign/CampaignApp";
 
-const STEP_TITLES = { contacts: "Contacts", prepare: "Prepare", review: "Review", send: "Send & track" } as const;
+const STEP_TITLES = { recipients: "Recipients", write: "Write", review: "Review", send: "Send & track" } as const;
 
 function campaignChip(c: Campaign, replied: number): [ChipTone, string] {
   const n = (k: string) => c.counts[k] ?? 0;
@@ -48,7 +48,7 @@ export function HomeScreen() {
         title="Home"
         hint="Where your outreach stands."
         action={
-          <a className="btn" href={`#${ROUTES.current("contacts")}`}>
+          <a className="btn" href={`#${ROUTES.current("recipients")}`}>
             <Icon name="plus" /> New campaign
           </a>
         }

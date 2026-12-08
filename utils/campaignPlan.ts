@@ -41,7 +41,7 @@ export const isUndrafted = (d: DraftBatch["drafts"][number]) => (d.mode === "ai"
 
 /** U3: no batch → Contacts; drafts missing → Prepare; drafted, not queued → Review; queued → Send & track. */
 export function campaignStep(batch: DraftBatch | null): CampaignStep {
-  if (!batch) return "contacts";
+  if (!batch) return "recipients";
   if (batch.queuedAt) return "send";
-  return batch.drafts.some(isUndrafted) ? "prepare" : "review";
+  return batch.drafts.some(isUndrafted) ? "write" : "review";
 }

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dialogOpen, useConfirm } from "@/components/Dialog";
-import { Chip, EmptyState, Icon, InfoTip, ProgressBar, type ChipTone } from "@/components/ui";
+import { Chip, EmptyState, Icon, InfoTip, ProgressBar, StepFooter, type ChipTone } from "@/components/ui";
 import { DraftReview } from "@/entrypoints/drafts/DraftReview";
 import { ROUTES } from "@/utils/appNav";
 import { loadAllContacts } from "@/utils/contacts";
@@ -146,7 +146,7 @@ export function ReviewStep() {
 
   if (!data) return <p aria-busy="true">Loading…</p>;
   if (!batch || drafts.length === 0) {
-    return <EmptyState title="Nothing to review yet." text="Prepare the campaign's emails first." action={<a className="btn primary" href={`#${ROUTES.current("prepare")}`}>Go to Prepare</a>} />;
+    return <EmptyState title="Nothing to review yet." text="Prepare the campaign's emails first." action={<a className="btn primary" href={`#${ROUTES.current("write")}`}>Go to Prepare</a>} />;
   }
 
   const approved = drafts.filter(isApproved).length;
@@ -201,11 +201,6 @@ export function ReviewStep() {
               <Icon name="check" /> Approve all {remaining.length} remaining
             </button>
           )}
-          {approved > 0 && (
-            <a className={remaining.length === 0 ? "btn primary" : "btn"} href={`#${ROUTES.current("send")}`}>
-              Continue to Send
-            </a>
-          )}
         </div>
         {reviewable === 0 ? (
           <div className="notice" role="note" aria-label="Why there is nothing to approve">
@@ -234,7 +229,7 @@ export function ReviewStep() {
                     </button>
                   )}
                   {(r.action === "write" || r.action === "prepare") && (
-                    <a className="btn" href={`#${ROUTES.current("prepare")}`}>
+                    <a className="btn" href={`#${ROUTES.current("write")}`}>
                       Go to Write
                     </a>
                   )}
@@ -317,6 +312,14 @@ export function ReviewStep() {
       <p className="muted">
         <a href={`#${ROUTES.drafts}`}>All drafts on one page</a>
       </p>
+      <StepFooter
+        back={{ href: `#${ROUTES.current("write")}` }}
+        next={{
+          label: approved > 0 ? `Next: Send ${plural(approved, "email")}` : "Next: Send",
+          href: `#${ROUTES.current("send")}`,
+          ...(approved > 0 ? {} : { blocked: "Approve at least one email first: only approved emails are sent." }),
+        }}
+      />
     </>
   );
 }

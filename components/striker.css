@@ -410,3 +410,9 @@ button.section-toggle:focus-visible { outline: 2px solid var(--ink); outline-off
 .fix-inline button { margin: 0; }
 /* Grey label text on grey fills: #6B7280 is below 4.5:1 there, so use the darker grey. */
 button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-ink); }
+
+/* Campaign steps: the sticky footer with Back and the one main button (UX redesign §3). */
+.step-footer { position: sticky; bottom: 0; z-index: 5; margin: var(--space-5) calc(-1 * var(--space-2)) 0; padding: var(--space-3) var(--space-2); background: var(--bg); border-top: 1px solid var(--line); }
+.step-footer-row { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.step-footer-row > .btn, .step-footer-row > button { margin: 0; }
+.step-why { margin: 0 0 var(--space-2); text-align: right; }

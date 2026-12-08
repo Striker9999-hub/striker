@@ -13,14 +13,22 @@ export const ROUTES = {
   settings: "/settings",
   setup: "/setup",
   /** The campaign being prepared (no batch yet, or the current draft batch). */
-  current: (step: CampaignStep = "contacts") => `/campaigns/current/${step}`,
+  current: (step: CampaignStep = "recipients") => `/campaigns/current/${step}`,
   campaign: (id: string, step: CampaignStep = "send") => `/campaigns/${encodeURIComponent(id)}/${step}`,
   research: "/campaigns/current/research",
   drafts: "/campaigns/current/drafts",
   allCampaigns: "/campaigns/all",
 } as const;
 
-export type CampaignStep = "contacts" | "prepare" | "review" | "send";
+export type CampaignStep = "recipients" | "write" | "review" | "send";
+export const CAMPAIGN_STEPS: readonly CampaignStep[] = ["recipients", "write", "review", "send"];
+
+/** A step from the URL; links saved before the UX redesign used "contacts" and "prepare". */
+export function campaignStepOf(s: string): CampaignStep | null {
+  if (s === "contacts") return "recipients";
+  if (s === "prepare") return "write";
+  return (CAMPAIGN_STEPS as readonly string[]).includes(s) ? (s as CampaignStep) : null;
+}
 
 export function appUrl(route: string): string {
   return `${browser.runtime.getURL(APP_PAGE)}#${route}`;

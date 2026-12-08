@@ -6,7 +6,7 @@
  */
 import { Section, SectionGroup } from "@/components/Section";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Chip, Icon, ProgressBar, type ChipTone } from "@/components/ui";
+import { Chip, Icon, ProgressBar, StepFooter, type ChipTone, type StepNext } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
 import { canTick, currentRecord, findTarget, isUndrafted, wantsResearch } from "@/utils/campaignPlan";
 import { runDrafting, toDraft } from "@/utils/draftRun";
@@ -169,6 +169,29 @@ export function PrepareStep() {
       ? { done: data.batch.drafts.length - data.batch.drafts.filter(isUndrafted).length, total: data.batch.drafts.length, label: "Drafting emails" }
       : { done: [...events.values()].filter((e) => FINISHED.has(e.stage)).length, total: Math.max(events.size, research.length + find.length), label: "Researching companies" };
   const shown = data.companies.slice(0, SHORT_LIST);
+  const ready = data.batch ? data.batch.drafts.filter((d) => d.state === "drafted").length : 0;
+  const review = `#${ROUTES.current("review")}`;
+  const next: StepNext = running
+    ? ready > 0
+      ? { label: `Next: Review ${plural(ready, "ready email")}`, href: review }
+      : { label: "Writing…", busy: true }
+    : data.batch && undrafted === 0
+      ? { label: `Next: Review ${plural(data.batch.drafts.length, "email")}`, href: review }
+      : data.batch
+        ? {
+            label: `Next: Write ${plural(toDraft(data.batch).length, "email")}`,
+            onClick: prepare,
+            ...(canDraft ? {} : { blocked: !data.key ? "Add your AI key in Settings to write the rest, or use your template for them." : "Finish Your email in Settings first: AI emails need it." }),
+          }
+        : {
+            label: `Next: Write ${plural(emails, "email")}`,
+            onClick: prepare,
+            ...(emails === 0
+              ? { blocked: "Nobody is in this campaign yet: go back and tick a list." }
+              : blocked
+                ? { blocked: "These companies need your AI key (Settings) or your template: choose “Use template” above." }
+                : {}),
+          };
 
   return (
     <SectionGroup name="prepare">
@@ -251,27 +274,12 @@ export function PrepareStep() {
               Stop after this {phase === "draft" ? "email" : "company"}
             </button>
           </>
-        ) : data.batch && undrafted === 0 ? (
-          <a className="btn primary lg" href={`#${ROUTES.current("review")}`}>
-            Continue to Review
-          </a>
-        ) : data.batch ? (
-          <button type="button" className="primary lg" disabled={!canDraft} onClick={prepare}>
-            Draft {plural(toDraft(data.batch).length, "email")}
-          </button>
-        ) : (
-          <button type="button" className="primary lg" disabled={blocked || emails === 0} onClick={prepare}>
-            Prepare {plural(emails, "email")}
-          </button>
-        )}
+        ) : null}
         {message && (
           <p role={message.ok ? "status" : "alert"} className={message.ok ? "status" : "warning"}>
             {message.text}
           </p>
         )}
-        <p className="muted">
-          Gemini requests today: {data.usage.requests} of your {data.budget}.
-        </p>
       </Section>
       {found.length > 0 && (
         <Section className="card" storeKey="found" title={`${plural(found.length, "website")} found`}>
@@ -314,6 +322,7 @@ export function PrepareStep() {
           <a href={`#${ROUTES.research}`}>Research details</a> · <a href={`#${ROUTES.drafts}`}>Draft details</a>
         </p>
       </Section>
+      <StepFooter back={{ href: `#${ROUTES.current("recipients")}` }} next={next} />
     </SectionGroup>
   );
 }

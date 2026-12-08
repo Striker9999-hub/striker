@@ -23,11 +23,11 @@ describe("nextStep (M9 §6)", () => {
     const clear = { ...notPaused, status: { ...notPaused.status, counts } };
     expect(nextStep(clear)).toEqual({ label: "Review 3 emails", route: "/campaigns/current/review" });
     expect(nextStep({ ...clear, campaign: { step: "review", toReview: 0, approved: 2, undrafted: 0 } })).toEqual({ label: "Queue 2 approved emails", route: "/campaigns/current/send" });
-    expect(nextStep({ ...clear, campaign: { step: "prepare", toReview: 0, approved: 0, undrafted: 4 } })).toEqual({ label: "Prepare 4 emails", route: "/campaigns/current/prepare" });
-    expect(nextStep({ ...clear, campaign: null })).toEqual({ label: "Prepare 5 emails", route: "/campaigns/current/contacts" });
+    expect(nextStep({ ...clear, campaign: { step: "write", toReview: 0, approved: 0, undrafted: 4 } })).toEqual({ label: "Write 4 emails", route: "/campaigns/current/write" });
+    expect(nextStep({ ...clear, campaign: null })).toEqual({ label: "Write 5 emails", route: "/campaigns/current/recipients" });
     expect(nextStep({ ...clear, campaign: null, toPrepare: 0 })).toEqual({ label: "See 2 new replies", route: "/campaigns/all" });
     expect(nextStep({ ...clear, campaign: null, toPrepare: 0, newReplies: 0 }).label).toBe("Draft 1 follow-up");
-    expect(nextStep(base)).toEqual({ label: "Start a campaign", route: "/campaigns/current/contacts" });
+    expect(nextStep(base)).toEqual({ label: "Start a campaign", route: "/campaigns/current/recipients" });
   });
 
   it("a pause by you isn't a step to take", () => {
@@ -42,7 +42,7 @@ describe("old pages forward (U10)", () => {
     expect(forwardRoute("profile", "#template")).toBe("/profile/template");
     expect(forwardRoute("profile", "")).toBe("/profile");
     expect(forwardRoute("contacts", "")).toBe("/contacts");
-    expect(forwardRoute("research", "")).toBe("/campaigns/current/prepare");
+    expect(forwardRoute("research", "")).toBe("/campaigns/current/write");
     expect(forwardRoute("drafts", "")).toBe("/campaigns/current/review");
     expect(forwardRoute("campaign", "")).toBe("/campaigns/all");
     expect(forwardRoute("setup", "")).toBe("/setup");

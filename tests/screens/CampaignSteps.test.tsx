@@ -40,14 +40,14 @@ const batch = (states: [DraftBatch["drafts"][number]["mode"], DraftBatch["drafts
 
 describe("campaign step (U3)", () => {
   it("comes from the batch", () => {
-    expect(campaignStep(null)).toBe("contacts");
-    expect(campaignStep(batch([["ai", "pending"], ["template", "drafted"]]))).toBe("prepare");
-    expect(campaignStep(batch([["template", "needs_template"]]))).toBe("prepare");
+    expect(campaignStep(null)).toBe("recipients");
+    expect(campaignStep(batch([["ai", "pending"], ["template", "drafted"]]))).toBe("write");
+    expect(campaignStep(batch([["template", "needs_template"]]))).toBe("write");
     expect(campaignStep(batch([["ai", "drafted"], ["template", "skipped"]]))).toBe("review");
     expect(campaignStep(batch([["ai", "queued"]], "2026-12-07"))).toBe("send");
   });
   it("ticks the steps before the one reached", () => {
-    expect(stepStates("contacts", "review")).toEqual(["current", "done", "todo", "todo"]);
+    expect(stepStates("recipients", "review")).toEqual(["current", "done", "todo", "todo"]);
     expect(stepStates("review", "review")).toEqual(["done", "done", "current", "todo"]);
   });
 });
@@ -83,10 +83,11 @@ describe("Contacts step", () => {
     render(<ContactsStep />);
     const sum = await screen.findByRole("region", { name: "Who gets an email" });
     expect(sum.textContent).toContain("3emails");
-    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("#/campaigns/current/prepare");
+    expect(screen.getByRole("link", { name: "Next: Write 3 emails →" }).getAttribute("href")).toBe("#/campaigns/current/write");
     await user.click(screen.getByRole("checkbox", { name: "Use Leads" }));
     await waitFor(() => expect(screen.getByRole("region", { name: "Who gets an email" }).textContent).toContain("0emails"));
-    expect(screen.getByText("Tick a list to continue.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Next: Write emails →" }));
+    expect(screen.getByRole("alert").textContent).toBe("Tick a list first: nobody gets this campaign yet.");
     // Unticking a list leaves it out; its contacts' ticks are kept, and ticking it again brings them back.
     const leads = (await loadAllContacts()).filter((x) => x.list.name === "Leads");
     expect(leads.every((x) => x.contact.selected)).toBe(true);
@@ -104,9 +105,9 @@ describe("Prepare step", () => {
     const user = userEvent.setup();
     render(<PrepareStep />);
     expect(await screen.findByText("Research is up to date: drafts each email.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Prepare 3 emails" }));
+    await user.click(screen.getByRole("button", { name: "Next: Write 3 emails →" }));
     expect((await screen.findByRole("status")).textContent).toContain("Every email is ready to review.");
-    expect(screen.getByRole("link", { name: "Continue to Review" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Next: Review 3 emails →" })).toBeTruthy();
     const b = (await loadCurrentBatch())!;
     expect(b.drafts.map((d) => d.state)).toEqual(["drafted", "drafted", "drafted"]);
     expect(campaignStep(b)).toBe("review");
@@ -116,14 +117,17 @@ describe("Prepare step", () => {
     await seedDrafting({ key: false });
     const user = userEvent.setup();
     render(<PrepareStep />);
-    expect(await screen.findByRole("button", { name: "Prepare 3 emails" })).toHaveProperty("disabled", true);
+    // Blocked: Next stays enabled and says why instead of doing nothing.
+    await user.click(await screen.findByRole("button", { name: "Next: Write 3 emails →" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("need your AI key");
     expect(screen.getByText(/1 company can't be researched without your Gemini API key/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Use template for it" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Prepare 3 emails" })).toHaveProperty("disabled", false));
-    await user.click(screen.getByRole("button", { name: "Prepare 3 emails" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("1 email still to draft.");
-    expect(screen.getByRole("button", { name: "Draft 1 email" })).toHaveProperty("disabled", true);
-    expect(campaignStep(await loadCurrentBatch())).toBe("prepare");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Next: Write 3 emails →" }));
+    await waitFor(() => expect(screen.getByText(/1 email still to draft\./)).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: "Next: Write 1 email →" }));
+    expect((await screen.findByText(/Add your AI key in Settings/)).getAttribute("role")).toBe("alert");
+    expect(campaignStep(await loadCurrentBatch())).toBe("write");
   });
 
   it("researches the companies that need it behind one prompt, then drafts", async () => {
@@ -153,7 +157,7 @@ describe("Prepare step", () => {
       ]);
       const user = userEvent.setup();
       render(<PrepareStep />);
-      await user.click(await screen.findByRole("button", { name: "Prepare 3 emails" }));
+      await user.click(await screen.findByRole("button", { name: "Next: Write 3 emails →" }));
       await screen.findByRole("status", {}, { timeout: 3000 });
       expect(requested).toHaveLength(1);
       const b = (await loadCurrentBatch())!;
@@ -164,5 +168,14 @@ describe("Prepare step", () => {
       Object.assign(siteTransport, orig.s);
       Object.assign(summaryTransport, orig.m);
     }
+  });
+});
+
+describe("campaign frame (UX redesign §3)", () => {
+  it("old step links still open the right step, with one sentence saying what to do", async () => {
+    await seedDrafting();
+    render(<CampaignFlow id="current" step="prepare" />);
+    expect(await screen.findByText("Write the emails: your template with a personal line for each company.")).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "← Back" })).getAttribute("href")).toBe("#/campaigns/current/recipients");
   });
 });

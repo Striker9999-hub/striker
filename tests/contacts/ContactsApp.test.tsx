@@ -94,7 +94,7 @@ describe("contacts page", () => {
     expect(within(card).getByRole("button", { name: "All lists" }).className).toBe("");
 
     await user.click(start);
-    expect(open).toHaveBeenCalledWith({ url: appUrl(ROUTES.current("prepare")) });
+    expect(open).toHaveBeenCalledWith({ url: appUrl(ROUTES.current("write")) });
     const list = (await loadLists()).find((l) => l.name === "Fintech CTOs")!;
     expect((await loadContacts(list.id)).every((c) => c.selected)).toBe(true);
     // The other list is left out of this campaign; its ticks stay saved for later.
@@ -220,7 +220,7 @@ describe("contacts page", () => {
     await saveNewList({ name: "Fintech CTOs", fileName: "f.csv", contacts: [{ email: "ann@acme.com", emailRaw: "ann@acme.com", warnings: [], info: [], row: 2 }], rejected: 0 });
     render(<ContactsApp />);
     await user.click(await screen.findByRole("button", { name: "Start a campaign" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/campaigns/current/contacts")]);
+    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/campaigns/current/recipients")]);
   });
 
   it("says the Sheet wasn't checked when no sender is connected, and still imports", async () => {

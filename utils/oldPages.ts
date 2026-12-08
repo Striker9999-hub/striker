@@ -17,7 +17,7 @@ export function forwardRoute(page: OldPage, hash: string): string {
     case "contacts":
       return ROUTES.contacts;
     case "research":
-      return ROUTES.current("prepare");
+      return ROUTES.current("write");
     case "drafts":
       return ROUTES.current("review");
     case "campaign":

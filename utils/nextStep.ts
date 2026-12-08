@@ -35,9 +35,9 @@ export function nextStep(i: NextStepInput): NextStep {
   if (i.campaign?.step === "review") {
     return i.campaign.toReview > 0 ? { label: `Review ${n(i.campaign.toReview, "email")}`, route: ROUTES.current("review") } : { label: `Queue ${n(i.campaign.approved, "approved email")}`, route: ROUTES.current("send") };
   }
-  if (i.campaign?.step === "prepare") return { label: `Prepare ${n(i.campaign.undrafted, "email")}`, route: ROUTES.current("prepare") };
-  if (!i.campaign && i.toPrepare > 0) return { label: `Prepare ${n(i.toPrepare, "email")}`, route: ROUTES.current("contacts") };
+  if (i.campaign?.step === "write") return { label: `Write ${n(i.campaign.undrafted, "email")}`, route: ROUTES.current("write") };
+  if (!i.campaign && i.toPrepare > 0) return { label: `Write ${n(i.toPrepare, "email")}`, route: ROUTES.current("recipients") };
   if (i.newReplies) return { label: `See ${n(i.newReplies, "new reply", "new replies")}`, route: ROUTES.allCampaigns };
   if (i.followUpsDue) return { label: `Draft ${n(i.followUpsDue, "follow-up")}`, route: ROUTES.campaigns };
-  return { label: "Start a campaign", route: ROUTES.current("contacts") };
+  return { label: "Start a campaign", route: ROUTES.current("recipients") };
 }

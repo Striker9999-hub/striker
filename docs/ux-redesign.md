@@ -440,6 +440,15 @@ These move to Advanced, with defaults:
 
 **Side panel:** no change. It's already one status line and one button.
 
+**Approved 9 Dec 2026**, with two changes:
+- "Your email" keeps a short **About you** box: role, years of
+  experience, and 2–3 real achievements. It's filled from the resume when
+  one is uploaded; otherwise you type it. The Writer uses only these facts
+  about you.
+- A copied Sheet keeps its bound script but not the web app deployment.
+  The short setup is therefore: Make a copy → Deploy → Paste code → Test
+  email → Done.
+
 ### 10.2 What still gets built under the freeze
 
 Only what serves the core path or makes it easier:

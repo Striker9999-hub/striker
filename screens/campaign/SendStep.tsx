@@ -6,7 +6,7 @@
  */
 import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 import { useEffect, useState } from "react";
-import { Chip, EmptyState, Icon } from "@/components/ui";
+import { Chip, EmptyState, Icon, StepFooter } from "@/components/ui";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import type { SendSettings } from "@/shared/limits";
 import type { SenderStatus } from "@/shared/types";
@@ -84,6 +84,7 @@ export function SendStep({ id }: { id: string }) {
   };
 
   return (
+    <>
     <section className="card" aria-labelledby="queue-h">
       <h2 id="queue-h">
         <Icon name="send" /> Ready to send
@@ -93,16 +94,25 @@ export function SendStep({ id }: { id: string }) {
       {status?.devMode && <Chip tone="gray">Test mode: only your test addresses receive email</Chip>}
       {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
       {blocked && <p className="error">An approved email now has a Must fix. Fix it in Review first.</p>}
-      <div>
-        <button type="button" className="accent lg" disabled={busy || status === null || status === undefined || blocked} onClick={() => void queue()}>
-          {busy ? "Queueing…" : `Queue ${plural(approved.length, "approved email")}`}
-        </button>
-      </div>
       {error && (
         <p role="alert" className="error">
           {error} Nothing is sent twice if you try again.
         </p>
       )}
     </section>
+    <StepFooter
+      back={{ href: `#${ROUTES.current("review")}` }}
+      next={{
+        label: busy ? "Sending…" : `Send ${plural(approved.length, "approved email")}`,
+        onClick: () => void queue(),
+        busy: busy || status === undefined,
+        ...(status === null
+          ? { blocked: "Your sender isn't connected or didn't answer. Connect it in Settings, then try again." }
+          : blocked
+            ? { blocked: "An approved email now has a Must fix. Fix it in Review first." }
+            : {}),
+      }}
+    />
+    </>
   );
 }

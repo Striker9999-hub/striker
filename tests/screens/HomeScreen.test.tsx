@@ -51,6 +51,6 @@ describe("Home (M9 §3)", () => {
     expect(list.getAllByRole("listitem")[0]!.textContent).toContain("2 of 3 sent");
     expect(list.getAllByRole("listitem")[0]!.textContent).toContain("1 reply");
     expect(list.getAllByRole("listitem")[1]!.textContent).toContain("Done");
-    expect(screen.getByRole("link", { name: "New campaign" }).getAttribute("href")).toBe("#/campaigns/current/contacts");
+    expect(screen.getByRole("link", { name: "New campaign" }).getAttribute("href")).toBe("#/campaigns/current/recipients");
   });
 });

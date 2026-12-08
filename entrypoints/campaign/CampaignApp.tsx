@@ -354,7 +354,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           title="No campaigns yet."
           text="Pick contacts, prepare and review the emails, then send."
           action={
-            <a className="btn primary" href={`#${ROUTES.current("contacts")}`}>
+            <a className="btn primary" href={`#${ROUTES.current("recipients")}`}>
               Start a campaign
             </a>
           }

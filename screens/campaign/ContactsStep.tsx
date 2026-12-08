@@ -1,6 +1,6 @@
 /** Campaign step 1 (M9 §4): tick the lists, see who gets an email and who's left out. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EmptyState, Icon } from "@/components/ui";
+import { EmptyState, Icon, StepFooter } from "@/components/ui";
 import { ROUTES } from "@/utils/appNav";
 import { setListInCampaign, setSelected } from "@/utils/contacts";
 import { LEFT_OUT_LABELS } from "@/utils/draftRouting";
@@ -41,15 +41,15 @@ export function ContactsStep() {
 
   if (data.batch) {
     return (
-      <section className="card" aria-labelledby="who-h">
-        <h2 id="who-h">Contacts</h2>
-        <p>
-          This campaign has {plural(data.batch.drafts.length, "email")} already. To change who's in it, delete the batch from the review step and start again.
-        </p>
-        <a className="btn primary" href={`#${ROUTES.current("prepare")}`}>
-          Continue
-        </a>
-      </section>
+      <>
+        <section className="card" aria-labelledby="who-h">
+          <h2 id="who-h">Recipients</h2>
+          <p>
+            This campaign has {plural(data.batch.drafts.length, "email")} already. To change who's in it, delete the campaign and start again.
+          </p>
+        </section>
+        <StepFooter back={{ href: `#${ROUTES.campaigns}`, label: "Campaigns" }} next={{ label: "Next: Write", href: `#${ROUTES.current("write")}` }} />
+      </>
     );
   }
   if (data.lists.length === 0) {
@@ -131,16 +131,15 @@ export function ContactsStep() {
             </ul>
           </details>
         )}
-        <div className="hstack" style={{ marginTop: 12 }}>
-          {emails > 0 ? (
-            <a className="btn primary" href={`#${ROUTES.current("prepare")}`}>
-              Continue
-            </a>
-          ) : (
-            <span className="muted">Tick a list to continue.</span>
-          )}
-        </div>
       </section>
+      <StepFooter
+        back={{ href: `#${ROUTES.campaigns}`, label: "Campaigns" }}
+        next={{
+          label: emails > 0 ? `Next: Write ${plural(Math.min(emails, data.limit), "email")}` : "Next: Write emails",
+          href: `#${ROUTES.current("write")}`,
+          ...(emails > 0 ? {} : { blocked: "Tick a list first: nobody gets this campaign yet." }),
+        }}
+      />
     </>
   );
 }

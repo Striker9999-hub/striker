@@ -9,7 +9,7 @@ export function CampaignsScreen() {
         title="Campaigns"
         hint="Prepare in four steps, then follow progress."
         action={
-          <a className="btn primary" href={`#${ROUTES.current("contacts")}`}>
+          <a className="btn primary" href={`#${ROUTES.current("recipients")}`}>
             <Icon name="plus" /> New campaign
           </a>
         }

@@ -42,7 +42,7 @@ describe("Review step (M9 U5, U6)", () => {
     expect(recipients().getByText("Skipped")).toBeTruthy();
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByText("Email 2 of 3")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Continue to Send" }).getAttribute("href")).toBe("#/campaigns/current/send");
+    expect(screen.getByRole("link", { name: "Next: Send 1 email →" }).getAttribute("href")).toBe("#/campaigns/current/send");
     const b = (await loadCurrentBatch())!;
     expect(b.drafts.map((d) => (isApproved(d) ? "approved" : d.state))).toEqual(["approved", "skipped", "drafted"]);
   });

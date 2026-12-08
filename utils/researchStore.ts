@@ -21,7 +21,7 @@ import type { PageKind } from "./siteReader";
 
 /** Opens the campaign's Prepare step in the Striker app (M9: research is part of Prepare). */
 export async function openResearchPage(): Promise<void> {
-  await openApp(ROUTES.current("prepare"));
+  await openApp(ROUTES.current("write"));
 }
 
 /**

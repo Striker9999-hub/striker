@@ -567,7 +567,7 @@ export function StartCampaignButton({ listId }: { listId: string }) {
           try {
             const picked = await startCampaignWithList(listId);
             if (picked === 0) setNote("Nobody in this list can get an email yet: they're on your do-not-contact list or already contacted. Open the list to pick contacts.");
-            else await openApp(ROUTES.current("prepare"));
+            else await openApp(ROUTES.current("write"));
           } finally {
             setBusy(false);
           }
@@ -650,7 +650,7 @@ function Lists({ lists, onOpen, onChanged }: { lists: ContactList[] | null; onOp
           {lists.length} {lists.length === 1 ? "list" : "lists"} · {total} {total === 1 ? "contact" : "contacts"}
         </span>
         <span style={{ flex: 1 }} />
-        <button type="button" className="primary" onClick={() => void openApp(ROUTES.current("contacts"))}>
+        <button type="button" className="primary" onClick={() => void openApp(ROUTES.current("recipients"))}>
           Start a campaign
         </button>
       </div>

@@ -411,7 +411,7 @@ describe("Campaign page (M7)", () => {
       fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list([])]);
       render(<CampaignApp />);
       expect(await screen.findByRole("heading", { name: "No campaigns yet." })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Start a campaign" }).getAttribute("href")).toBe("#/campaigns/current/contacts");
+      expect(screen.getByRole("link", { name: "Start a campaign" }).getAttribute("href")).toBe("#/campaigns/current/recipients");
     });
 
     it("puts a third action in the ⋯ menu", async () => {

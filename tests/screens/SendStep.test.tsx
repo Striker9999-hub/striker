@@ -50,8 +50,8 @@ describe("Send & track step (M9 U5)", () => {
     render(<SendStep id="current" />);
     expect(await screen.findByText("1 email not approved (skipped, not drafted or not reviewed) stay out of this campaign.")).toBeTruthy();
     t.replies.push({ ok: true, data: { added: 2, duplicates: [], rejected: [] } });
-    await user.click(await screen.findByRole("button", { name: "Queue 2 approved emails" }));
-    await screen.findByRole("button", { name: "Queue 2 approved emails" });
+    await user.click(await screen.findByRole("button", { name: "Send 2 approved emails →" }));
+    await screen.findByRole("button", { name: "Send 2 approved emails →" });
     const sent = t.calls.find((c) => c.body?.action === "addToQueue")!.body as { payload: { items: { to: string }[] } };
     expect(sent.payload.items.map((i) => i.to)).toEqual([b.drafts[0]!.email, b.drafts[1]!.email]);
     expect((await loadBatch(b.id))!.drafts.map((d) => d.state)).toEqual(["queued", "queued", "drafted"]);
