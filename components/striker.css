@@ -449,3 +449,30 @@ button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-
 .write-list .row-actions { display: inline-flex; gap: var(--space-1); }
 .write-list .row-actions button { margin: 0; }
 .group-sub { font-size: var(--text-sm); color: var(--muted); font-weight: 600; margin: var(--space-5) 0 0; }
+
+/* Drop zone: the one file upload (design system §3). */
+.dropzone { margin: 8px 0 12px; }
+.dropzone-target {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 28px 16px; text-align: center; cursor: pointer;
+  border: 1.5px dashed var(--line-strong); border-radius: 12px;
+  background: var(--card); color: var(--ink);
+  transition: border-color .15s, background .15s;
+}
+.dropzone-target:hover, .dropzone.over .dropzone-target { border-color: var(--primary); background: var(--primary-soft); }
+.dropzone-target:focus-visible { outline: none; box-shadow: var(--focus); }
+.dropzone-target[aria-busy="true"] { cursor: progress; }
+.dropzone-icon { color: var(--muted); }
+.dropzone.over .dropzone-icon, .dropzone-target:hover .dropzone-icon { color: var(--primary); }
+.dropzone-browse { color: var(--primary-ink); text-decoration: underline; font-weight: 600; }
+.dropzone-hint a { color: inherit; }
+.dropzone-file {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+}
+.dropzone-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.dropzone-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fix-rows { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.fix-rows li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.fix-rows form { margin-top: 6px; flex-wrap: wrap; }
+.fix-rows input { max-width: 260px; }

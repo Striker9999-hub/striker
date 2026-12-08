@@ -69,9 +69,9 @@ export interface StepInfo {
 }
 
 /** The campaign stepper (M9 §4): finished steps can be opened again. */
-export function Stepper({ steps }: { steps: StepInfo[] }) {
+export function Stepper({ steps, label = "Campaign steps" }: { steps: StepInfo[]; label?: string }) {
   return (
-    <ol className="stepper" aria-label="Campaign steps">
+    <ol className="stepper" aria-label={label}>
       {steps.map((s, i) => {
         const inner = (
           <>
@@ -226,7 +226,7 @@ export interface StepNext {
  * The sticky footer on every campaign step (UX redesign §3): "← Back" and
  * the one main button, "Next: <what comes next> →".
  */
-export function StepFooter({ back, next }: { back?: { href: string; label?: string }; next?: StepNext }) {
+export function StepFooter({ back, next }: { back?: { href?: string; onClick?: () => void; label?: string }; next?: StepNext }) {
   const [why, setWhy] = useState<string | null>(null);
   useEffect(() => setWhy(null), [next?.blocked, next?.label]);
   const text = next && `${next.label} →`;
@@ -238,10 +238,14 @@ export function StepFooter({ back, next }: { back?: { href: string; label?: stri
         </p>
       )}
       <div className="step-footer-row">
-        {back ? (
+        {back?.href ? (
           <a className="btn" href={back.href}>
             ← {back.label ?? "Back"}
           </a>
+        ) : back?.onClick ? (
+          <button type="button" onClick={back.onClick}>
+            ← {back.label ?? "Back"}
+          </button>
         ) : (
           <span />
         )}

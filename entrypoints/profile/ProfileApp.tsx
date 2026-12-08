@@ -6,6 +6,7 @@ import { openApp, ROUTES } from "@/utils/appNav";
 import { Chip, Icon, ProgressBar, PageHeader } from "@/components/ui";
 import { loadGeminiKey } from "@/utils/settings";
 import { ABOUT_LIMITS, aboutFromProfile, checkAbout, type AboutYou } from "@/utils/aboutYou";
+import { DropZone } from "@/components/DropZone";
 import { readPastedResume, readResumeFile, RESUME_LIMITS, type ResumeSource } from "@/utils/resumeText";
 import { REMOVED_LABELS, removeContactDetails, type Removed } from "@/utils/redact";
 import {
@@ -324,13 +325,16 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
 
       {offerNew && reading && (
         <>
-          <p>
-            Choose a PDF or Word (.docx) file, up to {RESUME_LIMITS.maxBytes / 1024 / 1024} MB and {RESUME_LIMITS.maxPdfPages} pages. It is read in this browser and
-            never stored.
-          </p>
-          <label htmlFor={`${id}-file`}>Resume file</label>
-          <input id={`${id}-file`} type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={stage.kind === "reading"} onChange={(e) => void onFile(e.target.files?.[0])} />
-          {stage.kind === "reading" && <p aria-busy="true">Reading the file…</p>}
+          <p>Your resume is read in this browser and never stored.</p>
+          <DropZone
+            label="Resume file"
+            kind="resume"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            hint={`PDF or Word (.docx), up to ${RESUME_LIMITS.maxBytes / 1024 / 1024} MB and ${RESUME_LIMITS.maxPdfPages} pages`}
+            busy={stage.kind === "reading"}
+            disabled={stage.kind === "reading"}
+            onFile={(f) => void onFile(f)}
+          />
           <label htmlFor={`${id}-paste`}>Or paste your resume text</label>
           <textarea id={`${id}-paste`} rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} />
           <button type="button" disabled={!pasted.trim()} onClick={() => toReview(readPastedResume(pasted))}>

@@ -3,7 +3,8 @@
  * it, utils/contacts.ts stores the result.
  */
 import { NOT_NOW_DAYS, notNowText } from "./notNow";
-import { type Mapping, applyMapping } from "./columnMapping";
+import { FIELD_LABELS, type Mapping, applyMapping, setField } from "./columnMapping";
+import type { ContactField } from "./contactRules";
 import {
   type CompanyGroupable,
   type ContactInput,
@@ -263,4 +264,36 @@ export function rejectedRows(table: CsvTable, preview: Preview): string[][] {
 /** Display name: first + last, else full name, else "". */
 export function displayName(c: Pick<ValidContact, "firstName" | "lastName" | "fullName">): string {
   return [c.firstName, c.lastName].filter(Boolean).join(" ") || c.fullName || "";
+}
+
+/** Rows the Check step offers to fix inline (UX redesign §4): the email for a broken address, the first name when missing. */
+export type RowFix = { field: "email"; value: string } | { field: "firstName"; value: string };
+
+export function fixFor(r: PreviewRow): RowFix["field"] | null {
+  if (!r.verdict.ok) return ["no_email", "multiple_emails", "invalid_format"].includes(r.verdict.reject.code) ? "email" : null;
+  return r.verdict.contact.warnings.includes("no_name") && !r.verdict.contact.firstName ? "firstName" : null;
+}
+
+/**
+ * The table with one row's cell set to what the user typed. A field with no
+ * column gets one ("First name"), empty for the other rows. The file itself
+ * is never changed; this is what gets imported.
+ */
+export function fixRow(table: CsvTable, mapping: Mapping, row: number, field: ContactField, value: string): { table: CsvTable; mapping: Mapping } {
+  const v = value.replace(/\s+/g, " ").trim();
+  let col = mapping[field];
+  let headers = table.headers;
+  let next = mapping;
+  if (col === undefined) {
+    col = headers.length;
+    headers = [...headers, FIELD_LABELS[field]];
+    next = setField(mapping, field, col);
+  }
+  const rows = table.rows.map((r) => {
+    const cells = [...r.cells];
+    while (cells.length < headers.length) cells.push("");
+    if (r.row === row) cells[col!] = v;
+    return { ...r, cells };
+  });
+  return { table: { ...table, headers, rows }, mapping: next };
 }

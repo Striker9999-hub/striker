@@ -22,7 +22,11 @@ import {
   sheetNotes,
   UPDATABLE_LABELS,
   withSheetResults,
+  fixFor,
+  fixRow,
+  type RowFix,
 } from "@/utils/contactImport";
+import { DropZone } from "@/components/DropZone";
 import {
   type Contact,
   type ContactList,
@@ -58,6 +62,9 @@ interface Draft {
   emailFromValues: boolean;
   /** Text in the default time zone box; "" = Sheet fallback (§3.2). */
   defaultTimeZone: string;
+  size: number;
+  /** The file's own headers (a column added by an inline fix isn't remembered). */
+  fileHeaders: string[];
 }
 
 type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; result: ImportResult; rejected: string[][] } | { kind: "list"; listId: string };
@@ -106,6 +113,8 @@ export function ContactsApp() {
         <MapColumns
           draft={stage.draft}
           onBack={goHome}
+          onReplace={(draft) => setStage({ kind: "map", draft })}
+          onError={setError}
           onChange={(draft) => setStage({ kind: "map", draft })}
           onPreview={async (draft) => {
             const preview = buildPreview(draft.table, draft.mapping, await loadAllContacts());
@@ -118,6 +127,11 @@ export function ContactsApp() {
           draft={stage.draft}
           preview={stage.preview}
           onBack={() => setStage({ kind: "map", draft: stage.draft })}
+          onFix={async (row, field, value) => {
+            const fixed = fixRow(stage.draft.table, stage.draft.mapping, row, field, value);
+            const draft = { ...stage.draft, ...fixed };
+            setStage({ kind: "preview", draft, preview: buildPreview(draft.table, draft.mapping, await loadAllContacts()) });
+          }}
           onImport={async (preview, outcome) => {
             setError(null);
             const { draft } = stage;
@@ -133,7 +147,7 @@ export function ContactsApp() {
                   sheetCheck: { state: outcome.state, checked: outcome.checked.size, ...(outcome.state === "never" ? {} : { at: new Date().toISOString() }) },
                 }),
               });
-              await rememberMapping(headerSignature(draft.table.headers), draft.mapping, draft.table.headers).catch(() => undefined);
+              await rememberMapping(headerSignature(draft.fileHeaders), draft.mapping, draft.fileHeaders).catch(() => undefined);
               if (result.moved.length) {
                 // Drafts in preparation follow the updated contacts.
                 const [batch, template] = await Promise.all([loadCurrentBatch(), loadTemplate()]);
@@ -155,48 +169,84 @@ export function ContactsApp() {
   );
 }
 
+const IMPORT_STEPS = ["File", "Match columns", "Check", "Done"];
+
+/** Import as four steps (UX redesign §4): file → match columns → check → done. */
+function ImportSteps({ at }: { at: number }) {
+  return <Stepper label="Import steps" steps={IMPORT_STEPS.map((title, i) => ({ title, hint: "", state: i < at ? "done" : i === at ? "current" : "todo" }))} />;
+}
+
+const TEMPLATE_HINT = (
+  <>
+    CSV, up to {CSV_LIMITS.maxBytes / (1024 * 1024)} MB ·{" "}
+    <a href="/contacts-template.csv" download="striker-contacts-template.csv">
+      Download template
+    </a>
+  </>
+);
+
+/** Reads a CSV into an import draft (remembered or detected column matches). */
+async function readDraft(file: File): Promise<{ ok: true; draft: Draft } | { ok: false; message: string }> {
+  const r = await readCsvFile(file);
+  if (!r.ok) return { ok: false, message: r.error.message };
+  if (!("table" in r) || !r.text || !r.encoding) return { ok: false, message: "Couldn't read this file." };
+  const remembered = await loadRememberedMapping(headerSignature(r.table.headers), r.table.headers);
+  const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
+  return {
+    ok: true,
+    draft: {
+      fileName: file.name,
+      name: file.name.replace(/\.csv$/i, ""),
+      text: r.text,
+      encoding: r.encoding,
+      table: r.table,
+      mapping: remembered ? withRequired(remembered, detected.mapping) : detected.mapping,
+      emailFromValues: remembered ? false : detected.emailFromValues,
+      defaultTimeZone: "",
+      size: file.size,
+      fileHeaders: r.table.headers,
+    },
+  };
+}
+
 function ChooseFile({ onReady, onError }: { onReady: (d: Draft) => void; onError: (m: string | null) => void }) {
   const [busy, setBusy] = useState(false);
-  const choose = async (file: File | undefined) => {
-    if (!file) return;
+  const choose = async (file: File) => {
     setBusy(true);
     onError(null);
     try {
-      const r = await readCsvFile(file);
-      if (!r.ok) return onError(r.error.message);
-      if (!("table" in r) || !r.text || !r.encoding) return onError("Couldn't read this file.");
-      const remembered = await loadRememberedMapping(headerSignature(r.table.headers), r.table.headers);
-      const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
-      onReady({
-        fileName: file.name,
-        name: file.name.replace(/\.csv$/i, ""),
-        text: r.text,
-        encoding: r.encoding,
-        table: r.table,
-        mapping: remembered ? withRequired(remembered, detected.mapping) : detected.mapping,
-        emailFromValues: remembered ? false : detected.emailFromValues,
-        defaultTimeZone: "",
-      });
+      const r = await readDraft(file);
+      if (r.ok) onReady(r.draft);
+      else onError(r.message);
     } finally {
       setBusy(false);
     }
   };
   return (
     <section aria-labelledby="import-h">
-      <h2 id="import-h">
-        <Icon name="plus" /> Import contacts
-      </h2>
-      <p className="muted">
-        Choose a CSV file with an email address on each row, and names, companies, job titles, company websites and profile links where you have them. Up to{" "}
-        {CSV_LIMITS.maxRows.toLocaleString("en-US")} contacts and {CSV_LIMITS.maxBytes / (1024 * 1024)} MB per file.
-      </p>
-      <label htmlFor="csv-file">CSV file</label>
-      <input id="csv-file" type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => void choose(e.target.files?.[0])} />
+      <h2 id="import-h">Import contacts</h2>
+      <ImportSteps at={0} />
+      <p>Choose a CSV file with an email address and a first name on each row.</p>
+      <DropZone label="CSV file" kind="CSV" accept=".csv,text/csv" hint={TEMPLATE_HINT} busy={busy} disabled={busy} onFile={(f) => void choose(f)} />
     </section>
   );
 }
 
-function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBack: () => void; onChange: (d: Draft) => void; onPreview: (d: Draft) => Promise<void> }) {
+function MapColumns({
+  draft,
+  onBack,
+  onChange,
+  onPreview,
+  onReplace,
+  onError,
+}: {
+  draft: Draft;
+  onBack: () => void;
+  onChange: (d: Draft) => void;
+  onPreview: (d: Draft) => Promise<void>;
+  onReplace: (d: Draft) => void;
+  onError: (m: string | null) => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const { table, mapping } = draft;
   const samples = (col: number) =>
@@ -210,37 +260,44 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
     if (!r.ok) return setError(r.error.message);
     setError(null);
     const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
-    onChange({ ...draft, table: r.table, mapping: detected.mapping, emailFromValues: detected.emailFromValues });
+    onChange({ ...draft, table: r.table, mapping: detected.mapping, emailFromValues: detected.emailFromValues, fileHeaders: r.table.headers });
   };
+  const badZone = draft.defaultTimeZone.trim() !== "" && !ianaZone(draft.defaultTimeZone);
+  const noName = mapping.firstName === undefined && mapping.fullName === undefined;
 
   return (
     <section aria-labelledby="map-h">
       <h2 id="map-h">Match the columns</h2>
-      <p>
-        {draft.fileName}: {table.rows.length.toLocaleString("en-US")} rows. Check what each column holds. Only the matched columns are kept.
-      </p>
+      <ImportSteps at={1} />
+      <DropZone
+        label="CSV file"
+        kind="CSV"
+        accept=".csv,text/csv"
+        hint={TEMPLATE_HINT}
+        chosen={{ name: draft.fileName, size: draft.size, detail: `${table.rows.length.toLocaleString("en-US")} ${table.rows.length === 1 ? "row" : "rows"}` }}
+        onFile={(f) =>
+          void readDraft(f).then((r) => {
+            if (r.ok) {
+              onError(null);
+              onReplace(r.draft);
+            } else onError(r.message);
+          })
+        }
+        onRemove={onBack}
+      />
+      <p>Check that each column went to the right place. Email and First name are needed.</p>
       {draft.encoding === "windows-1252" && (
         <div className="notice" role="note">
           {ENCODING_NOTICE}
         </div>
       )}
-      <label htmlFor="list-name">List name</label>
-      <input id="list-name" type="text" value={draft.name} onChange={(e) => onChange({ ...draft, name: e.target.value })} />
-      <label htmlFor="delimiter">Columns are separated by</label>
-      <select id="delimiter" value={table.delimiter} onChange={(e) => changeDelimiter(e.target.value as Delimiter)}>
-        {DELIMITERS.map((d) => (
-          <option key={d} value={d}>
-            {DELIMITER_LABELS[d]}
-          </option>
-        ))}
-      </select>
       {error && <p className="error">{error}</p>}
       <table className="grid">
         <thead>
           <tr>
-            <th scope="col">Column in your file</th>
-            <th scope="col">Examples</th>
-            <th scope="col">Striker field</th>
+            <th scope="col">Your column</th>
+            <th scope="col">First rows</th>
+            <th scope="col">Goes to</th>
           </tr>
         </thead>
         <tbody>
@@ -261,64 +318,51 @@ function MapColumns({ draft, onBack, onChange, onPreview }: { draft: Draft; onBa
                       onChange({ ...draft, mapping: next, emailFromValues: draft.emailFromValues && next.email === mapping.email });
                     }}
                   >
-                    <option value="">Ignore</option>
+                    <option value="">Don't import</option>
                     {CONTACT_FIELDS.map((f) => (
                       <option key={f} value={f}>
                         {FIELD_LABELS[f]}
-                        {f === "email" ? " (required)" : ""}
+                        {REQUIRED_FIELDS.includes(f) ? " (needed)" : ""}
                       </option>
                     ))}
                   </select>
-                  {field === "email" && draft.emailFromValues && <span className="muted"> detected from the values</span>}
+                  {field && REQUIRED_FIELDS.includes(field) && <span className="chip green"> needed</span>}
+                  {field === "email" && draft.emailFromValues && <span className="muted"> found from the values</span>}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <DefaultZonePicker value={draft.defaultTimeZone} onChange={(defaultTimeZone) => onChange({ ...draft, defaultTimeZone })} />
-      {mapping.email === undefined && <p className="warning">Choose the column that holds email addresses.</p>}
+      {mapping.email === undefined && <p className="warning">Choose the column with email addresses.</p>}
+      {noName && <p className="warning">No column goes to First name. You can type names in the next step; without one an email starts with “Hello,”.</p>}
       {mapping.fullName !== undefined && mapping.firstName === undefined && mapping.lastName === undefined && (
         <p className="muted">Full names are kept as written; Striker doesn't split them.</p>
       )}
-      <button type="button" onClick={onBack}>
-        Cancel
-      </button>
-      <button
-        type="button"
-        className="primary"
-        disabled={mapping.email === undefined || (draft.defaultTimeZone.trim() !== "" && !ianaZone(draft.defaultTimeZone))}
-        onClick={() => void onPreview(draft)}
-      >
-        Preview
-      </button>
+      <details>
+        <summary>Details</summary>
+        <label htmlFor="list-name">List name</label>
+        <input id="list-name" type="text" value={draft.name} onChange={(e) => onChange({ ...draft, name: e.target.value })} />
+        <label htmlFor="delimiter">Columns are separated by</label>
+        <select id="delimiter" value={table.delimiter} onChange={(e) => changeDelimiter(e.target.value as Delimiter)}>
+          {DELIMITERS.map((d) => (
+            <option key={d} value={d}>
+              {DELIMITER_LABELS[d]}
+            </option>
+          ))}
+        </select>
+        <DefaultZonePicker value={draft.defaultTimeZone} onChange={(defaultTimeZone) => onChange({ ...draft, defaultTimeZone })} />
+      </details>
+      <StepFooter
+        back={{ onClick: onBack, label: "Cancel" }}
+        next={{
+          label: `Next: Check ${table.rows.length.toLocaleString("en-US")} ${table.rows.length === 1 ? "row" : "rows"}`,
+          onClick: () => void onPreview(draft),
+          ...(mapping.email === undefined ? { blocked: "Choose the column with email addresses first." } : badZone ? { blocked: "The default time zone under Details isn't one Striker knows: pick one from the list or clear it." } : {}),
+        }}
+      />
     </section>
   );
-}
-
-type Filter = "all" | "ready" | "warned" | "rejected" | "excluded" | "prior" | "updated" | "other" | "company";
-
-function matches(r: PreviewRow, f: Filter): boolean {
-  switch (f) {
-    case "all":
-      return true;
-    case "ready":
-      return r.verdict.ok && r.verdict.contact.warnings.length === 0;
-    case "warned":
-      return r.verdict.ok && r.verdict.contact.warnings.length > 0;
-    case "rejected":
-      return !r.verdict.ok;
-    case "updated":
-      return !!r.update?.changes.length;
-    case "excluded":
-      return r.sheet?.excluded === true;
-    case "prior":
-      return !r.sheet?.excluded && r.sheet?.prior !== undefined;
-    case "other":
-      return r.otherLists.length > 0;
-    case "company":
-      return r.company !== undefined;
-  }
 }
 
 type Check = { kind: "checking"; checked: number; total: number } | { kind: "finished"; outcome: SheetCheckOutcome };
@@ -363,18 +407,52 @@ function SheetCheckStatus({ check, onRetry }: { check: Check | null; onRetry: ()
   );
 }
 
+/** One row that needs a fix, with the fix right there (UX redesign §4). */
+function FixRowItem({ r, onFix }: { r: PreviewRow; onFix: (row: number, field: RowFix["field"], value: string) => Promise<void> }) {
+  const field = fixFor(r);
+  const [value, setValue] = useState(field === "email" ? (r.input.email ?? "").trim() : "");
+  const why = !r.verdict.ok ? rejectMessage(r.verdict.reject, r.input.email ?? "") : "No first name.";
+  const label = field === "email" ? `Email for row ${r.row}` : `First name for row ${r.row}`;
+  return (
+    <li>
+      <span className="muted">Row {r.row}</span> <strong className="wrap">{r.input.email?.trim() || "(no email)"}</strong> <span className="warning">{why}</span>
+      {field ? (
+        <form
+          className="hstack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value.trim()) void onFix(r.row, field, value);
+          }}
+        >
+          <label htmlFor={`fix-${r.row}`} className="sr-only">
+            {label}
+          </label>
+          <input id={`fix-${r.row}`} type="text" placeholder={field === "email" ? "name@company.com" : "First name"} value={value} onChange={(e) => setValue(e.target.value)} />
+          <button type="submit" className="sm">
+            Save
+          </button>
+          {field === "firstName" && <span className="muted small">or leave it: the email starts with “Hello,”.</span>}
+        </form>
+      ) : (
+        <span className="muted"> Won't be imported.</span>
+      )}
+    </li>
+  );
+}
+
 function PreviewStep({
   draft,
   preview: base,
   onBack,
+  onFix,
   onImport,
 }: {
   draft: Draft;
   preview: Preview;
   onBack: () => void;
+  onFix: (row: number, field: RowFix["field"], value: string) => Promise<void>;
   onImport: (preview: Preview, outcome: SheetCheckOutcome | null) => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState(false);
   const emails = useMemo(() => contactsToImport(base).map((c) => c.email), [base]);
@@ -385,29 +463,23 @@ function PreviewStep({
   const outcome = check?.kind === "finished" ? check.outcome : null;
   const preview = useMemo(() => (outcome ? withSheetResults(base, outcome.matches) : base), [base, outcome]);
   const c = preview.counts;
-  const rows = useMemo(() => preview.rows.filter((r) => matches(r, filter)), [preview, filter]);
-  const chips: [Filter, string, number][] = [
-    ["all", "All", c.total],
-    ["ready", "Ready", c.ready],
-    ["warned", "With warnings", c.warned],
-    ["rejected", "Rejected", c.rejected],
-    ["excluded", "Do-not-contact", c.excluded],
-    ["prior", "Already contacted", c.prior],
-    ["updated", "Will be updated", c.updated],
-    ["other", "Already saved", c.inOtherLists],
-    ["company", "Same company", c.sameCompany],
-  ];
   const importable = c.ready + c.warned;
   const fresh = importable - c.updated - c.unchanged;
   const updates = preview.rows.filter((r) => r.update?.changes.length);
+  const fixes = preview.rows.filter((r) => !r.verdict.ok || fixFor(r) !== null);
   const checking = check?.kind === "checking";
   const ctx = useZoneContext();
+  const into = draft.name.trim() || "Contacts";
   return (
     <section aria-labelledby="preview-h">
-      <h2 id="preview-h">Preview</h2>
+      <h2 id="preview-h">Check</h2>
+      <ImportSteps at={2} />
+      <p>{fixes.length ? "Fix the rows marked below, or import without them." : "Everything looks right: import when you're ready."}</p>
       <p className="status-line">
-        {c.ready} ready · {c.warned} with warnings · {c.rejected} rejected
-        {outcome && outcome.checked.size > 0 && ` · ${c.excluded} on your do-not-contact list · ${c.prior} already contacted`}
+        {importable} ready
+        {fixes.length > 0 && ` · ${fixes.length} need a fix`}
+        {c.updated > 0 && ` · ${c.updated} ${c.updated === 1 ? "contact" : "contacts"} will be updated`}
+        {outcome && outcome.checked.size > 0 && (c.excluded > 0 || c.prior > 0) && ` · ${c.excluded} on your do-not-contact list · ${c.prior} already contacted`}
       </p>
       {c.updated > 0 && (
         <div className="notice" role="note" aria-label="Updates">
@@ -423,54 +495,45 @@ function PreviewStep({
               </li>
             ))}
           </ul>
-          {updates.length > 5 && (
-            <button type="button" className="link" onClick={() => (setFilter("updated"), setShown(PAGE))}>
-              Show all {updates.length}
-            </button>
-          )}
+          {updates.length > 5 && <p className="muted">and {updates.length - 5} more (see Details).</p>}
         </div>
       )}
-      <p className="muted">A valid format doesn't prove the mailbox exists. Striker imports addresses exactly as written and never corrects them.</p>
       <SheetCheckStatus check={check} onRetry={() => void run()} />
-      {(c.excluded > 0 || c.prior > 0) && (
-        <p className="muted">People on your do-not-contact list are imported but can't be selected. People already contacted are imported unselected.</p>
+      {(c.excluded > 0 || c.prior > 0) && <p className="muted">People on your do-not-contact list are imported but can't be selected. People already contacted are imported unselected.</p>}
+      {fixes.length > 0 && (
+        <ul className="fix-rows" aria-label="Rows that need a fix">
+          {fixes.slice(0, shown).map((r) => (
+            <FixRowItem key={`${r.row}-${r.input.email ?? ""}-${r.input.firstName ?? ""}`} r={r} onFix={onFix} />
+          ))}
+        </ul>
       )}
-      <div className="chips" role="group" aria-label="Show">
-        {chips.map(([f, label, n]) => (
-          <button key={f} type="button" aria-pressed={filter === f} onClick={() => (setFilter(f), setShown(PAGE))}>
-            {label} ({n})
+      <details>
+        <summary>Details</summary>
+        <ZoneSummary rows={preview.rows} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
+        <PreviewTable rows={preview.rows.slice(0, shown)} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
+        {preview.rows.length > shown && (
+          <button type="button" onClick={() => setShown(shown + PAGE)}>
+            Show more ({preview.rows.length - shown} left)
           </button>
-        ))}
-      </div>
-      <ZoneSummary rows={preview.rows} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
-      <PreviewTable rows={rows.slice(0, shown)} defaultZone={ianaZone(draft.defaultTimeZone) ?? undefined} ctx={ctx} />
-      {rows.length > shown && (
-        <button type="button" onClick={() => setShown(shown + PAGE)}>
-          Show more ({rows.length - shown} left)
-        </button>
-      )}
-      <div>
-        <button type="button" onClick={onBack}>
-          Back
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || checking || importable === 0}
-          onClick={async () => {
+        )}
+      </details>
+      <StepFooter
+        back={{ onClick: onBack }}
+        next={{
+          label: c.updated + c.unchanged > 0 ? `Next: Import ${fresh}, update ${c.updated + c.unchanged}` : `Next: Import ${importable} ${importable === 1 ? "contact" : "contacts"}`,
+          busy: busy || checking,
+          onClick: async () => {
             setBusy(true);
             try {
               await onImport(preview, outcome);
             } finally {
               setBusy(false);
             }
-          }}
-        >
-          {c.updated + c.unchanged > 0
-            ? `Import ${fresh} new and update ${c.updated + c.unchanged} into "${draft.name.trim() || "Contacts"}"`
-            : `Import ${importable} ${importable === 1 ? "contact" : "contacts"} into "${draft.name.trim() || "Contacts"}"`}
-        </button>
-      </div>
+          },
+          ...(importable === 0 ? { blocked: "No row can be imported yet: fix the rows marked above." } : {}),
+        }}
+      />
+      <p className="muted small">Into the list “{into}”.</p>
     </section>
   );
 }
@@ -589,20 +652,13 @@ function Done({ result, rejected, onHome, onOpen }: { result: ImportResult; reje
   const n = (k: number) => `${k} ${k === 1 ? "contact" : "contacts"}`;
   return (
     <section aria-labelledby="done-h">
-      <h2 id="done-h">Imported</h2>
+      <h2 id="done-h">Done</h2>
+      <ImportSteps at={4} />
       <p className="status" role="status">
         {updated ? `${n(added)} added and ${n(updated)} updated in "${list.name}".` : `${n(added)} imported into "${list.name}".`}
         {emptied.length > 0 && ` "${emptied.join('", "')}" had only these contacts, so it was replaced by this list.`}
         {list.counts.rejected > 0 && ` ${list.counts.rejected} rejected rows were not imported.`}
       </p>
-      {rejected.length > 1 && (
-        <>
-          <p>Fix the rejected rows in a spreadsheet and import them as a new list.</p>
-          <button type="button" onClick={() => downloadCsv(rejected, `${list.name} - rejected rows.csv`)}>
-            Download rejected rows (CSV)
-          </button>
-        </>
-      )}
       <div className="hstack" style={{ marginTop: 12 }}>
         <StartCampaignButton listId={list.id} />
         <button type="button" onClick={onOpen}>
@@ -612,6 +668,15 @@ function Done({ result, rejected, onHome, onOpen }: { result: ImportResult; reje
           All lists
         </button>
       </div>
+      {rejected.length > 1 && (
+        <details>
+          <summary>Details</summary>
+          <p>Fix the rejected rows in a spreadsheet and import them as a new list.</p>
+          <button type="button" onClick={() => downloadCsv(rejected, `${list.name} - rejected rows.csv`)}>
+            Download rejected rows (CSV)
+          </button>
+        </details>
+      )}
     </section>
   );
 }

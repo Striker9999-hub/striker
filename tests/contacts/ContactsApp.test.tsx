@@ -45,24 +45,21 @@ describe("contacts page", () => {
 
     // Email detected from the values; Name → Full name; Phone ignored.
     expect((screen.getByLabelText("Field for column Reach at") as HTMLSelectElement).value).toBe("email");
-    expect(screen.getByText("detected from the values")).toBeTruthy();
+    expect(screen.getByText(/found from the values/)).toBeTruthy();
     expect((screen.getByLabelText("Field for column Name") as HTMLSelectElement).value).toBe("fullName");
     expect((screen.getByLabelText("Field for column Phone") as HTMLSelectElement).value).toBe("");
     expect((screen.getByLabelText("List name") as HTMLInputElement).value).toBe("Fintech CTOs");
     expect(screen.getByText(/doesn't split them/)).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText("3 ready · 1 with warnings · 1 rejected")).toBeTruthy();
-    expect(screen.getByText(/never corrects them/)).toBeTruthy();
-    expect(screen.getByText('"not-an-email" isn\'t a valid email format.')).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    expect(await screen.findByText(/^4 ready · 1 need a fix/)).toBeTruthy();
+    expect(screen.getAllByText('"not-an-email" isn\'t a valid email format.').length).toBeGreaterThan(0);
     expect(screen.getByText("Shared mailbox, not a person.")).toBeTruthy();
     expect(screen.getAllByText("2 contacts at acme.com.")).toHaveLength(2);
 
-    await user.click(screen.getByRole("button", { name: "Rejected (1)" }));
-    const rows = within(screen.getAllByRole("table").at(-1)!).getAllByRole("row");
-    expect(rows).toHaveLength(2); // header + the rejected row
+    expect(within(screen.getByRole("list", { name: "Rows that need a fix" })).getAllByRole("listitem")).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: 'Import 4 contacts into "Fintech CTOs"' }));
+    await user.click(screen.getByRole("button", { name: /^Next: Import 4/ }));
     expect(await screen.findByText(/4 contacts imported into "Fintech CTOs"\. 1 rejected rows were not imported\./)).toBeTruthy();
 
     const [list] = await loadLists();
@@ -83,9 +80,9 @@ describe("contacts page", () => {
     const open = vi.spyOn(browser.tabs, "create");
     const user = userEvent.setup();
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    await user.click(await screen.findByRole("button", { name: 'Import 4 contacts into "Fintech CTOs"' }));
-    const card = (await screen.findByRole("heading", { name: "Imported" })).closest("section")!;
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next: Import 4/ }));
+    const card = (await screen.findByRole("heading", { name: "Done" })).closest("section")!;
     const start = within(card).getByRole("button", { name: "Start a campaign with this list" });
     // One primary button: the next step. The others are secondary.
     expect(card.querySelectorAll("button.primary, button.accent")).toHaveLength(1);
@@ -129,8 +126,8 @@ describe("contacts page", () => {
     URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    await user.click(await screen.findByRole("button", { name: /^Import 4 contacts/ }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next: Import 4/ }));
     await user.click(await screen.findByRole("button", { name: "Download rejected rows (CSV)" }));
     expect(click).toHaveBeenCalledOnce();
     const text = await created[0]!.text();
@@ -141,19 +138,40 @@ describe("contacts page", () => {
   it("requires an Email column before previewing, and remembers the mapping for the same headers", async () => {
     const user = userEvent.setup();
     await choose(user, csvFile("Who,Where\nAnn,Acme\n"));
-    expect(screen.getByText("Choose the column that holds email addresses.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Choose the column with email addresses.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    expect(screen.queryByRole("heading", { name: "Check" })).toBeNull();
+    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
     cleanup();
 
     // Re-map by hand once; the next file with the same headers reuses it.
     await choose(user, csvFile("Who,Where,Contact Info\nAnn,Acme,ann@acme.com\n", "a.csv"));
     await user.selectOptions(screen.getByLabelText("Field for column Where"), "company");
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    await user.click(await screen.findByRole("button", { name: /^Import 1 contact into/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next: Import 1/ }));
+    await screen.findByRole("heading", { name: "Done" });
     cleanup();
     await choose(user, csvFile("who,WHERE,contact info\nBob,Beta,bob@beta.io\n", "b.csv"));
     expect((screen.getByLabelText("Field for column WHERE") as HTMLSelectElement).value).toBe("company");
+  });
+
+  it("fixes a bad email and a missing first name right in the Check step", async () => {
+    const user = userEvent.setup();
+    await choose(user, csvFile("Email,First name,Company\nnot-an-email,Ann,Acme\nbob@beta.io,,Beta\n", "fix.csv"));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    expect(await screen.findByText(/^1 ready · 2 need a fix/)).toBeTruthy();
+    const email = screen.getByLabelText("Email for row 2");
+    await user.clear(email);
+    await user.type(email, "ann@acme.com{Enter}");
+    await user.type(await screen.findByLabelText("First name for row 3"), "Bob{Enter}");
+    expect(await screen.findByText("Everything looks right: import when you're ready.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Next: Import 2/ }));
+    await screen.findByRole("heading", { name: "Done" });
+    const [list] = await loadLists();
+    expect((await loadContacts(list!.id)).map((c) => [c.email, c.firstName])).toEqual([
+      ["ann@acme.com", "Ann"],
+      ["bob@beta.io", "Bob"],
+    ]);
   });
 
   it("re-reads with another separator", async () => {
@@ -174,11 +192,11 @@ describe("contacts page", () => {
   it("shows a storage-full message and keeps the preview", async () => {
     const user = userEvent.setup();
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     vi.spyOn(browser.storage.local, "set").mockRejectedValueOnce(new Error("QUOTA_BYTES quota exceeded"));
-    await user.click(await screen.findByRole("button", { name: /^Import 4 contacts/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next: Import 4/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/storage for Striker is full/);
-    expect(screen.getByRole("heading", { name: "Preview" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Check" })).toBeTruthy();
     expect(await loadLists()).toEqual([]);
   });
 
@@ -226,10 +244,10 @@ describe("contacts page", () => {
   it("says the Sheet wasn't checked when no sender is connected, and still imports", async () => {
     const user = userEvent.setup();
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     expect(await screen.findByText(/Connect your sender in Settings/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Import 4/ }));
+    await screen.findByRole("heading", { name: "Done" });
     expect((await loadLists())[0]!.sheetCheck).toEqual({ state: "never", checked: 0 });
   });
 
@@ -248,15 +266,15 @@ describe("contacts page", () => {
       },
     ]);
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     expect(await screen.findByText("Checked against your Sheet: do-not-contact list and earlier emails.")).toBeTruthy();
     // Only the valid addresses go to the user's own sender.
     expect(t.calls.map((c) => c.body!.payload)).toEqual([{ emails: ["ann@acme.com", "bob@acme.com", "info@beta.io", "di@delta.net"] }]);
     expect(screen.getByText(/1 on your do-not-contact list · 1 already contacted/)).toBeTruthy();
     expect(screen.getByText("Already emailed on 1 Dec.")).toBeTruthy();
     expect(screen.getByText("On your do-not-contact list.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Import 4/ }));
+    await screen.findByRole("heading", { name: "Done" });
 
     const [list] = await loadLists();
     expect(list!.sheetCheck).toMatchObject({ state: "done", checked: 4 });
@@ -273,7 +291,7 @@ describe("contacts page", () => {
     await connectSender({ code: CODE });
     fakeTransport([{ ok: false, error: "internal_error" }, { ok: true, data: { matches: [] } }]);
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     expect(await screen.findByText(/Couldn't check these contacts against your Sheet/)).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/Something went wrong in your sender/);
     await user.click(screen.getByRole("button", { name: "Check again" }));
@@ -285,10 +303,10 @@ describe("contacts page", () => {
     await connectSender({ code: CODE });
     fakeTransport([{ ok: false, error: "unknown_action" }]);
     await choose(user);
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     expect(await screen.findByText(/older than 1\.3\.0/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Import 4 contacts/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Import 4/ }));
+    await screen.findByRole("heading", { name: "Done" });
     expect((await loadLists())[0]!.sheetCheck.state).toBe("unsupported");
   });
 
@@ -324,15 +342,15 @@ describe("contacts page", () => {
     await connectSender({ code: CODE });
     const t = fakeTransport([{ ok: true, data: { matches: [] } }]);
     await choose(user, csvFile("Email,Name,Company\nAnn Lee <Ann@Acme.com>,,Acme\nmailto:Bob@Gmail.com,Bob Stone,Acme\n", "forms.csv"));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText(/^2 ready · 0 with warnings · 0 rejected/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    expect(await screen.findByText(/^2 ready/)).toBeTruthy();
     expect(screen.getByText('Address taken from "Ann Lee <Ann@Acme.com>".')).toBeTruthy();
     expect(screen.getByText("Personal address.")).toBeTruthy();
     await screen.findByText(/^Checked against your Sheet/);
     // The Sheet check compares case-insensitively.
     expect(t.calls.at(-1)!.body!.payload).toEqual({ emails: ["ann@acme.com", "bob@gmail.com"] });
-    await user.click(screen.getByRole("button", { name: /^Import 2 contacts/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Import 2/ }));
+    await screen.findByRole("heading", { name: "Done" });
     const [list] = await loadLists();
     expect((await loadContacts(list!.id)).map((c) => [c.emailRaw, c.fullName, c.emailCell])).toEqual([
       ["Ann@Acme.com", "Ann Lee", "Ann Lee <Ann@Acme.com>"],
@@ -360,10 +378,12 @@ describe("contacts page", () => {
     const picker = screen.getByLabelText("Default time zone for this list");
     await user.type(picker, "Mars/Olympus");
     expect(screen.getByText("Choose a time zone from the list, like Europe/Berlin.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    expect(screen.queryByRole("heading", { name: "Check" })).toBeNull();
+    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
     await user.clear(picker);
     await user.type(picker, "America/New_York");
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
 
     expect(await screen.findByText("Mon–Fri 09:00–17:00 Berlin")).toBeTruthy();
     expect(screen.getByText("Mon–Fri 09:00–17:00 Chicago")).toBeTruthy();
@@ -375,8 +395,8 @@ describe("contacts page", () => {
     expect(screen.getByText(/^Time zones: 3 from their own columns · 2 on the list default \(New York\) · 1 with a location/)).toBeTruthy();
     expect(screen.getByText(/"Texas" spans more than one time zone/)).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: /^Import 5 contacts/ }));
-    await screen.findByRole("heading", { name: "Imported" });
+    await user.click(screen.getByRole("button", { name: /^Next: Import 5/ }));
+    await screen.findByRole("heading", { name: "Done" });
     const [list] = await loadLists();
     expect(list!.defaultTimeZone).toBe("America/New_York");
     expect((await loadContacts(list!.id)).map((c) => [c.email, c.timeZone, c.timeZoneSource])).toEqual([
@@ -391,7 +411,7 @@ describe("contacts page", () => {
   it("names the Sheet fallback when no list default is chosen", async () => {
     const user = userEvent.setup();
     await choose(user, csvFile("Email,Name,Company\nann@acme.com,Ann,Acme\n", "plain.csv"));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     expect(await screen.findByText("Sheet fallback")).toBeTruthy();
     expect(screen.getByText(/on the Sheet fallback \(the Sheet's time zone\)/)).toBeTruthy();
   });
