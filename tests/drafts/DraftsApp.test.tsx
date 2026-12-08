@@ -132,7 +132,7 @@ describe("Review (§9, D12)", () => {
     expect(ann().textContent).toContain("Streams telemetry through Kafka.");
     expect(ann().textContent).toContain("“We stream telemetry through Kafka.”");
     expect(within(ann()).getByRole("link", { name: "https://acme.example/eng" })).toBeTruthy();
-    expect(ann().textContent).toContain("Your experience: At Luxoft: Built a streaming platform on Kafka");
+    expect(ann().textContent).toContain("Your experience: Achievement: Built a streaming platform on Kafka at Luxoft");
     expect(ann().textContent).toContain("Unknown: hiring status");
   });
 

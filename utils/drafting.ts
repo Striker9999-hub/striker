@@ -24,6 +24,7 @@ import type { ModelTier } from "./gemini";
 import { DRAFT_CONTACTS_PER_REQUEST, REQUEST_SPACING_MS, type CountedKind } from "./geminiUsage";
 import { OPPORTUNITY_TYPES, REMOTE_OPTIONS, SENIORITIES, linksInText, type Preferences } from "./preferences";
 import { normalizeForQuote, type Profile } from "./profile";
+import { aboutItems, type AboutYou } from "./aboutYou";
 import type { CompanyResearch } from "./researchStore";
 import { numbersIn, type RequestCounts, type RequestReason, type RequestTiming, type StopReason } from "./researchSummary";
 import { looksLikeClosing, looksLikeGreeting, type SampleEmail } from "./sampleEmail";
@@ -113,7 +114,8 @@ export const DRAFT_SCHEMA = {
 } as const;
 
 export interface DraftContext {
-  profile: Profile;
+  /** The only facts about the sender the Writer gets (About you). */
+  about: Pick<AboutYou, "role" | "years" | "achievements">;
   prefs: Preferences;
   sample: SampleEmail & { words?: number; paragraphs?: number; avgSentenceWords?: number };
   records: Readonly<Record<string, CompanyResearch | null>>;
@@ -127,7 +129,7 @@ const isOpening = (f: EvidenceFact) => f.kind === "opening" && f.label === "conf
 
 /** The prompt for one request; returns the ids it used for each contact. */
 export function draftPrompt(drafts: readonly Draft[], ctx: DraftContext): { prompt: string; facts: Map<string, EvidenceFact[]>; items: EvidenceItem[] } {
-  const items = profileItems(ctx.profile);
+  const items = aboutItems(ctx.about);
   const companies = [...new Map(drafts.map((d) => [d.company.key, d.company])).values()];
   const facts = new Map<string, EvidenceFact[]>();
   const blocks = companies.map((c, i) => {
@@ -153,7 +155,7 @@ export function draftPrompt(drafts: readonly Draft[], ctx: DraftContext): { prom
     "SENDER",
     ...sender,
     "",
-    "PROFILE ITEMS",
+    "ABOUT THE SENDER (the only facts about the sender you may use)",
     ...items.map((it) => `[${it.id}] ${strip(it.text)}`),
     "",
     "STYLE",

@@ -82,7 +82,7 @@ describe("profile drafts and confirmation", () => {
 
 describe("sample, preferences, consent and readiness", () => {
   it("round-trips and reports readiness", async () => {
-    expect(await loadReadiness()).toEqual({ profile: false, sample: false, preferences: false, ready: false, template: false, draftWaiting: false });
+    expect(await loadReadiness()).toEqual({ about: false, profile: false, sample: false, preferences: false, ready: false, template: false, draftWaiting: false });
     await saveSample(SAMPLE, NOW);
     expect(await loadSample()).toEqual({ ...SAMPLE, savedAt: NOW.toISOString() });
     await savePreferences(PREFS, NOW);
@@ -90,7 +90,10 @@ describe("sample, preferences, consent and readiness", () => {
     await saveDraft(profile("Jane"), { source: "pdf", flagged: 0 }, NOW);
     expect(await loadReadiness()).toMatchObject({ profile: false, ready: false, draftWaiting: true });
     await confirmProfile(profile("Jane"), NOW);
-    expect(await loadReadiness()).toEqual({ profile: true, sample: true, preferences: true, ready: true, template: false, draftWaiting: false });
+    // Ready = About you (here filled from the resume when it has a role and an achievement) and your name and signature.
+    const r = await loadReadiness();
+    expect(r).toMatchObject({ profile: true, sample: true, preferences: true, template: false, draftWaiting: false });
+    expect(r.ready).toBe(r.about);
     await saveTemplate({ subject: "Hello from a {job_title} fan", body: "Hi {first_name},\n\nI like {company}.\n\nBest regards,", fallbacks: { first_name: { mode: "text", text: "there" } } }, NOW);
     expect(await loadTemplate()).toMatchObject({ subject: "Hello from a {job_title} fan", savedAt: NOW.toISOString() });
     expect((await loadReadiness()).template).toBe(true);

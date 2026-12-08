@@ -8,6 +8,7 @@
  * ignored, never trusted. "Delete all data" clears all of it.
  */
 import { openApp, ROUTES } from "./appNav";
+import { aboutFromProfile, restoreAbout, type AboutYou } from "./aboutYou";
 import { validateProfile, type Profile } from "./profile";
 import { restorePreferences, type Preferences } from "./preferences";
 import type { ResumeSource } from "./resumeText";
@@ -21,7 +22,7 @@ export async function openProfilePage(section?: ProfileSection): Promise<void> {
   await openApp(section ? `${ROUTES.profile}/${section}` : ROUTES.profile);
 }
 
-const KEYS = { profile: "profile", sample: "sampleEmail", template: "emailTemplate", preferences: "preferences", consent: "profileConsent" } as const;
+const KEYS = { profile: "profile", sample: "sampleEmail", template: "emailTemplate", preferences: "preferences", consent: "profileConsent", about: "aboutYou" } as const;
 
 export interface ConfirmedProfile extends Profile {
   confirmedAt: string;
@@ -160,11 +161,36 @@ export async function saveConsent(now = new Date()): Promise<void> {
   await browser.storage.local.set({ [KEYS.consent]: { at: now.toISOString() } });
 }
 
+// ---------------------------------------------------------------------------
+// About you (UX redesign §10.1): the only facts about the sender the Writer uses.
+
+export async function loadAboutYou(): Promise<AboutYou | null> {
+  return restoreAbout((await browser.storage.local.get(KEYS.about))[KEYS.about]);
+}
+
+export async function saveAboutYou(about: Omit<AboutYou, "savedAt">, now = new Date()): Promise<AboutYou> {
+  const saved: AboutYou = { ...about, savedAt: now.toISOString() };
+  await browser.storage.local.set({ [KEYS.about]: saved });
+  return saved;
+}
+
+/** What the Writer uses: the saved About you, else one filled from the confirmed resume (when it has a role and an achievement). */
+export async function loadAboutForWriter(now = new Date()): Promise<Pick<AboutYou, "role" | "years" | "achievements"> | null> {
+  const saved = await loadAboutYou();
+  if (saved) return saved;
+  const profile = await loadConfirmedProfile();
+  if (!profile) return null;
+  const derived = aboutFromProfile(profile, now);
+  return derived.role && derived.achievements.length ? derived : null;
+}
+
 export interface Readiness {
+  /** About you is saved or can be filled from the resume: AI personal lines may start. */
+  about: boolean;
   profile: boolean;
   sample: boolean;
   preferences: boolean;
-  /** All three: drafting (M6) may start. */
+  /** About you and your name and signature (preferences): AI writing may start. The sample email is optional. */
   ready: boolean;
   /** A template is saved (optional: needed for contacts whose research is weak, FR30). */
   template: boolean;
@@ -173,9 +199,9 @@ export interface Readiness {
 }
 
 export async function loadReadiness(): Promise<Readiness> {
-  const [state, sample, preferences, template] = await Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate()]);
-  const r = { profile: !!state.confirmed, sample: !!sample, preferences: !!preferences };
-  return { ...r, ready: r.profile && r.sample && r.preferences, template: !!template, draftWaiting: !!state.draft };
+  const [state, sample, preferences, template, about] = await Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate(), loadAboutForWriter()]);
+  const r = { about: !!about, profile: !!state.confirmed, sample: !!sample, preferences: !!preferences };
+  return { ...r, ready: r.about && r.preferences, template: !!template, draftWaiting: !!state.draft };
 }
 
 /** Storage keys this module owns, for docs and tests. */

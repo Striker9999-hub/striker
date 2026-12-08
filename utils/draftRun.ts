@@ -6,7 +6,7 @@
  */
 import { draftContacts, draftPersonalLines, type DraftContext } from "./drafting";
 import { loadBatch, templateDraft, updateBatchDraft, type Draft, type DraftBatch } from "./draftStore";
-import { loadConfirmedProfile, loadPreferences, loadSample, loadTemplate } from "./profileStore";
+import { loadAboutForWriter, loadPreferences, loadSample, loadTemplate } from "./profileStore";
 import { loadResearch, type CompanyResearch } from "./researchStore";
 import type { RequestCounts, RequestTiming, StopReason } from "./researchSummary";
 import { analyzeSample } from "./sampleEmail";
@@ -21,15 +21,20 @@ export interface DraftRunResult {
   timings: RequestTiming[];
 }
 
+/** The style used when no sample email is saved. */
+const DEFAULT_SAMPLE = { text: "", greeting: "Hi {first_name},", closing: "Best,", callToAction: "", tone: "friendly" as const, savedAt: "" };
+
 /** What AI drafting needs; `missing` names what the user still has to set up. */
 export async function loadDraftContext(companyKeys: readonly string[], now = new Date()): Promise<{ ctx: DraftContext | null; missing: string[] }> {
-  const [profile, prefs, sample] = await Promise.all([loadConfirmedProfile(), loadPreferences(), loadSample()]);
-  const missing = [!profile && "a confirmed profile", !sample && "a sample email", !prefs && "your preferences"].filter((m): m is string => !!m);
-  if (!profile || !prefs || !sample) return { ctx: null, missing };
+  const [about, prefs, saved] = await Promise.all([loadAboutForWriter(now), loadPreferences(), loadSample()]);
+  const missing = [!about && "About you", !prefs && "your name and signature"].filter((m): m is string => !!m);
+  if (!about || !prefs) return { ctx: null, missing };
+  // The sample email is optional (UX redesign §10.1): without one, a plain friendly style.
+  const sample = saved ?? DEFAULT_SAMPLE;
   const records: Record<string, CompanyResearch | null> = {};
   for (const k of new Set(companyKeys)) records[k] = await loadResearch(k);
   const shape = analyzeSample(sample.text);
-  return { ctx: { profile, prefs, sample: { ...sample, words: shape.words, paragraphs: shape.paragraphs, avgSentenceWords: shape.avgSentenceWords }, records, now }, missing };
+  return { ctx: { about, prefs, sample: { ...sample, words: shape.words, paragraphs: shape.paragraphs, avgSentenceWords: shape.avgSentenceWords }, records, now }, missing };
 }
 
 /** AI drafts still to write: never drafted, or failed before. */
@@ -53,7 +58,7 @@ export async function runDrafting(key: string, batchId: string, opts: { cancelle
   const pending = only ? batch.drafts.filter((d) => d.mode === "ai" && only.has(d.id)) : toDraft(batch);
   if (pending.length === 0) return result;
   const { ctx, missing } = await loadDraftContext(pending.map((d) => d.company.key));
-  if (!ctx) return { ...result, stopped: "error", message: `AI drafts need ${missing.join(", ")} on the Profile page.`, notDone: pending.length };
+  if (!ctx) return { ...result, stopped: "error", message: `AI drafts need ${missing.join(" and ")} (Settings → Your email).`, notDone: pending.length };
   const out = await draftContacts(key, pending, ctx, {
     cancelled: opts.cancelled,
     onResult: async (id, outcome) => {
@@ -76,7 +81,7 @@ export async function runPersonalLines(key: string, batchId: string, opts: { can
   const result: DraftRunResult = { done: 0, failed: 0, notDone: 0, requests: {}, timings: [] };
   if (!batch) return result;
   const { ctx, missing } = await loadDraftContext(batch.drafts.map((d) => d.company.key));
-  if (!ctx) return { ...result, stopped: "error", message: `Personal lines need ${missing.join(", ")} on the Profile page.` };
+  if (!ctx) return { ...result, stopped: "error", message: `Personal lines need ${missing.join(" and ")} (Settings → Your email).` };
   const eligible = batch.drafts.filter((d) => wantsLine(d, ctx.records));
   const template = await loadTemplate();
   if (eligible.length === 0 || !template) return result;

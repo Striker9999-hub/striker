@@ -61,7 +61,7 @@ const RECORDS = {
   ]),
   "beta.example": rec("beta.example", [{ kind: "opening", text: "Hiring a backend engineer.", quote: "We're hiring a backend engineer.", url: "https://beta.example/jobs", label: "confirmed", origin: "research", publishedAt: "2026-11-30" }]),
 };
-const CTX: DraftContext = { profile: PROFILE, prefs: PREFS, sample: { ...SAMPLE, words: 80, paragraphs: 3, avgSentenceWords: 14 }, records: RECORDS, now: NOW };
+const CTX: DraftContext = { about: { role: "Senior Engineer", years: 3, achievements: ["Built a RAG platform serving 40 teams on Kafka at Luxoft"] }, prefs: PREFS, sample: { ...SAMPLE, words: 80, paragraphs: 3, avgSentenceWords: 14 }, records: RECORDS, now: NOW };
 
 let n = 0;
 const draft = (company: string, over: Partial<Draft> = {}): Draft => ({
@@ -82,7 +82,7 @@ const entry = (id: string, over: object = {}) => ({
   contact_id: id,
   subject: "Kafka telemetry at Acme",
   body: "I noticed you stream telemetry through Kafka. At Luxoft I built a RAG platform serving 40 teams on Kafka.\n\nWould you be open to a short chat?",
-  connections: [{ fact_id: "C1f2", profile_ids: ["j1h1", "s2"], why: "Kafka at scale" }],
+  connections: [{ fact_id: "C1f2", profile_ids: ["a1"], why: "Kafka at scale" }],
   relevance: "Leads engineering.",
   location_fit: "unknown",
   unknowns: ["hiring status"],
@@ -106,8 +106,8 @@ describe("what Gemini gets (§3, D5, D6, R5)", () => {
   it("sends profile ids, facts with ids and labels, the sample's shape and job titles, never names, emails or the sample text", () => {
     const d1 = draft("acme.example");
     const { prompt, facts, items } = draftPrompt([d1], CTX);
-    expect(items.map((i) => i.id)).toEqual(["h", "s1", "s2", "j1", "j1h1"]);
-    expect(prompt).toContain("[j1h1] At Luxoft: Built a RAG platform serving 40 teams");
+    expect(items.map((i) => i.id)).toEqual(["r", "y", "a1"]);
+    expect(prompt).toContain("[a1] Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft");
     expect(prompt).toContain("[C1f2] (technology, confirmed) Streams telemetry through Kafka.");
     expect(prompt).toContain("(opening, unknown) Hiring status unknown");
     expect(prompt).toContain(`${d1.id} at C1; job title: Engineering Manager`);
@@ -162,7 +162,7 @@ describe("checks on AI drafts (§4, D12)", () => {
 describe("draftContacts (§8, D10, D11)", () => {
   it("drafts up to 5 contacts per request, sorted by company, and assembles the email", async () => {
     const ds = [draft("beta.example"), ...Array.from({ length: 5 }, () => draft("acme.example"))];
-    const g = useFakeGemini([geminiReply({ drafts: ds.slice(1).map((d) => entry(d.id)) }), geminiReply({ drafts: [entry(ds[0]!.id, { connections: [{ fact_id: "C1f1", profile_ids: ["s1"], why: "" }], subject: "Backend work at Beta", body: "I'd love to help Beta.\n\nWould you be open to a short chat?" })] })]);
+    const g = useFakeGemini([geminiReply({ drafts: ds.slice(1).map((d) => entry(d.id)) }), geminiReply({ drafts: [entry(ds[0]!.id, { connections: [{ fact_id: "C1f1", profile_ids: ["a1"], why: "" }], subject: "Backend work at Beta", body: "I'd love to help Beta.\n\nWould you be open to a short chat?" })] })]);
     const results: Draft[] = [];
     const out = await draftContacts(KEY, ds, CTX, { onResult: (_, o) => void (o.ok && results.push(o.draft)) });
     expect(out).toMatchObject({ remaining: [], requests: { batch: 2 } });

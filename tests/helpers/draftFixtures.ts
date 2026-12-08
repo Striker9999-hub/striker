@@ -2,7 +2,7 @@
 import { saveNewList } from "@/utils/contacts";
 import type { ValidContact } from "@/utils/contactRules";
 import { validateProfile } from "@/utils/profile";
-import { confirmProfile, savePreferences, saveSample, saveTemplate } from "@/utils/profileStore";
+import { confirmProfile, saveAboutYou, savePreferences, saveSample, saveTemplate } from "@/utils/profileStore";
 import { saveOutcome } from "@/utils/researchStore";
 import { saveGeminiKey } from "@/utils/settings";
 
@@ -51,6 +51,7 @@ export async function seedDrafting(opts: { template?: boolean; key?: boolean } =
       "resume",
     ).profile,
   );
+  await saveAboutYou({ role: "Backend engineer", years: 6, achievements: ["Built a streaming platform on Kafka at Luxoft"] });
   await saveSample({ text: "Hi Anna,\n\nI build streaming systems and would love to learn about your team.\n\nWould you be open to a short chat?\n\nBest regards,\nJane", greeting: "Hi {first_name},", closing: "Best regards,", callToAction: "Would you be open to a short chat?", tone: "friendly" });
   await savePreferences({
     yourName: "Jane Doe",
@@ -81,7 +82,7 @@ export function acmeDraft(contactId: string, over: object = {}) {
     contact_id: contactId,
     subject: "Kafka telemetry at Acme",
     body: "I saw that Acme streams telemetry through Kafka. At Luxoft I built a streaming platform on Kafka.\n\nWould you be open to a short chat?",
-    connections: [{ fact_id: "C1f2", profile_ids: ["j1h1"], why: "Kafka streaming" }],
+    connections: [{ fact_id: "C1f2", profile_ids: ["a1"], why: "Kafka streaming" }],
     relevance: "Leads engineering.",
     location_fit: "unknown",
     unknowns: ["hiring status"],
