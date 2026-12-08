@@ -81,7 +81,7 @@ describe("SetupApp", () => {
     expect((await loadSendSettings()).dailySends).toBe(10);
     await click(user, "Next");
 
-    expect(screen.getByText(/Free-tier privacy notice/)).toBeTruthy();
+    expect(await screen.findByText(/Free-tier privacy notice/)).toBeTruthy();
     await click(user, "Next (or skip)");
 
     await click(user, "Send test email");
