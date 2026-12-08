@@ -198,7 +198,7 @@ describe("Research page", () => {
     await waitFor(() => expect(within(row("Acme Robotics")).getByText(/^Failed — try again · /)).toBeTruthy());
     expect((within(row("Acme Robotics")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
     await user.click(within(row("Acme Robotics")).getByText("Details"));
-    expect(within(row("Acme Robotics")).getByText(/Research failed: Couldn't summarise: Gemini didn't answer in time/)).toBeTruthy();
+    expect(within(row("Acme Robotics")).getByText(/Research failed: Couldn't summarise: Google Gemini didn't answer in time/)).toBeTruthy();
     expect(within(row("Acme Robotics")).queryByText(/Nothing found/)).toBeNull();
 
     const g = useFakeGemini([

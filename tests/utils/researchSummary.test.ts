@@ -207,7 +207,7 @@ describe("summariseCompanies", () => {
     const g = useFakeGemini([TIMEOUT, TIMEOUT]);
     const { out, results } = await run([input("a.com")]);
     expect(out).toMatchObject({ remaining: [], requests: { batch: 1, shorter: 1 } });
-    expect(results).toEqual([["a.com", { ok: false, kind: "timeout", message: "Gemini didn't answer in time. Try again." }]]);
+    expect(results).toEqual([["a.com", { ok: false, kind: "timeout", message: "Google Gemini didn't answer in time. Try again later." }]]);
     expect(g.left()).toBe(0);
   });
 

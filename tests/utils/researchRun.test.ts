@@ -149,7 +149,7 @@ describe("runResearch", () => {
     useFakeGemini([TIMEOUT, TIMEOUT]);
     const first = await runResearch(KEY, acme);
     expect(first).toMatchObject({ done: [], none: [], failed: ["acme.example"] });
-    expect(await loadResearch("acme.example")).toMatchObject({ status: "failed", note: "Couldn't summarise: Gemini didn't answer in time. Try again." });
+    expect(await loadResearch("acme.example")).toMatchObject({ status: "failed", note: "Couldn't summarise: Google Gemini didn't answer in time. Try again later." });
     expect((await keptPages("acme.example", "acme.example"))!.pages.map((p) => p.url)).toEqual(["https://acme.example/", "https://acme.example/about", "https://acme.example/careers"]);
 
     // Next try: no site access, no fetching, just Gemini.

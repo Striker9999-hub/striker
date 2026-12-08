@@ -98,7 +98,7 @@ export async function forgetLearnedLimit(): Promise<void> {
  * Records a daily-limit refusal: every request counted today before the
  * refused one was accepted. The latest refusal replaces an earlier one.
  */
-async function learnLimit(now: Date): Promise<void> {
+export async function learnLimit(now: Date): Promise<void> {
   const u = await loadUsage(now);
   const accepted = u.requests - 1;
   if (accepted >= 1) await browser.storage.local.set({ [LEARNED_KEY]: { accepted, day: u.day } });

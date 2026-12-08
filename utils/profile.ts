@@ -7,8 +7,8 @@
  * in their quote, so invented facts are flagged, never silently kept
  * (NFR01). Items the user adds or edits are their own and aren't checked.
  */
+import { routedGenerate } from "./ai/router";
 import type { GenerateKind } from "./gemini";
-import { countedGenerate } from "./geminiUsage";
 
 export type ItemOrigin = "resume" | "own";
 /** found: quote is in the resume; not_found: it isn't; numbers: the text has numbers its quote lacks. */
@@ -308,7 +308,7 @@ export type ExtractResult = { ok: true; profile: Profile; dropped: string[]; mod
 /** Sends the (already contact-stripped) text to Gemini and returns a checked draft profile. */
 export async function extractProfile(key: string, sentText: string): Promise<ExtractResult> {
   // Counts toward the shared daily counter (R8), without blocking on the budget.
-  const r = await countedGenerate("profile", { key, system: EXTRACTION_SYSTEM, prompt: extractionPrompt(sentText), schema: PROFILE_SCHEMA }, { enforceBudget: false });
+  const r = await routedGenerate("profile", { system: EXTRACTION_SYSTEM, prompt: extractionPrompt(sentText), schema: PROFILE_SCHEMA }, { enforceBudget: false, geminiKey: key });
   if (!r.ok) return r;
   const { profile, dropped } = validateProfile(r.json, "resume");
   const nothing = !profile.skills.length && !profile.experience.length && !profile.projects.length && !profile.achievements.length && !profile.education.length;

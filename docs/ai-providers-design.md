@@ -910,3 +910,24 @@ Checked against §17.1 on the providers' own pages (checked on
 - **Step 4:** the Writer gets the profile, and each such claim is checked
   against it: a claim whose terms aren't in the profile is flagged like
   an unsupported term.
+
+## 19. Step 3 notes (8 Dec 2026)
+
+- `utils/ai/router.ts` (`routeGenerate`, `routedGenerate`) now runs every
+  AI call in the app: research summaries (Reader), full drafts and
+  personal lines (Writer), résumé reading (treated as Writer: it sees the
+  profile). Order: "Use recommended" free providers (Gemini, Groq,
+  Cloudflare, Mistral, OpenRouter, the ones set up and on), then paid
+  providers the user turned on.
+- Changes from §16.1 found while wiring it in: a **timeout** and an
+  **unreadable** answer only move on to the next provider (no backoff, no
+  same-provider retry), because the research and drafting code already
+  retries those smaller, stricter or on Flash-Lite; a **per-minute limit**
+  skips the provider until it frees up (its Retry-After, else a minute)
+  instead of waiting, and when every provider is limited the caller waits
+  and retries as it did for Gemini. Gemini "auto" drops to Flash-Lite
+  only on a 503 overload.
+- Gemini calls still count toward the daily Gemini counter and budget; a
+  used-up budget skips Gemini so the next provider takes over.
+- The screens still ask for a Gemini key before starting research or
+  drafting; step 8 (Connect AI screen) lets any provider start them.

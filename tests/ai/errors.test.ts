@@ -55,7 +55,8 @@ describe("actions, messages and fix buttons", () => {
     expect(ERROR_ACTIONS.payment).toBe("disable");
     expect(ERROR_ACTIONS.quota_today).toBe("hold_today");
     expect(ERROR_ACTIONS.outage).toBe("backoff");
-    expect(ERROR_ACTIONS.timeout).toBe("backoff");
+    expect(ERROR_ACTIONS.timeout).toBe("next"); // the caller splits or shortens a timed-out request
+    expect(ERROR_ACTIONS.unreadable).toBe("next"); // the caller retries smaller or stricter
     expect(ERROR_ACTIONS.model_gone).toBe("switch_model");
   });
   it("every class has a plain message naming the provider (offline aside), never the reply", () => {

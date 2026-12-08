@@ -16,11 +16,12 @@
  *   `flash-lite` for retries after a timeout (D11). Every request counts
  *   toward the shared daily budget.
  */
+import { routedGenerate } from "./ai/router";
 import type { EmailFlag } from "./emailAssembly";
 import { aiText, fillGreeting } from "./emailAssembly";
 import type { Draft, EvidenceFact, EvidenceItem, AiDetails } from "./draftStore";
 import type { ModelTier } from "./gemini";
-import { countedGenerate, DRAFT_CONTACTS_PER_REQUEST, REQUEST_SPACING_MS, type CountedKind } from "./geminiUsage";
+import { DRAFT_CONTACTS_PER_REQUEST, REQUEST_SPACING_MS, type CountedKind } from "./geminiUsage";
 import { OPPORTUNITY_TYPES, REMOTE_OPTIONS, SENIORITIES, linksInText, type Preferences } from "./preferences";
 import { normalizeForQuote, type Profile } from "./profile";
 import type { CompanyResearch } from "./researchStore";
@@ -431,10 +432,10 @@ export async function draftContacts(
     draftTransport.lastAt = draftTransport.now().getTime();
     const built = draftPrompt(batch, ctx);
     const started = draftTransport.clock();
-    const r = await countedGenerate(
+    const r = await routedGenerate(
       "drafting",
-      { key, system: DRAFT_SYSTEM, prompt: built.prompt, schema: DRAFT_SCHEMA, maxOutputTokens: draftMaxTokens(batch.length), timeoutMs: draftTimeoutMs(batch.length), tier },
-      { now: draftTransport.now },
+      { system: DRAFT_SYSTEM, prompt: built.prompt, schema: DRAFT_SCHEMA, maxOutputTokens: draftMaxTokens(batch.length), timeoutMs: draftTimeoutMs(batch.length), tier },
+      { now: draftTransport.now, geminiKey: key },
     );
     const model = "model" in r && r.model ? r.model.replace(/^models\//, "") : undefined;
     if (model) {
@@ -550,10 +551,10 @@ export async function draftPersonalLines(
       if (draftTransport.lastAt && wait > 0) await draftTransport.sleep(wait);
       draftTransport.lastAt = draftTransport.now().getTime();
       const started = draftTransport.clock();
-      r = await countedGenerate(
+      r = await routedGenerate(
         "drafting",
-        { key, system: LINE_SYSTEM, prompt: built.prompt, schema: LINE_SCHEMA, maxOutputTokens: 512 + 256 * batch.length, timeoutMs: draftTimeoutMs(batch.length), tier },
-        { now: draftTransport.now },
+        { system: LINE_SYSTEM, prompt: built.prompt, schema: LINE_SCHEMA, maxOutputTokens: 512 + 256 * batch.length, timeoutMs: draftTimeoutMs(batch.length), tier },
+        { now: draftTransport.now, geminiKey: key },
       );
       const model = "model" in r && r.model ? r.model.replace(/^models\//, "") : undefined;
       if (model) {

@@ -22,14 +22,14 @@ describe("provider health", () => {
     expect(healthDot(h, NOW)).toBe("amber");
   });
 
-  it("outage and timeout back off 1, 5, 15, 60 minutes and a success clears it", () => {
+  it("an outage backs off 1, 5, 15, 60 minutes and a success clears it; a timeout leaves health alone", () => {
     let h = {};
     for (const m of [...BACKOFF_MINUTES, 60]) {
       h = afterFailure(h, { cls: "outage" }, NOW);
       expect((h as { backoff: { until: number } }).backoff.until).toBe(NOW + m * 60_000);
     }
     expect(afterSuccess(h)).toEqual({});
-    expect(afterFailure({}, { cls: "timeout" }, NOW).backoff?.step).toBe(0);
+    expect(afterFailure({}, { cls: "timeout" }, NOW)).toEqual({});
   });
 
   it("an unseen model change shows amber", () => {

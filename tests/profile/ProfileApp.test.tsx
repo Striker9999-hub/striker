@@ -168,7 +168,7 @@ describe("resume → confirmed profile", () => {
     await user.click(screen.getByRole("button", { name: "Use pasted text" }));
     await user.click(await screen.findByLabelText("I agree"));
     await user.click(screen.getByRole("button", { name: "Send to Gemini" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/free-tier limit/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/limiting requests right now/);
     expect(screen.getByLabelText("Text that will be sent")).toBeTruthy();
   });
 

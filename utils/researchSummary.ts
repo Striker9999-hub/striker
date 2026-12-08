@@ -10,7 +10,8 @@
  *   kind, date and basis, never by Gemini.
  * - Requests count toward the shared daily counter and stop at the budget.
  */
-import { countedGenerate, REQUEST_SPACING_MS, RESEARCH_PER_REQUEST, type CountedKind } from "./geminiUsage";
+import { routedGenerate } from "./ai/router";
+import { REQUEST_SPACING_MS, RESEARCH_PER_REQUEST, type CountedKind } from "./geminiUsage";
 import { normalizeForQuote } from "./profile";
 import { companyText, type SentPage } from "./siteReader";
 
@@ -386,10 +387,9 @@ export async function summariseCompanies(
     if (summaryTransport.lastAt && wait > 0) await summaryTransport.sleep(wait);
     summaryTransport.lastAt = summaryTransport.now().getTime();
     const started = summaryTransport.clock();
-    const r = await countedGenerate(
+    const r = await routedGenerate(
       "research",
       {
-        key,
         system: strict ? `${RESEARCH_SYSTEM}\n${STRICT_SYSTEM}` : RESEARCH_SYSTEM,
         prompt: researchPrompt(batch),
         schema: RESEARCH_SCHEMA,
@@ -397,7 +397,7 @@ export async function summariseCompanies(
         timeoutMs: researchTimeoutMs(batch.length),
         tier: "flash-lite",
       },
-      { now: summaryTransport.now },
+      { now: summaryTransport.now, geminiKey: key },
     );
     // Only requests that reached Gemini carry a model; refusals before
     // sending (budget, today's limit already reached, no key) don't count.

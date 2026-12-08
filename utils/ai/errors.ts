@@ -43,10 +43,12 @@ export const ERROR_ACTIONS: Record<AiErrorClass, AiAction> = {
   rate_limited: "wait_once",
   model_gone: "switch_model",
   outage: "backoff",
-  timeout: "backoff",
+  // A timeout usually means the request was too big for the time: the caller splits or shortens it, so only move on.
+  timeout: "next",
   blocked: "next",
   offline: "stop",
-  unreadable: "retry_then_next",
+  // The caller retries an unreadable answer smaller or stricter (single companies, strict prompt).
+  unreadable: "next",
 };
 
 export type FixKind = "check_key" | "open_billing" | "choose_model" | "allow_access" | "try_again";
@@ -74,19 +76,19 @@ export function errorMessage(cls: AiErrorClass, provider: string, extra: { host?
     case "quota_today":
       return `${provider}'s limit for today is used up. It's back tomorrow; other providers take over.`;
     case "rate_limited":
-      return `${provider} is limiting requests right now. Striker waits a moment, then moves on.`;
+      return `${provider} is limiting requests right now (its per-minute limit); other providers take over meanwhile.`;
     case "model_gone":
       return `${provider} no longer offers ${extra.model ?? "this model"}.`;
     case "outage":
       return `${provider} is having problems right now. Striker tries it again later; other providers take over.`;
     case "timeout":
-      return `${provider} was too slow, so another provider took this job.`;
+      return `${provider} didn't answer in time.`;
     case "blocked":
       return `The browser blocked replies from ${extra.host ?? provider} (an ad or privacy blocker or a network filter may be stopping it). Allow ${extra.host ?? "it"} there; other providers take over meanwhile.`;
     case "offline":
       return "You seem to be offline. Check your connection and try again.";
     case "unreadable":
-      return `${provider}'s answer couldn't be read, so another provider took over.`;
+      return `${provider}'s answer couldn't be read.`;
   }
 }
 

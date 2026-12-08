@@ -11,20 +11,18 @@
  * hosts (§17.3).
  */
 import { baseUrlFor, isAllowedApiUrl, isApprovedOpenRouterModel, presetById, type PresetId, type ProviderPreset } from "@/shared/aiProviders";
-import { chooseModel, type ModelTier } from "../gemini";
+import { chooseModel, geminiTransport, type ModelTier } from "../gemini";
 import { hasUnusualKeyCharacters } from "../settings";
 import { classifyHttp, errorMessage, type AiErrorClass } from "./errors";
 import { jsonInstruction, parseJsonText } from "./schema";
 
 /** Swappable in tests. */
 export const aiTransport = {
-  fetch: (input: string, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init),
+  // By default the same transport as the Gemini key test, so one fake covers every AI call in tests.
+  fetch: (input: string, init?: RequestInit): Promise<Response> => geminiTransport.fetch(input, init),
   now: (): number => Date.now(),
   /** Starts the timeout timer; returns a function that cancels it. */
-  startTimer: (onTimeout: () => void, ms: number): (() => void) => {
-    const t = setTimeout(onTimeout, ms);
-    return () => clearTimeout(t);
-  },
+  startTimer: (onTimeout: () => void, ms: number): (() => void) => geminiTransport.startTimer(onTimeout, ms),
 };
 
 /** What a call needs to know about the provider the user set up. */
@@ -46,6 +44,8 @@ export interface AiCallRequest {
   maxOutputTokens?: number;
   /** Gemini "auto" only: flash or flash-lite. */
   tier?: ModelTier;
+  /** Called before each request that reaches the provider (Gemini counts every POST toward its daily quota). */
+  onAttempt?: () => void | Promise<void>;
 }
 
 export type AiCallResult =
@@ -226,7 +226,7 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   };
   if (key === "" || hasUnusualKeyCharacters(key) || !p.baseUrl) return done({ cls: "bad_key" });
   if (p.id === "openrouter" && !isApprovedOpenRouterModel(model)) return done({ cls: "model_gone" });
-  // Gemini "auto" on the full Flash tier: when the newest Flash is overloaded or hangs (seen 8 Dec 2026), drop to Flash-Lite once.
+  // Gemini "auto" on the full Flash tier: when the newest Flash is overloaded (503, seen 8 Dec 2026), drop to Flash-Lite once.
   let liteFallback = p.kind === "gemini" && model === "auto" && (req.tier ?? "flash") === "flash";
   if (p.kind === "gemini" && model === "auto") model = await chooseModel(key, req.tier);
   if (p.kind === "gemini" && !model.startsWith("models/")) model = `models/${model}`;
@@ -234,7 +234,8 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   let jsonMode = p.jsonMode;
   let lowEffort = false;
   const toLite = async (cls: AiErrorClass): Promise<boolean> => {
-    if (!liteFallback || (cls !== "outage" && cls !== "timeout")) return false;
+    // Only an overload: a timeout goes back to the caller, which already retries smaller or on Flash-Lite.
+    if (!liteFallback || cls !== "outage") return false;
     liteFallback = false;
     const lite = await chooseModel(key, "flash-lite");
     if (lite === model) return false;
@@ -243,6 +244,7 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   };
   for (let attempt = 0; attempt < 4; attempt++) {
     const wire = p.kind === "gemini" ? geminiWire(p, key, model, req) : p.kind === "anthropic" ? anthropicWire(p, key, model, req) : openAiWire(p, key, model, req, jsonMode, lowEffort);
+    await req.onAttempt?.();
     const res = await fetchWithTimeout(wire.url, wire.init, req.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS);
     if (res === "timeout") {
       if (await toLite("timeout")) continue;
