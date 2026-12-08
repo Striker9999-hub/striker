@@ -173,6 +173,23 @@ describe("Gemini adapter", () => {
     expect(calls[0]!.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
     expect(calls[0]!.body).toMatchObject({ generationConfig: { responseSchema: SCHEMA, responseMimeType: "application/json" } });
   });
+  it("'auto' drops from an overloaded Flash to Flash-Lite once and reports the model used", async () => {
+    geminiTransport.fetch = async () =>
+      json(200, {
+        models: [
+          { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+        ],
+      });
+    serve(json(503, { error: { message: "This model is currently experiencing high demand." } }), json(200, { candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"facts":[]}' }] } }] }));
+    expect(await callProvider({ id: "gemini", key: "AIzaX", model: "auto" }, REQ)).toMatchObject({ ok: true, model: "models/gemini-3.5-flash-lite" });
+    expect(calls.map((c) => c.url.split("/").pop())).toEqual(["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"]);
+    // A chosen model is never swapped silently.
+    serve(json(503, {}));
+    expect(await callProvider({ id: "gemini", key: "AIzaX", model: "gemini-3.8-flash" }, REQ)).toMatchObject({ ok: false, cls: "outage" });
+    expect(calls).toHaveLength(1);
+  });
+
   it("a daily quota 429 is quota_today; a safety block is unreadable", async () => {
     serve(json(429, { error: { details: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] } }));
     expect(await callProvider({ id: "gemini", key: "AIzaX", model: "gemini-3.8-flash" }, REQ)).toMatchObject({ ok: false, cls: "quota_today" });

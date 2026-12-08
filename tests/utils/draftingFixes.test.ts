@@ -71,6 +71,8 @@ describe("no generic filler in the Writer's line or email (8 Dec 2026)", () => {
       ["Your mission truly inspired me.", "truly inspired"],
       ["It would be a perfect fit.", "perfect fit"],
       ["I love what your team builds.", "love what you do"],
+      ["…agentic commerce experiences, which matches my engineering focus.", "matches my…"],
+      ["This fits my background in cloud infrastructure.", "matches my…"],
     ] as const) expect(fillerPhrases(t), t).toContain(label);
   });
 

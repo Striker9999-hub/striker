@@ -335,6 +335,7 @@ const FILLER: readonly (readonly [RegExp, string])[] = [
   [/\b(?:inspires|inspired) me\b/i, "inspires me"],
   [/\b(?:dream (?:company|job|role)|perfect fit|ideal fit|great fit)\b/i, "perfect fit"],
   [/\b(?:love|loved|admire) (?:what|how) (?:you|your team|the team)\b/i, "love what you do"],
+  [/\b(?:matches|fits|suits|mirrors) (?:well )?(?:with )?my (?:own )?(?:engineering |technical |professional )?(?:focus|background|interests?|skills?|goals?|experience|expertise|career)\b/i, "matches my…"],
 ];
 
 /** The filler phrases found in a line or email, as shown to the user. */

@@ -221,15 +221,28 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
   };
   if (key === "" || hasUnusualKeyCharacters(key)) return done({ cls: "bad_key" });
   if (p.id === "openrouter" && !isApprovedOpenRouterModel(model)) return done({ cls: "model_gone" });
+  // Gemini "auto" on the full Flash tier: when the newest Flash is overloaded or hangs (seen 8 Dec 2026), drop to Flash-Lite once.
+  let liteFallback = p.kind === "gemini" && model === "auto" && (req.tier ?? "flash") === "flash";
   if (p.kind === "gemini" && model === "auto") model = await chooseModel(key, req.tier);
   if (p.kind === "gemini" && !model.startsWith("models/")) model = `models/${model}`;
 
   let jsonMode = p.jsonMode;
   let lowEffort = false;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const toLite = async (cls: AiErrorClass): Promise<boolean> => {
+    if (!liteFallback || (cls !== "outage" && cls !== "timeout")) return false;
+    liteFallback = false;
+    const lite = await chooseModel(key, "flash-lite");
+    if (lite === model) return false;
+    model = lite;
+    return true;
+  };
+  for (let attempt = 0; attempt < 4; attempt++) {
     const wire = p.kind === "gemini" ? geminiWire(p, key, model, req) : p.kind === "anthropic" ? anthropicWire(p, key, model, req) : openAiWire(p, key, model, req, jsonMode, lowEffort);
     const res = await fetchWithTimeout(wire.url, wire.init, req.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS);
-    if (res === "timeout") return done({ cls: "timeout" });
+    if (res === "timeout") {
+      if (await toLite("timeout")) continue;
+      return done({ cls: "timeout" });
+    }
     if (res === "error") return done({ cls: await networkClass(wire.url) });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -238,6 +251,7 @@ export async function callProvider(cfg: ProviderConfig, req: AiCallRequest): Pro
         continue;
       }
       const c = classifyHttp(res.status, text, res.headers);
+      if (await toLite(c.cls)) continue;
       return done(c.retryAfterMs === undefined ? { cls: c.cls } : { cls: c.cls, retryAfterMs: c.retryAfterMs });
     }
     const body = await res.json().catch(() => null);

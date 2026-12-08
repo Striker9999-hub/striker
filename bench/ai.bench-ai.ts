@@ -106,6 +106,12 @@ async function call(cfg: ProviderConfig, req: AiCallRequest, notes: string[]): P
       await sleep(wait);
       continue;
     }
+    if (r.cls === "outage" || r.cls === "timeout") {
+      const wait = Math.min(r.retryAfterMs ?? 10_000, 60_000);
+      notes.push(`${r.cls}, retried after ${Math.round(wait / 1000)} s`);
+      await sleep(wait);
+      continue;
+    }
     if (r.cls === "model_gone") {
       const list = await listModels(cfg);
       const preset = AI_PRESETS.find((p) => p.id === cfg.id)!;
@@ -233,7 +239,7 @@ describe("AI bench", () => {
         confirmed: r.confirmed,
         kept: r.kept,
         invented: r.invented,
-        line: r.readerError ? `— ${r.readerError}` : r.line ? (r.lineProblem ? `fails: ${r.lineProblem}` : "ok") : "no facts",
+        line: r.readerError ? `— ${r.readerError}` : r.lineProblem?.startsWith("writer failed") ? `— ${r.lineProblem}` : r.line ? (r.lineProblem ? `fails: ${r.lineProblem}` : "ok") : "no facts",
         seconds: Math.round(r.totalMs / 100) / 10,
       })),
     );
