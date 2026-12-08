@@ -241,12 +241,13 @@ export function aiFlags(
   if (HIRING.test(`${d.subject}\n${d.text}`) && !d.ai.facts.some(isOpening)) {
     out.push({ code: "hiring_claim", severity: "block", message: "The email says or implies the company is hiring, but the research has no recent confirmed opening. Rephrase it as interest in relevant opportunities.", where: "body" });
   }
-  if (FAMILIARITY.test(`${d.subject}\n${d.text}`)) {
-    out.push({ code: "familiarity", severity: "warn", message: "It claims familiarity (for example “I have been following your team”). Say what you read instead, unless it's true.", where: "body" });
+  const familiar = FAMILIARITY.exec(d.text);
+  if (familiar || FAMILIARITY.test(d.subject)) {
+    out.push({ code: "familiarity", severity: "warn", message: "It claims familiarity (for example “I have been following your team”). Say what you read instead, unless it's true.", where: familiar ? "body" : "subject", ...(familiar ? { term: familiar[0] } : {}) });
   }
   const filler = fillerPhrases(`${d.subject}\n${textNoGreeting}`);
   if (filler.length) {
-    out.push({ code: "filler", severity: "warn", message: `Generic filler (${filler.map((f) => `“${f}”`).join(", ")}): say something specific from the research or your profile instead.`, where: "body" });
+    out.push({ code: "filler", severity: "warn", message: `Generic filler (${filler.map((f) => `“${f}”`).join(", ")}): say something specific from the research or your profile instead.`, where: "body", term: filler[0]! });
   }
   const allowedLinks = new Set((d.ai.allowedLinks ?? []).map((l) => l.replace(/\/+$/, "").toLowerCase()));
   for (const l of linksInText(d.text, d.companyNames)) {

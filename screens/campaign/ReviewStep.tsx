@@ -6,8 +6,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dialogOpen, useConfirm } from "@/components/Dialog";
-import { Chip, EmptyState, Icon, InfoTip, ProgressBar, StepFooter, type ChipTone } from "@/components/ui";
-import { DraftReview } from "@/entrypoints/drafts/DraftReview";
+import { Chip, EmptyState, Icon, StepFooter, type ChipTone } from "@/components/ui";
+import { InboxReview } from "./InboxReview";
 import { ROUTES } from "@/utils/appNav";
 import { loadAllContacts } from "@/utils/contacts";
 import { batchFlags } from "@/utils/draftChecks";
@@ -182,26 +182,16 @@ export function ReviewStep() {
   return (
     <>
       {confirmDialog}
-      <section className="card" aria-labelledby="rev-h">
-        <div className="hstack">
-          <h2 id="rev-h" style={{ margin: 0 }}>
-            Review
-          </h2>
-          <span className="muted">
-            {reviewable === 0 ? "Nothing to approve yet" : `${approved} of ${reviewable} approved`}{mustFix ? ` · ${mustFix} must fix` : ""}
-            {undrafted ? ` · ${undrafted} not drafted` : ""}
-          </span>
-          <InfoTip label="Keyboard shortcuts">
-            <span className="kbd">A</span> approve · <span className="kbd">E</span> edit · <span className="kbd">S</span> skip · <span className="kbd">←</span>{" "}
-            <span className="kbd">→</span> previous and next
-          </InfoTip>
-          <span style={{ flex: 1 }} />
-          {remaining.length > 0 && (
-            <button type="button" onClick={() => void approveAll()}>
-              <Icon name="check" /> Approve all {remaining.length} remaining
-            </button>
-          )}
-        </div>
+      <p className="muted" aria-live="polite">
+        {reviewable === 0 ? "Nothing to approve yet" : `${approved} of ${reviewable} approved`}
+        {mustFix ? ` · ${mustFix} must fix` : ""}
+        {undrafted ? ` · ${undrafted} not written` : ""}
+      </p>
+      {message && (
+        <p role="status" className="status">
+          {message}
+        </p>
+      )}
         {reviewable === 0 ? (
           <div className="notice" role="note" aria-label="Why there is nothing to approve">
             <p>
@@ -237,18 +227,9 @@ export function ReviewStep() {
               ))}
             </ul>
           </div>
-        ) : (
-          <ProgressBar value={approved} max={Math.max(1, reviewable)} label="Approved" tone={approved === reviewable ? "green" : undefined} />
-        )}
-        {message && (
-          <p role="status" className="status">
-            {message}
-          </p>
-        )}
-
-      </section>
-      <div className="grid cols-21" style={{ gridTemplateColumns: "minmax(200px, 1fr) 2.4fr" }}>
-        <nav className="card" aria-label="Recipients">
+        ) : null}
+      <div className="review-layout">
+        <nav className="review-rail" aria-label="Recipients">
           <ul className="review-list">
             {drafts.map((d) => {
               const [tone, text] = reviewState(d, flags.get(d.id));
@@ -266,52 +247,42 @@ export function ReviewStep() {
             })}
           </ul>
         </nav>
-        <div className="card" ref={panel}>
-          <p className="muted">
-            Email {index + 1} of {drafts.length}
-          </p>
-          <ul className="plain">
-            <DraftReview
-              key={`${cur.id}-${cur.subject}-${cur.text.length}`}
-              batchId={batch.id}
-              draft={cur}
-              flags={curFlags}
-              sender={data.sender}
-              signature={data.signature}
-              optOutLine={data.optOutLine}
-              template={data.template}
-              disabled={busy}
-              canRegenerate={data.canAi}
-              onBatch={setBatch}
-              onRegenerate={regenerate}
-              editSignal={editSignal}
-              actions={
-                cur.state === "drafted" &&
-                (isApproved(cur) ? (
-                  <button type="button" onClick={() => void change(cur, unapproveDraft, false)}>
-                    Undo approval
+        <div ref={panel}>
+          <InboxReview
+            key={`${cur.id}-${cur.subject}-${cur.text.length}`}
+            batchId={batch.id}
+            draft={cur}
+            flags={curFlags}
+            signature={data.signature}
+            optOutLine={data.optOutLine}
+            template={data.template}
+            disabled={busy}
+            canRegenerate={data.canAi}
+            approved={isApproved(cur)}
+            index={index}
+            total={drafts.length}
+            onBatch={setBatch}
+            onRegenerate={regenerate}
+            onApprove={() => approve(cur)}
+            onUnapprove={() => void change(cur, unapproveDraft, false)}
+            onSkip={() => skip(cur)}
+            onMove={move}
+            editSignal={editSignal}
+            details={
+              <>
+                {remaining.length > 0 && (
+                  <button type="button" onClick={() => void approveAll()}>
+                    <Icon name="check" /> Approve all {remaining.length} remaining
                   </button>
-                ) : (
-                  <button type="button" className="accent" disabled={busy || blocks(curFlags)} onClick={() => approve(cur)}>
-                    <Icon name="check" /> Approve
-                  </button>
-                ))
-              }
-            />
-          </ul>
-          <div className="hstack">
-            <button type="button" onClick={() => move(-1)} aria-label="Previous email">
-              ← Previous
-            </button>
-            <button type="button" onClick={() => move(1)} aria-label="Next email">
-              Next →
-            </button>
-          </div>
+                )}
+                <p className="muted small">
+                  Keys: <span className="kbd">A</span> approve · <span className="kbd">E</span> edit · <span className="kbd">S</span> skip · <span className="kbd">←</span> <span className="kbd">→</span> previous and next
+                </p>
+              </>
+            }
+          />
         </div>
       </div>
-      <p className="muted">
-        <a href={`#${ROUTES.drafts}`}>All drafts on one page</a>
-      </p>
       <StepFooter
         back={{ href: `#${ROUTES.current("write")}` }}
         next={{

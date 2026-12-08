@@ -68,6 +68,9 @@ describe("Review step (M9 U5, U6)", () => {
     render(<ReviewStep />);
     await screen.findByText("Email 1 of 3");
     expect(recipients().getByText("Must fix")).toBeTruthy();
+    // The warning sits at its spot with a one-click fix; bulk approval lives under Details.
+    expect(screen.queryByRole("button", { name: "Approve all 2 remaining" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Details" }));
     await user.click(screen.getByRole("button", { name: "Approve all 2 remaining" }));
     const dialog = screen.getByRole("dialog", { name: "Approve 2 emails?" });
     expect(within(dialog).getByText("1 email with a Must fix stays for you.")).toBeTruthy();
@@ -101,5 +104,38 @@ describe("Review with nothing to approve (bug fix 9 Dec 2026)", () => {
     await waitFor(() => expect(screen.getByText("0 of 3 approved")).toBeTruthy());
     const after = (await loadCurrentBatch())!;
     expect(after.drafts.every((x) => x.state === "drafted" && x.text.startsWith("Hello,"))).toBe(true);
+  });
+});
+
+describe("Review shows the finished email (UX redesign §5.3)", () => {
+  it("To, Subject and one preview with greeting, body, signature and opt-out line; details hidden", async () => {
+    await seedBatch();
+    render(<ReviewStep />);
+    const email = await screen.findByRole("article", { name: "Email to Ann Lee" });
+    const body = within(email).getByLabelText("Message to Ann Lee").textContent!;
+    expect(body).toMatch(/^Hi Ann,/);
+    expect(body).toContain("Best regards,");
+    expect(within(email).getByText("To")).toBeTruthy();
+    expect(within(email).getByText("Subject")).toBeTruthy();
+    // The opt-out line is part of the same preview.
+    const { DEFAULT_OPT_OUT_LINE } = await import("@/shared/optout");
+    expect(body).toContain(DEFAULT_OPT_OUT_LINE.split("\n")[0]!.slice(0, 20));
+    // No labels, chips, model or evidence until Details.
+    expect(within(email).queryByText(/Template \(your choice\)|Drafted|Written by/)).toBeNull();
+    expect(within(email).getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(within(email).getByRole("button", { name: "Skip" })).toBeTruthy();
+    expect(within(email).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(email).getByRole("button", { name: "Next email" })).toBeTruthy();
+  });
+
+  it("a subject warning shows under the subject with its fix; Approve stays off until fixed", async () => {
+    await seedBatch(true);
+    const user = userEvent.setup();
+    render(<ReviewStep />);
+    await user.click(await screen.findByRole("button", { name: /Bo/ }));
+    const email = screen.getByRole("article", { name: /Email to Bo/ });
+    expect(within(email).getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
+    await user.click(within(email).getByRole("button", { name: "Edit subject" }));
+    expect(screen.getByLabelText(/Subject for Bo/)).toBeTruthy();
   });
 });
