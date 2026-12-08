@@ -35,3 +35,8 @@ striker-templates/
 # Playwright
 test-results/
 playwright-report/
+
+# Test-only extension build for Playwright (scripts/e2e-test-build.mjs): never package or publish
+.e2e-test-build/
+.e2e-test-build-seed.json
+.e2e-test-build-profile-seed.json

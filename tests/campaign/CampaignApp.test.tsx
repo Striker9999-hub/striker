@@ -227,7 +227,7 @@ describe("Campaign page (M7)", () => {
       t.replies.push({ ok: true, data: deleted }, { ok: true, data: S16 }, list([ITEMS[3]!]));
       await user.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
       expect(await screen.findByText(/Campaign deleted\. 1 email not sent yet was cancelled\. 1 emailed address is remembered/)).toBeTruthy();
-      expect(screen.getByText(/SendLog keeps 2 send records/)).toBeTruthy();
+      expect(screen.getByText(/SendLog keeps this campaign.s send records/)).toBeTruthy();
       expect(t.calls.find((c) => c.body?.action === "deleteCampaign")?.body?.payload).toEqual({ campaignId: "c1" });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(await loadBatch("c1")).toBeNull();

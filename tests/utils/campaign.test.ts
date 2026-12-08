@@ -95,7 +95,7 @@ describe("deleting a campaign (sender 1.6.0)", () => {
     const base = { cancelled: 0, removedRows: 2, removedLogLines: 3, keptLogLines: 0, suppressed: 0, forgotten: 0, checked: [], contacts: [] };
     expect(deletedMessage(base)).toBe("Campaign deleted.");
     expect(deletedMessage({ ...base, cancelled: 2, suppressed: 3 })).toBe("Campaign deleted. 2 emails not sent yet were cancelled. 3 emailed addresses are remembered, so Striker won't email them again.");
-    expect(deletedMessage({ ...base, forgotten: 1, keptLogLines: 1 })).toMatch(/^Campaign deleted\. 1 emailed address was forgotten: you can email it again\. .*SendLog keeps 1 send record from/);
+    expect(deletedMessage({ ...base, forgotten: 1, keptLogLines: 1 })).toMatch(/^Campaign deleted\. 1 emailed address was forgotten: you can email it again\. .*SendLog keeps this campaign.s send records from/);
     expect(deletedMessage(null)).toBe("Campaign deleted. Your Sheet no longer had it.");
   });
 });

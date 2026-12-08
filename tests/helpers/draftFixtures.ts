@@ -40,6 +40,11 @@ export async function seedDrafting(opts: { template?: boolean; key?: boolean } =
     pages: [],
     facts: [{ kind: "product", text: "Moves parcels across Europe.", quote: "We move parcels across Europe.", url: "https://beta.example/", label: "inferred", reason: "drawn indirectly from the page", origin: "research" }],
   });
+  await seedProfile(opts);
+}
+
+/** Your email (resume, About you, sample, preferences, template) and the AI key: everything but contacts and research. */
+export async function seedProfile(opts: { template?: boolean; key?: boolean } = {}) {
   await confirmProfile(
     validateProfile(
       {

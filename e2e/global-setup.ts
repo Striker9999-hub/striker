@@ -1,9 +1,9 @@
 import { execSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { SEED_FILE, EXTENSION_DIR } from "./paths";
+import { PROFILE_SEED_FILE, SEED_FILE } from "./paths";
+import { buildTestCopy } from "../scripts/e2e-test-build.mjs";
 
-/** Needs the built extension; writes the seeded storage once per run. */
+/** Makes the test-only copy of the built extension and the seeded storage, once per run. */
 export default function globalSetup() {
-  if (!existsSync(`${EXTENSION_DIR}/manifest.json`)) throw new Error("Build the extension first: npm run build");
-  execSync("npx vitest run tests/e2e/seed.dump.test.ts", { env: { ...process.env, SEED_OUT: SEED_FILE }, stdio: "ignore" });
+  buildTestCopy();
+  execSync("npx vitest run tests/e2e/seed.dump.test.ts", { env: { ...process.env, SEED_OUT: SEED_FILE, SEED_PROFILE_OUT: PROFILE_SEED_FILE }, stdio: "ignore" });
 }

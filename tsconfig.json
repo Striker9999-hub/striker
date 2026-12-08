@@ -3,5 +3,5 @@
   "compilerOptions": {
     "jsx": "react-jsx"
   },
-  "exclude": ["apps-script", "reference", ".output", "node_modules"]
+  "exclude": ["apps-script", "reference", ".output", ".e2e-test-build", "node_modules"]
 }

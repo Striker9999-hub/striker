@@ -297,6 +297,7 @@ export function deletedMessage(d: DeleteCampaignResult | null): string {
   if (d.cancelled) parts.push(`${count(d.cancelled, "email")} not sent yet ${d.cancelled === 1 ? "was" : "were"} cancelled.`);
   if (d.suppressed) parts.push(`${count(d.suppressed, "emailed address", "emailed addresses")} ${d.suppressed === 1 ? "is" : "are"} remembered, so Striker won't email ${d.suppressed === 1 ? "it" : "them"} again.`);
   if (d.forgotten) parts.push(`${count(d.forgotten, "emailed address", "emailed addresses")} ${d.forgotten === 1 ? "was" : "were"} forgotten: you can email ${d.forgotten === 1 ? "it" : "them"} again. Opt-outs and bounces stay on your do-not-contact list.`);
-  if (d.keptLogLines) parts.push(`SendLog keeps ${count(d.keptLogLines, "send record")} from the last 7 days (no content) for the daily limit and the bounce check.`);
+  // Each email leaves more than one log line (attempt, result), so no count here: it would overstate the emails.
+  if (d.keptLogLines) parts.push("SendLog keeps this campaign's send records from the last 7 days (no content) for the daily limit and the bounce check.");
   return parts.join(" ");
 }
