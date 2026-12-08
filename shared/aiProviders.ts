@@ -74,6 +74,12 @@ export interface ProviderPreset {
   /** Calls at once and minimum spacing, to stay inside per-minute limits (§13). */
   concurrency: number;
   spacingMs: number;
+  /**
+   * Per-minute token limit on the free plan, when the provider counts the
+   * requested output against it (Groq): Striker lowers the output limit so
+   * one request fits.
+   */
+  tokensPerMinute?: number;
   /** Supports `response_format: {type: "json_object"}` (OpenAI-compatible). */
   jsonMode: boolean;
   /** From the test set (§15); null until measured. */
@@ -165,6 +171,7 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     pricingUrl: "https://console.groq.com/docs/rate-limits",
     privacyUrl: "https://groq.com/privacy-policy",
     freeLimit: "Free: about 1,000 requests and 200,000 tokens a day per model, 8,000 tokens a minute.",
+    tokensPerMinute: 8_000,
     cardNeeded: false,
     privacy: "Groq says it doesn't train on API inputs.",
     trainsOnFreeInputs: false,
@@ -213,15 +220,10 @@ export const AI_PRESETS: readonly ProviderPreset[] = [
     kind: "openai-compatible",
     tier: "free",
     baseUrl: "https://openrouter.ai/api/v1",
-    defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
+    defaultModel: "google/gemma-4-31b-it:free",
     // Free models from approved labs only (OPENROUTER_APPROVED_LABS); never the random openrouter/free router.
-    models: [
-      "meta-llama/llama-3.3-70b-instruct:free",
-      "google/gemma-3-27b-it:free",
-      "qwen/qwen3-235b-a22b:free",
-      "deepseek/deepseek-chat-v3.1:free",
-      "mistralai/mistral-small-3.2-24b-instruct:free",
-    ],
+    // On 8 Dec 2026 OpenRouter's model list had only these two approved-lab free models (Llama 3.3 70B free was withdrawn).
+    models: ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"],
     keyUrl: "https://openrouter.ai/settings/keys",
     pricingUrl: "https://openrouter.ai/docs/api-reference/limits",
     privacyUrl: "https://openrouter.ai/privacy",

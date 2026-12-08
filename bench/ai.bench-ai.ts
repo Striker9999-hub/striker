@@ -18,7 +18,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "vitest";
 import { AI_PRESETS, type PresetId } from "@/shared/aiProviders";
-import { callProvider, type ProviderConfig } from "@/utils/ai/adapters";
+import { aiTransport, callProvider, listModels, type AiCallRequest, type AiCallResult, type ProviderConfig } from "@/utils/ai/adapters";
+import { closestModel } from "@/utils/ai/models";
 import { checkFacts, RESEARCH_SCHEMA, RESEARCH_SYSTEM, researchMaxTokens, researchPrompt, researchTimeoutMs, type DropReason, type SummaryInput } from "@/utils/researchSummary";
 import { companyText, readSite, type ReadPage } from "@/utils/siteReader";
 import { checkLine, LINE_SCHEMA, LINE_SYSTEM } from "@/utils/drafting";
@@ -90,6 +91,34 @@ function table(rows: Record<string, string | number>[]): void {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * One call as the router will make it (step 3): waits out a per-minute
+ * limit (up to 2 times, at most 60 s each) and switches a retired model to
+ * the closest current one, noting the switch.
+ */
+async function call(cfg: ProviderConfig, req: AiCallRequest, notes: string[]): Promise<AiCallResult> {
+  for (let tryNo = 0; ; tryNo++) {
+    const r = await callProvider(cfg, req);
+    if (r.ok || tryNo >= 2) return r;
+    if (r.cls === "rate_limited") {
+      const wait = Math.min(r.retryAfterMs ?? 30_000, 60_000) + 500;
+      notes.push(`waited ${Math.round(wait / 1000)} s (per-minute limit)`);
+      await sleep(wait);
+      continue;
+    }
+    if (r.cls === "model_gone") {
+      const list = await listModels(cfg);
+      const preset = AI_PRESETS.find((p) => p.id === cfg.id)!;
+      const next = list.ok ? closestModel(cfg.model, list.models, preset.models) : null;
+      if (!next) return r;
+      notes.push(`model ${cfg.model} gone, switched to ${next}`);
+      cfg.model = next;
+      continue;
+    }
+    return r;
+  }
+}
+
 interface Row {
   provider: PresetId;
   model: string;
@@ -105,6 +134,7 @@ interface Row {
   facts: { text: string; label: string; quote: string }[];
   line?: string;
   lineProblem?: string | null;
+  notes: string[];
   writerMs?: number;
   totalMs: number;
   /** Fill in after reading the line and facts: 1 (poor) to 5 (excellent). */
@@ -113,18 +143,18 @@ interface Row {
 
 async function runOne(cfg: ProviderConfig, c: Company, site: CachedSite): Promise<Row> {
   const started = Date.now();
-  const base: Row = { provider: cfg.id, model: cfg.model, company: c.name, depth: "quick", readerMs: null, given: 0, kept: 0, confirmed: 0, invented: 0, dropped: {}, facts: [], totalMs: 0, rating: null };
+  const base: Row = { provider: cfg.id, model: cfg.model, company: c.name, depth: "quick", readerMs: null, given: 0, kept: 0, confirmed: 0, invented: 0, dropped: {}, facts: [], totalMs: 0, rating: null, notes: [] };
   if (site.error || site.pages.length === 0) return { ...base, readerError: `site not read (${site.error ?? "no pages"})` };
   const { text, sent } = companyText(site.pages);
   const input: SummaryInput = { id: c.domain, name: c.name, text, sent, retrievedAt: site.retrievedAt };
-  const r = await callProvider(cfg, {
+  const r = await call(cfg, {
     system: RESEARCH_SYSTEM,
     prompt: researchPrompt([input]),
     schema: RESEARCH_SCHEMA,
     maxOutputTokens: researchMaxTokens(1),
     timeoutMs: researchTimeoutMs(1),
     tier: "flash-lite",
-  });
+  }, base.notes);
   if (!r.ok) return { ...base, model: r.model, readerMs: r.ms, readerError: r.cls, totalMs: Date.now() - started };
   const entries = (r.json as { companies?: { id?: string; facts?: unknown[] }[] }).companies ?? [];
   const raw = entries.find((e) => e.id === c.domain)?.facts ?? entries[0]?.facts ?? [];
@@ -144,7 +174,7 @@ async function runOne(cfg: ProviderConfig, c: Company, site: CachedSite): Promis
     const ev: EvidenceFact[] = facts.map((f, i) => ({ ...f, id: `f${i + 1}` }));
     const prompt = `Company: ${c.name}\nContact contact_id="c1" (Engineering manager at ${c.name}).\nFacts:\n${ev.map((f) => `- id=${f.id} [${f.label}] ${f.text}`).join("\n")}`;
     await sleep(AI_PRESETS.find((p) => p.id === cfg.id)!.spacingMs);
-    const w = await callProvider(cfg, { system: LINE_SYSTEM, prompt, schema: LINE_SCHEMA, maxOutputTokens: 1024, timeoutMs: 60_000 });
+    const w = await call(cfg, { system: LINE_SYSTEM, prompt, schema: LINE_SCHEMA, maxOutputTokens: 2048, timeoutMs: 60_000 }, row.notes);
     row.writerMs = w.ms;
     if (w.ok) {
       const e = ((w.json as { lines?: { contact_id?: string; line?: string; fact_id?: string }[] }).lines ?? [])[0];
@@ -155,6 +185,19 @@ async function runOne(cfg: ProviderConfig, c: Company, site: CachedSite): Promis
   row.totalMs = Date.now() - started;
   return row;
 }
+
+/** Bench diagnostics: why fetch threw (error names and messages only; never keys or bodies). */
+const fetchErrors: string[] = [];
+const realFetch = aiTransport.fetch;
+aiTransport.fetch = async (input, init) => {
+  try {
+    return await realFetch(input, init);
+  } catch (e) {
+    const err = e as Error & { cause?: { code?: string; message?: string } };
+    fetchErrors.push(`${new URL(input).hostname}: ${err.name}: ${err.message}${err.cause ? ` (${err.cause.code ?? ""} ${err.cause.message ?? ""})` : ""}`);
+    throw e;
+  }
+};
 
 describe("AI bench", () => {
   it("compares providers on the test set", async () => {
@@ -194,6 +237,8 @@ describe("AI bench", () => {
         seconds: Math.round(r.totalMs / 100) / 10,
       })),
     );
+    for (const e of new Set(fetchErrors)) say(`fetch error: ${e}`);
+    for (const r of rows) if (r.notes.length) say(`${r.provider} / ${r.company}: ${r.notes.join("; ")}`);
     say(`Saved to ${RESULTS_FILE}: read the facts and lines there and fill in each "rating" (1–5).`);
   });
 });

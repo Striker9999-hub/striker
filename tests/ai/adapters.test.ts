@@ -62,6 +62,17 @@ describe("OpenAI-compatible adapter", () => {
     expect(calls[0]!.body!.max_tokens).toBeGreaterThan(0);
   });
 
+  it("asks Groq for no more output than fits its 8,000 tokens a minute", async () => {
+    serve(chat("{}"));
+    await callProvider(groq, { ...REQ, prompt: "x".repeat(14_000), maxOutputTokens: 5_120 });
+    const asked = calls[0]!.body!.max_completion_tokens as number;
+    expect(asked).toBeLessThan(5_120);
+    expect(asked + Math.ceil((14_000 + 2_000) / 3.5)).toBeLessThanOrEqual(7_200 + 20);
+    serve(chat("{}"));
+    await callProvider({ id: "openai", key: "sk", model: "gpt-5-mini" }, { ...REQ, maxOutputTokens: 5_120 });
+    expect(calls[0]!.body!.max_completion_tokens).toBe(5_120);
+  });
+
   it("maps each HTTP failure to its class with a message that never echoes the reply or key", async () => {
     const leak = `secret reply ${KEY}`;
     for (const [res, cls] of [

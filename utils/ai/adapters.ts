@@ -137,7 +137,12 @@ function openAiWire(p: ProviderPreset, key: string, model: string, req: AiCallRe
       { role: "user", content: req.prompt },
     ],
   };
-  const maxTokens = req.maxOutputTokens ?? 16_384;
+  let maxTokens = req.maxOutputTokens ?? 16_384;
+  if (p.tokensPerMinute) {
+    // The provider counts prompt + requested output against its per-minute limit: ask for what fits (about 3.5 characters a token, 10% margin).
+    const promptTokens = Math.ceil((req.system.length + req.prompt.length + 2_000) / 3.5);
+    maxTokens = Math.max(1_024, Math.min(maxTokens, Math.floor(p.tokensPerMinute * 0.9) - promptTokens));
+  }
   // OpenAI's GPT-5 models take only the default temperature and name the limit max_completion_tokens; Mistral wants max_tokens.
   if (p.id === "openai") body.max_completion_tokens = maxTokens;
   else {
