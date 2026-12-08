@@ -250,7 +250,6 @@ describe("email template (FR30)", () => {
     await user.click(screen.getByRole("button", { name: "Save template" }));
     await screen.findByText("Template saved.");
     expect(await loadTemplate()).toMatchObject({ subject: "Your work at {company}", fallbacks: { first_name: { mode: "text", text: "there" }, company: { mode: "skip" } } });
-    expect(screen.getByText("saved")).toBeTruthy();
   });
 
   it("shows a saved template again", async () => {
@@ -287,7 +286,6 @@ describe("preferences", () => {
     await screen.findByText("Preferences saved.");
     expect(screen.getByText("Portfolio link: removed tracking (utm_source).")).toBeTruthy();
     expect(await loadPreferences()).toMatchObject({ yourName: "Jane Doe", portfolioUrl: "https://jane.dev", signature: "Jane Doe\nhttps://jane.dev" });
-    expect(screen.getByText("Preferences saved")).toBeTruthy(); // checklist item
   });
 
   it("the opt-out line: the default, never empty, a gentle warning, saved trimmed (sender 1.7.0)", async () => {

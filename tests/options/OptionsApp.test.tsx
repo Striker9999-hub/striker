@@ -25,7 +25,16 @@ afterEach(() => {
 
 async function renderApp() {
   render(<OptionsApp />);
-  return screen.findByLabelText("Emails per day (max)");
+  const daily = await screen.findByLabelText("Emails per day (max)");
+  await screen.findByLabelText("API key");
+  await openSection("Sending limits");
+  return daily;
+}
+
+/** Finished sections are one line with Edit (collapse rules): open one to work in it. */
+async function openSection(title: string) {
+  const edit = screen.queryByRole("button", { name: `Edit ${title}` });
+  if (edit) await userEvent.click(edit);
 }
 
 describe("OptionsApp", () => {
@@ -263,6 +272,7 @@ describe("OptionsApp: connection (M3)", () => {
     ]);
     render(<OptionsApp />);
     await screen.findByText("AKfy…cdef");
+    await openSection("Sending limits");
     const daily = screen.getByLabelText("Emails per day (max)");
     await user.clear(daily);
     await user.type(daily, "12");
@@ -279,6 +289,7 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status() }, { ok: false, error: "unauthorized" }]);
     render(<OptionsApp />);
     await screen.findByText("AKfy…cdef");
+    await openSection("Sending limits");
     const daily = screen.getByLabelText("Emails per day (max)");
     await user.clear(daily);
     await user.type(daily, "20");
@@ -350,6 +361,8 @@ describe("OptionsApp: connection (M3)", () => {
     await connected();
     fakeTransport([{ ok: true, data: status() }]);
     render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    await openSection("Your sender");
     await user.click(await screen.findByRole("button", { name: "Disconnect…" }));
     const dialog = screen.getByRole("dialog", { name: "Disconnect this browser?" });
     expect(within(dialog).getByText(/Your Sheet keeps sending what is already queued/)).toBeTruthy();
@@ -366,6 +379,8 @@ describe("OptionsApp: connection (M3)", () => {
     await connected();
     fakeTransport([{ ok: true, data: status() }]);
     render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    await openSection("Your sender");
     await user.click(await screen.findByRole("button", { name: "Replace connection code" }));
     expect(screen.getByLabelText("Connection code")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));

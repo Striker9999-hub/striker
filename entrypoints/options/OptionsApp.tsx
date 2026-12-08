@@ -1,5 +1,6 @@
+import { localWindowText } from "@/utils/timeZones";
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
-import { ExpandCollapseAll, Section, SectionGroup } from "@/components/Section";
+import { Section } from "@/components/Section";
 import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
@@ -60,10 +61,8 @@ export function OptionsApp() {
     void loadSetupProgress().then(setProgress);
   }, []);
   return (
-    <SectionGroup name="settings">
     <main>
       <PageHeader title="Settings" hint="Kept in this browser. Sending settings also go to your Sheet." />
-      <ExpandCollapseAll />
       {progress && !isSetupComplete(progress) && (
         <div className="notice" role="note">
           Setup isn't finished.{" "}
@@ -77,20 +76,25 @@ export function OptionsApp() {
       <h2 className="group-h">Sender</h2>
       <ConnectionSection conn={conn} />
       <SendingSection conn={conn} />
-      <PauseAlertSection conn={conn} />
-      <NotNowSection />
-      <h2 className="group-h">AI and drafting</h2>
+      <h2 className="group-h">AI</h2>
       <GeminiKeySection />
-      <GeminiBudgetSection />
-      <AiProvidersSection />
-      <FindWebsiteSection />
-      <DraftingSection />
       <h2 className="group-h">Appearance</h2>
       <AppearanceSection />
       <h2 className="group-h">Your data</h2>
       <DeleteSection />
+      <details className="advanced" id="advanced">
+        <summary>
+          <h2 className="group-h">Advanced</h2>
+        </summary>
+        <p className="muted">Safe defaults are already set. Change these only if you need to.</p>
+        <PauseAlertSection conn={conn} />
+        <NotNowSection />
+        <GeminiBudgetSection />
+        <AiProvidersSection />
+        <FindWebsiteSection />
+        <DraftingSection />
+      </details>
     </main>
-    </SectionGroup>
   );
 }
 
@@ -98,7 +102,7 @@ export function OptionsApp() {
 export function AppearanceSection() {
   const [theme, setTheme] = useState<Theme>(loadTheme);
   return (
-    <Section title="Theme">
+    <Section title="Theme" done summary={THEME_LABELS[theme]}>
       <fieldset>
         <legend className="sr-only">Theme</legend>
         {THEMES.map((t) => (
@@ -331,8 +335,12 @@ export function GeminiKeySection() {
   const [test, setTest] = useState<KeyTestResult | null>(null);
   const [testing, setTesting] = useState(false);
 
+  const [savedKey, setSavedKey] = useState<string | null>(null);
   useEffect(() => {
-    void loadGeminiKey().then(setKey);
+    void loadGeminiKey().then((k) => {
+      setKey(k);
+      setSavedKey(k);
+    });
   }, []);
 
   async function onTest() {
@@ -353,8 +361,9 @@ export function GeminiKeySection() {
     setStatus(key.trim() === "" ? "Key removed." : "Key saved.");
   }
 
+  if (savedKey === null) return null;
   return (
-    <Section title="Gemini API key">
+    <Section title="Gemini API key" done={savedKey.trim() !== ""} summary="saved">
       <p className="muted">
         Your own free key drafts the emails. It stays in this browser.{" "}
         <a href={GEMINI_KEY_URL} target="_blank" rel="noreferrer">
@@ -469,6 +478,12 @@ function adjustments(form: SendForm, saved: SendSettings): string[] {
  * when connected; when the Sheet was edited by hand, both are shown and the
  * user picks. Nothing is overwritten silently.
  */
+/** "Up to 20 a day, Mon–Fri 09:00–17:00 recipient time": the pace in one line. */
+export function paceSummary(s: SendSettings): string {
+  const n = s.dailySendsMin === s.dailySends ? `${s.dailySends}` : `${s.dailySendsMin}–${s.dailySends}`;
+  return `up to ${n} a day, ${localWindowText(s.sendWindow, "").trim()} recipient time`;
+}
+
 function SendingSection({ conn }: { conn: SenderConnection }) {
   const id = useId();
   const [form, setForm] = useState<SendForm | null>(null);
@@ -548,7 +563,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     set({ days: form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day].sort((a, b) => a - b) });
 
   return (
-    <Section title="Sending limits">
+    <Section title="Sending limits" done={!differs} summary={paceSummary(stored)}>
       <p className="muted">
         Can only be stricter than {MAX_DAILY_SENDS} a day, a {MIN_GAP_MINUTES}-minute gap, weekdays {DEFAULT_WINDOW_START}–{DEFAULT_WINDOW_END}{" "}
         recipient time. New Gmail account? Start lower.

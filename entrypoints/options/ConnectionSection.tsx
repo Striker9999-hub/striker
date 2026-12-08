@@ -3,6 +3,7 @@ import { Section } from "@/components/Section";
 import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
 import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
+import { senderUpdateReady } from "@/utils/connection";
 import { useConfirm } from "@/components/Dialog";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { AUTHORIZATION_HELP, sentCountLabel, statusLine, uncertainWarning, watchdogWarning } from "@/shared/statusText";
@@ -48,8 +49,9 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
   const warning = status ? uncertainWarning(status.counts.uncertain) : null;
   const stopped = status ? watchdogWarning(status, new Date()) : null;
 
+  const healthy = !needsUpdate && !warning && !stopped && !error && !(status && senderUpdateReady(status.version));
   return (
-    <Section title="Your sender">
+    <Section title="Your sender" done={healthy} summary={`connected${version ? `, v${version}` : ""}`}>
       {notice && (
         <p className="status" role="status">
           {notice}

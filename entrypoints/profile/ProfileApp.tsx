@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { ExpandCollapseAll, Section, SectionGroup } from "@/components/Section";
+import { Section } from "@/components/Section";
 import { formatDateTime, formatFullDate } from "@/utils/dates";
 import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
@@ -64,46 +64,13 @@ import {
   type PreferencesForm,
 } from "@/utils/preferences";
 
-/** M4 profile design §1: Resume, Sample email, Preferences on one page. */
+/** The old Profile page: now the same "Your email" sections as Settings (UX redesign §10.1). */
 export function ProfileApp() {
-  const [state, setState] = useState<ProfileState | null>(null);
-  const [hasSample, setHasSample] = useState(false);
-  const [hasPrefs, setHasPrefs] = useState(false);
-  const [hasTemplate, setHasTemplate] = useState(false);
-
-  // Everything loads before the page shows, so finished sections can start collapsed.
-  useEffect(() => {
-    void Promise.all([loadProfileState(), loadSample(), loadPreferences(), loadTemplate()]).then(([profile, sample, prefs, template]) => {
-      setHasSample(!!sample);
-      setHasPrefs(!!prefs);
-      setHasTemplate(!!template);
-      setState(profile);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (state === null) return;
-    // "#template" (old page) or "#/profile/template" (app route).
-    const id = location.hash.slice(1).split("/").pop() ?? "";
-    if (id) document.getElementById(id)?.scrollIntoView();
-  }, [state === null]);
-
-  if (state === null) return <main aria-busy="true">Loading…</main>;
   return (
-    <SectionGroup name="profile">
     <main className="wide">
-      <PageHeader title="Profile" hint="What your emails are drafted from. Stays in this browser." />
-      <ExpandCollapseAll />
-      <Checklist
-        items={[["Profile confirmed", !!state.confirmed, "resume"], ["Sample email saved", hasSample, "sample"], ["Preferences saved", hasPrefs, "preferences"]]}
-        template={hasTemplate}
-      />
-      <ResumeSection state={state} onState={setState} />
-      <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
-      <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
-      <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+      <PageHeader title="Your email" hint="What your emails are written from. Stays in this browser." />
+      <YourEmailSections />
     </main>
-    </SectionGroup>
   );
 }
 
@@ -165,7 +132,7 @@ function AboutYouSection({ saved, resume, onSaved }: { saved: AboutYou | null; r
   }, [fromResume]);
   const prefilled = !saved && !!fromResume;
   return (
-    <Section id="about" title="About you" done={!!saved}>
+    <Section id="about" title="About you" done={!!saved} summary={saved ? [saved.role, saved.years !== null && saved.years !== undefined ? `${saved.years} years` : ""].filter(Boolean).join(", ") : undefined}>
       <p className="muted">The only facts about you that go into your emails. Keep them true and specific.</p>
       {prefilled && (
         <p className="notice info" role="note">
@@ -222,27 +189,6 @@ function AboutYouSection({ saved, resume, onSaved }: { saved: AboutYou | null; r
   );
 }
 
-function Checklist({ items, template }: { items: [string, boolean, string][]; template: boolean }) {
-  const done = items.filter(([, ok]) => ok).length;
-  return (
-    <Section title="Ready to draft">
-      <ProgressBar value={done} max={items.length} label={`${done} of ${items.length} done`} tone={done === items.length ? "green" : undefined} />
-      <ul className="checklist">
-        {items.map(([label, ok, id]) => (
-          <li key={id}>
-            <Icon name={ok ? "check" : "clock"} color={ok ? "var(--green)" : "var(--muted)"} /> <a href={`#${ROUTES.profile}/${id}`}>{label}</a>{" "}
-            <Chip tone={ok ? "green" : "yellow"}>{ok ? "done" : "to do"}</Chip>
-          </li>
-        ))}
-      </ul>
-      <p className="muted">{done === items.length ? "All set for AI drafts." : "AI drafts need all three."}</p>
-      <p className="muted">
-        <Icon name={template ? "check" : "edit"} color={template ? "var(--green)" : "var(--muted)"} /> <a href={`#${ROUTES.profile}/template`}>Email template</a>{" "}
-        {template ? <Chip tone="green">saved</Chip> : <span>optional: used when a company's research is thin, failed or missing</span>}
-      </p>
-    </Section>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Resume
@@ -311,7 +257,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
   const offerNew = !state.draft && (!state.confirmed || showNew);
 
   return (
-    <Section id="resume" title="Resume" done={!!state.confirmed}>
+    <Section id="resume" title="Resume" done={!!state.confirmed && !state.draft} summary={state.confirmed ? `confirmed ${formatFullDate(state.confirmed.confirmedAt)}` : undefined}>
       {state.confirmed && !state.draft && (
         <p className="status">
           Profile confirmed {formatFullDate(state.confirmed.confirmedAt)}. Edits below are saved straight away.
@@ -749,7 +695,7 @@ function SampleSection({ done, onSaved }: { done: boolean; onSaved: () => void }
   };
 
   return (
-    <Section id="sample" title="Sample email" done={done}>
+    <Section id="sample" title="Sample email" done={done} summary="saved">
       <p className="muted">One email you've written or like. Drafts follow its structure and tone, never its facts, names or companies.</p>
       <label htmlFor={`${id}-text`}>Your sample email</label>
       <textarea id={`${id}-text`} rows={10} maxLength={SAMPLE_LIMITS.maxChars + 500} value={text} onChange={(e) => onText(e.target.value)} />
@@ -869,7 +815,7 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
   };
 
   return (
-    <Section id="template" title="Email template" done={done}>
+    <Section id="template" title="Email template" done={done} summary="saved">
       <p className="muted">
         Your own email, used instead of an AI draft when a company's research is thin, failed or missing, when Gemini's daily limit is used up, or when you
         choose it. Write it from the greeting to your closing: Striker adds your signature and the opt-out line. Placeholders:{" "}
@@ -1012,7 +958,7 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
   );
 
   return (
-    <Section id="preferences" title="Preferences" done={done}>
+    <Section id="preferences" title="Name, signature and preferences" done={done} summary="saved">
       <label htmlFor={`${id}-name`}>Your name</label>
       <input id={`${id}-name`} type="text" value={form.yourName} aria-describedby={describedBy("yourName")} onChange={(e) => set({ yourName: e.target.value })} />
       {err("yourName")}

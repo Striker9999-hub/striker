@@ -402,6 +402,10 @@ details.menu .menu-list button { margin: 0; justify-content: flex-start; white-s
 /* Collapsible sections (components/Section.tsx). */
 .section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .section-head h2 { margin: 0; flex: 1; min-width: 0; }
+.collapsible.is-done .section-head h2 { flex: none; }
+.section-summary { flex: 1; min-width: 0; color: var(--muted); }
+.section-summary::before { content: "· "; }
+.section-toggle .chevron.tick { color: var(--green); }
 .section-head .card-action { display: flex; gap: var(--space-2); align-items: center; }
 .section-head .card-action > button, .section-head .card-action > .btn { margin: 0; }
 button.section-toggle {
@@ -412,8 +416,6 @@ button.section-toggle:focus-visible { outline: 2px solid var(--ink); outline-off
 .section-toggle .chevron { display: inline-block; width: 1em; color: var(--muted); font-size: .9em; flex: none; }
 .section-body { margin-top: var(--space-2); }
 .section-body[hidden] { display: none; }
-.expand-all { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin-top: var(--space-2); font-size: 13px; color: var(--muted); }
-.expand-all button.link { margin: 0; }
 
 /* Settings → AI providers */
 .provider-card { margin-top: var(--space-3); box-shadow: none; }
@@ -519,3 +521,9 @@ button .muted, .btn .muted, .chip .muted, .bar-label .muted { color: var(--gray-
 .recipients li { gap: 12px; }
 .recipients li.is-out strong { color: var(--muted); }
 .cell-sub { display: block; color: var(--muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.advanced { margin-top: var(--space-6); }
+details.advanced > summary { list-style: none; display: flex; align-items: center; gap: 8px; }
+details.advanced > summary::-webkit-details-marker { display: none; }
+details.advanced > summary::before { content: "▸"; color: var(--muted); }
+details.advanced[open] > summary::before { content: "▾"; }
+details.advanced > summary .group-h { margin: 0; display: inline; }

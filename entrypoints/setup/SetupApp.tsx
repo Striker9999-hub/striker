@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { Section, SectionGroup } from "@/components/Section";
+import { Section } from "@/components/Section";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { ConnectForm } from "@/components/ConnectForm";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
@@ -91,7 +91,6 @@ export function SetupApp() {
   };
 
   return (
-    <SectionGroup name="setup">
     <main className="wizard">
       <PageHeader
         title="Set up Striker"
@@ -120,7 +119,7 @@ export function SetupApp() {
           ))}
         </ol>
       </nav>
-      <Section storeKey="step" title={`Step ${index + 1} of ${STEP_IDS.length}: ${TITLES[progress.step]}`}>
+      <Section title={`Step ${index + 1} of ${STEP_IDS.length}: ${TITLES[progress.step]}`}>
         {body[progress.step]}
         {index > 0 && !isSetupComplete(progress) && (
           <button type="button" onClick={back}>
@@ -130,7 +129,6 @@ export function SetupApp() {
       </Section>
       <SetupFaq />
     </main>
-    </SectionGroup>
   );
 }
 
