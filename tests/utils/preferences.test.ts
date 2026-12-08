@@ -97,9 +97,19 @@ describe("validatePreferences", () => {
       TODAY,
     );
     if (r.ok) throw new Error("should fail");
-    expect(Object.keys(r.errors).sort()).toEqual(["availableFrom", "locations", "resumeUrl", "seniority", "targetRoles", "yourName"]);
+    expect(Object.keys(r.errors).sort()).toEqual(["availableFrom", "resumeUrl", "seniority", "targetRoles", "yourName"]);
     expect(validatePreferences({ ...FORM, availabilityKind: "notice", noticeWeeks: "30" }, TODAY)).toMatchObject({ ok: false, errors: { noticeWeeks: "Enter 1 to 26 weeks." } });
     expect(validatePreferences({ ...FORM, signature: "Someone else" }, TODAY)).toMatchObject({ ok: false, errors: { signature: expect.stringMatching(/your name/) } });
+  });
+
+  it("leaves what you're looking for optional: no roles, seniority or locations means not given", () => {
+    const r = validatePreferences({ ...FORM, targetRoles: "", seniority: "", locations: "" }, TODAY);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.preferences.targetRoles).toEqual([]);
+    expect(r.preferences.locations).toEqual([]);
+    expect("seniority" in r.preferences).toBe(false);
+    const saved = { ...r.preferences, savedAt: "2026-12-09T12:00:00.000Z" };
+    expect(restorePreferences(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
   });
 
   it("accepts a future start date and 'now'", () => {

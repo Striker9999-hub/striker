@@ -142,7 +142,7 @@ export function SendingCard({ conn, extra }: { conn: SenderConnection; extra?: R
     return (
       <section className="card" aria-labelledby="sending-h">
         <SendingHeading status={null} connected={false} />
-        <p className="muted">This browser isn't connected to your sender. Paste your connection code in Settings.</p>
+        <p className="muted">This browser isn't connected to your sender.</p>
       </section>
     );
   }

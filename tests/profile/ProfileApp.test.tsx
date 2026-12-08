@@ -267,7 +267,8 @@ describe("preferences", () => {
     render(<ProfileApp />);
     await user.click(await screen.findByRole("button", { name: "Save preferences" }));
     await screen.findByText("Fix the highlighted fields.");
-    expect(screen.getByText("Add at least one target role.")).toBeTruthy();
+    expect(screen.getByText("Enter your name as recipients should see it.")).toBeTruthy();
+    expect(screen.queryByText(/target role/)).toBeNull(); // optional now
 
     await user.type(screen.getByLabelText("Your name"), "Jane Doe");
     await user.type(screen.getByLabelText(/Target roles/), "Product Manager");

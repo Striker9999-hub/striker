@@ -37,7 +37,8 @@ export type Availability = { kind: "now" } | { kind: "from"; date: string } | { 
 export interface Preferences {
   yourName: string;
   targetRoles: string[];
-  seniority: Seniority;
+  /** Optional since UX redesign §10.1: missing = not given. */
+  seniority?: Seniority;
   opportunityType: OpportunityType;
   /** Countries or regions where the user can work. */
   locations: string[];
@@ -218,20 +219,19 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   else if (yourName.length > L.nameChars) errors.yourName = `Keep your name under ${L.nameChars} characters.`;
 
   const targetRoles = splitList(form.targetRoles);
-  if (targetRoles.length === 0) errors.targetRoles = "Add at least one target role.";
-  else if (targetRoles.length > L.roles) errors.targetRoles = `Add at most ${L.roles} roles.`;
+  // Optional since the shorter setup (UX redesign §10.1): empty means "not given".
+  if (targetRoles.length > L.roles) errors.targetRoles = `Add at most ${L.roles} roles.`;
   else if (targetRoles.some((r) => r.length > L.roleChars)) errors.targetRoles = `Keep each role under ${L.roleChars} characters.`;
 
-  const seniority = oneOf(SENIORITIES, form.seniority);
-  if (!seniority) errors.seniority = "Pick a seniority.";
+  const seniority = form.seniority ? oneOf(SENIORITIES, form.seniority) : null;
+  if (form.seniority && !seniority) errors.seniority = "Pick a seniority.";
   const opportunityType = oneOf(OPPORTUNITY_TYPES, form.opportunityType);
   if (!opportunityType) errors.opportunityType = "Pick an opportunity type.";
   const remote = oneOf(REMOTE_OPTIONS, form.remote);
   if (!remote) errors.remote = "Pick a remote preference.";
 
   const locations = splitList(form.locations);
-  if (locations.length === 0) errors.locations = "Add at least one country or region where you can work.";
-  else if (locations.length > L.locations) errors.locations = `Add at most ${L.locations} places.`;
+  if (locations.length > L.locations) errors.locations = `Add at most ${L.locations} places.`;
   else if (locations.some((l) => l.length > L.locationChars)) errors.locations = `Keep each place under ${L.locationChars} characters.`;
 
   let availability: Availability | null = null;
@@ -273,7 +273,6 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   const preferences: Omit<Preferences, "savedAt"> = {
     yourName,
     targetRoles,
-    seniority: seniority!,
     opportunityType: opportunityType!,
     locations,
     openToRelocation: !!form.openToRelocation,
@@ -282,6 +281,7 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
     signature,
     optOutLine,
   };
+  if (seniority) preferences.seniority = seniority;
   if (portfolioUrl) preferences.portfolioUrl = portfolioUrl;
   if (resumeUrl) preferences.resumeUrl = resumeUrl;
   return { ok: true, preferences, notes };

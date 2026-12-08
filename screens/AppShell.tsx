@@ -11,8 +11,6 @@ import { ROUTES } from "@/utils/appNav";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { SetupApp } from "@/entrypoints/setup/SetupApp";
-import { ResearchApp } from "@/entrypoints/research/ResearchApp";
-import { DraftsApp } from "@/entrypoints/drafts/DraftsApp";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import { CampaignsScreen } from "./CampaignsScreen";
 import { CampaignFlow } from "./CampaignFlow";
@@ -47,8 +45,9 @@ export function screenFor(route: string): ReactNode {
     case "campaigns": {
       if (parts.length === 1) return <CampaignsScreen />;
       if (parts[1] === "all") return <CampaignApp />;
-      if (parts[1] === "current" && parts[2] === "research") return <ResearchApp />;
-      if (parts[1] === "current" && parts[2] === "drafts") return <DraftsApp />;
+      // The separate Research and all-drafts pages are gone (UX redesign §10.1): Write and Review do both.
+      if (parts[1] === "current" && parts[2] === "research") return <CampaignFlow id="current" step="write" />;
+      if (parts[1] === "current" && parts[2] === "drafts") return <CampaignFlow id="current" step="review" />;
       return <CampaignFlow id={decodeURIComponent(parts[1] ?? "current")} step={parts[2] ?? ""} />;
     }
     default:

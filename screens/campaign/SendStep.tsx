@@ -92,8 +92,25 @@ export function SendStep({ id }: { id: string }) {
       <p>{scheduleText(schedule)}</p>
       {outCount > 0 && <p className="muted">{plural(outCount, "email")} not approved (skipped, not drafted or not reviewed) stay out of this campaign.</p>}
       {status?.devMode && <Chip tone="gray">Test mode: only your test addresses receive email</Chip>}
-      {status === null && <p className="warning">Your sender isn't connected or didn't answer. Connect it in Settings to queue emails.</p>}
-      {blocked && <p className="error">An approved email now has a Must fix. Fix it in Review first.</p>}
+      {status === null && (
+        <p className="warning">
+          Your sender isn't connected or didn't answer.{" "}
+          <button type="button" className="sm" onClick={() => void checkSender().then((r) => setStatus(r?.ok ? r.data : null))}>
+            Try again
+          </button>{" "}
+          <button type="button" className="sm" onClick={() => void openApp(ROUTES.settings)}>
+            Open Settings
+          </button>
+        </p>
+      )}
+      {blocked && (
+        <p className="error">
+          An approved email now has a Must fix.{" "}
+          <a className="btn sm" href={`#${ROUTES.current("review")}`}>
+            Fix it in Review
+          </a>
+        </p>
+      )}
       {error && (
         <p role="alert" className="error">
           {error} Nothing is sent twice if you try again.

@@ -941,7 +941,14 @@ function DoNotContact() {
       <button type="button" disabled={busy || value.trim() === ""} onClick={() => void add()}>
         {busy ? "Adding…" : "Add to do-not-contact list"}
       </button>
-      {result && "notConnected" in result && <p className="warning">Connect your sender in Settings first: the list lives in your Sheet.</p>}
+      {result && "notConnected" in result && (
+        <p className="warning">
+          Connect your sender first: the list lives in your Sheet.{" "}
+          <button type="button" className="sm" onClick={() => void openApp(ROUTES.settings)}>
+            Connect your sender
+          </button>
+        </p>
+      )}
       {result && !("notConnected" in result) && !result.ok && <SenderErrorMessage error={result.error} />}
       {result?.ok && (
         <p className="status" role="status">

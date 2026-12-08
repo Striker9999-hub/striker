@@ -921,6 +921,9 @@ function TemplateSection({ done, knownTerms, onSaved }: { done: boolean; knownTe
 // ---------------------------------------------------------------------------
 // Preferences
 
+/** The job-search fields, under "What you're looking for (optional)" (UX redesign §10.1). */
+const LOOKING_FOR = ["targetRoles", "seniority", "opportunityType", "locations", "remote", "availabilityKind", "availableFrom", "noticeWeeks"] as const;
+
 function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; defaultName: string; onSaved: () => void }) {
   const id = useId();
   const [form, setForm] = useState<PreferencesForm | null>(null);
@@ -962,12 +965,15 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
       <label htmlFor={`${id}-name`}>Your name</label>
       <input id={`${id}-name`} type="text" value={form.yourName} aria-describedby={describedBy("yourName")} onChange={(e) => set({ yourName: e.target.value })} />
       {err("yourName")}
+      <details className="more" open={LOOKING_FOR.some((k) => errors[k])}>
+      <summary>What you're looking for (optional)</summary>
+      <p className="muted">Leave these empty if you like: emails then don't mention them.</p>
       <label htmlFor={`${id}-roles`}>Target roles (one per line, up to 5)</label>
       <textarea id={`${id}-roles`} rows={3} value={form.targetRoles} aria-describedby={describedBy("targetRoles")} onChange={(e) => set({ targetRoles: e.target.value })} />
       {err("targetRoles")}
       <label htmlFor={`${id}-seniority`}>Seniority</label>
       <select id={`${id}-seniority`} value={form.seniority} aria-describedby={describedBy("seniority")} onChange={(e) => set({ seniority: e.target.value })}>
-        <option value="">Choose…</option>
+        <option value="">Not given</option>
         {SENIORITIES.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
@@ -1003,6 +1009,7 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
           {err("noticeWeeks")}
         </>
       )}
+      </details>
       <div className="row">
         <div>
           <label htmlFor={`${id}-portfolio`}>Portfolio link (optional)</label>

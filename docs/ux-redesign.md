@@ -270,8 +270,22 @@ Rule: if it doesn't help you decide or act on that screen, it goes.
 | Settings | Long Learn-more paragraphs (kept as one InfoTip each) | AI provider bench numbers; Check for new AI options |
 | Profile | — | Extracted resume raw text; facts list |
 
-As each screen is built I'll check it against the table above and update
-the table with what actually changed.
+**What actually changed (9 Dec 2026):**
+
+| Screen | Done |
+|---|---|
+| All long pages | Expand all / Collapse all and the remembered state removed. A finished section is one line, "✓ Title · summary [Edit]"; it opens by itself if it stops being finished. |
+| Home | Setup progress shows only until setup is done. The two stat cards stay (with coloured icons, as asked later). |
+| Import | Wizard File → Match columns → Check → Done. Filter chips and the "valid format" paragraph removed; separator, list name and time zone under Details; rows fixed inline. |
+| Recipients | One sentence, list ticks, one summary line, each person with a tick, avatar and the reason they're left out. The three big numbers are gone. |
+| Write | Live status per company (§11.1); the old Research and all-drafts pages are gone (their routes open Write and Review). |
+| Review | As §5.3. Next stays grey while emails still wait, so Approve is the one main button. |
+| Send & track | Schedule line and one button; "Try again" / "Open Settings" when the sender doesn't answer; "Fix it in Review" for a Must fix; Send now with "Update sender" on old senders. |
+| Settings | Main: Your email, Sender (one line), Sending limits (one line: "up to 20 a day, Mon–Fri 09:00–17:00 recipient time"), AI key, Theme, Delete. Advanced: pause alerts, Not now, Gemini budget, AI providers, website finder, drafting options. |
+| Your email | About you first. Target roles, seniority, opportunity type, locations, remote and availability are optional, under "What you're looking for (optional)"; empty ones are "not given" in the prompt. The "Ready to draft" checklist is gone. |
+
+Not done yet: Learn-more paragraphs to InfoTips in Settings; the shorter
+setup wizard (§10.1).
 
 ## 8. Research: budget and speed
 
@@ -496,14 +510,26 @@ Datawerk      ✕ Website didn't load                   [Retry] [Use template] [
 
 ### 11.2 Waiting, empty, error and blocked states
 
-Every such state in the app is listed in a table here as it's fixed: the
-screen, the state, the sentence, and the fix button. Examples:
-- "Your sender needs an update to do this." → **Update sender**
-- "Gemini's daily limit is reached; continuing with Groq." → no button
-  needed
-- "No contacts yet." → **Import a CSV**
-- "Your sender isn't reachable right now." → **Try again** · **Open your
-  Sheet**
+Each state says why in one sentence and has the fix right there.
+
+| Screen | State | Sentence | Fix |
+|---|---|---|---|
+| Recipients | No lists | "No contacts yet. Import a CSV to start." | **Import contacts** |
+| Recipients | Nobody ticked | Next says "Tick a list first: nobody gets this campaign yet." | the list ticks above |
+| Recipients | Person left out | Chip: do-not-contact / already contacted / queued / Not now | — (protects you) |
+| Import | Bad email, no first name | "\"carl@\" isn't a valid email format." / "No first name." | inline field + **Save** (or "Hello,") |
+| Import | Nothing importable | Next: "No row can be imported yet: fix the rows marked above." | the inline fixes |
+| Import | Sheet check not possible | "Connect your sender first: the list lives in your Sheet." | **Connect your sender** |
+| Write | No AI key / Your email missing | "Personal lines need Your email first…" | **Open Your email**, **Add your AI key**, **Use template** |
+| Write | A company failed | Chip "Problem" with the reason | **Retry**, **Use template**, **Skip** |
+| Review | Nothing to review | `emptyReviewReasons`: why the count is 0 | the matching button |
+| Review | Must fix | at the exact spot in the email | one-click fix |
+| Send | Nothing approved | "No approved emails yet." | **Go to Review** |
+| Send | Sender not answering | "Your sender isn't connected or didn't answer." | **Try again**, **Open Settings** |
+| Send | Approved email has a Must fix | "An approved email now has a Must fix." | **Fix it in Review** |
+| Send & track | Send now on a sender < 1.8.0 | "Needs sender 1.8.0." | **Update sender** |
+| Home / side panel | Not connected | "This browser isn't connected to your sender." | **Connect your sender** (main button) |
+| Settings | Sender needs an update | the update banner, section opens by itself | **How to update** steps |
 
 ### 11.3 Send now
 

@@ -60,7 +60,7 @@ export function companyFacts(rec: CompanyResearch | null, prefix: string): Evide
     });
 }
 
-const label = (list: readonly (readonly [string, string])[], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
+const label = (list: readonly (readonly [string, string])[], v: string | undefined) => (v ? (list.find(([k]) => k === v)?.[1] ?? v) : "");
 
 function availabilityText(p: Preferences): string {
   const a = p.availability;
@@ -147,7 +147,7 @@ export function draftPrompt(drafts: readonly Draft[], ctx: DraftContext): { prom
     ctx.sample.exampleSubject ? `Subject style (length and tone only, don't copy its words): "${strip(ctx.sample.exampleSubject)}"` : "",
   ].filter(Boolean);
   const sender = [
-    `Target roles: ${p.targetRoles.join(", ") || "not given"}; seniority: ${label(SENIORITIES, p.seniority)}; looking for: ${label(OPPORTUNITY_TYPES, p.opportunityType)}.`,
+    `Target roles: ${p.targetRoles.join(", ") || "not given"}; seniority: ${label(SENIORITIES, p.seniority) || "not given"}; looking for: ${label(OPPORTUNITY_TYPES, p.opportunityType)}.`,
     `Locations: ${p.locations.join(", ") || "not given"}${p.openToRelocation ? " (open to relocation)" : ""}; work: ${label(REMOTE_OPTIONS, p.remote)}; ${availabilityText(p)}.`,
   ];
   const contacts = drafts.map((d) => `${d.id} at C${companies.findIndex((c) => c.key === d.company.key) + 1}; job title: ${strip(d.fields.title ?? "unknown")}`);
