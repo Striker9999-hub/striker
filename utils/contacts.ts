@@ -66,6 +66,12 @@ export interface ContactList {
   leftOut?: true;
 }
 
+/** One entry per address (the first in list order): a person in two lists gets one email. */
+export function oncePerAddress<T extends { contact: Pick<Contact, "email"> }>(xs: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return xs.filter((x) => (seen.has(x.contact.email) ? false : (seen.add(x.contact.email), true)));
+}
+
 /** The one rule for who is picked for campaigns: ticked, and the list isn't left out. */
 export function inCampaign(x: { list: Pick<ContactList, "leftOut">; contact: Pick<Contact, "selected"> }): boolean {
   return x.contact.selected && !x.list.leftOut;
@@ -233,47 +239,51 @@ export async function saveNewList(input: NewList, now = new Date()): Promise<Con
 export interface ImportResult {
   list: ContactList;
   added: number;
+  /** Contacts already stored in another list: updated there and added to this list too. */
   updated: number;
-  /** Lists every contact of which moved here, so they were removed. */
-  emptied: string[];
-  /** Old place → new place of each contact that moved (for drafts in preparation). */
+  /** Each stored copy that got the file's data (for drafts in preparation, which follow it). */
   moved: { from: { listId: string; contactId: string }; to: { listId: string; contactId: string }; contact: Contact }[];
 }
 
+/** A stored copy with the file's data, keeping its own id, row, tick and Sheet results. */
+function refreshed(copy: Contact, data: ValidContact, sheet: SheetInfo | undefined, defaultTimeZone: string | undefined): Contact {
+  const next: Contact = { ...withDefaultZone(data, defaultTimeZone), id: copy.id, row: copy.row, selected: copy.selected && !sheet?.excluded };
+  const info = sheet ?? copy.sheet;
+  if (info) next.sheet = { ...info };
+  return next;
+}
+
 /**
- * Saves an import (re-import rule, 9 Dec 2026). An address already stored in
- * any list is updated, not duplicated: it moves into the new list with the
- * file's data (`contacts` already holds the merged values, see
- * mergeContact), keeping its id, its tick and its Sheet results. Other
- * copies of it are removed, and a list left empty is removed too. One
- * storage write.
+ * Saves an import (re-import rule, 10 Dec 2026). The new list gets every
+ * valid row of its file. An address already stored in other lists stays
+ * there too: every stored copy is updated with the file's data (`contacts`
+ * already holds the merged values, see mergeContact), keeping its id, tick
+ * and Sheet results, and the new list gets its own copy with the same tick.
+ * No list is removed. Campaigns pick each address once (routeContacts).
+ * One storage write.
  */
 export async function saveImport(input: NewList, now = new Date()): Promise<ImportResult> {
   const lists = await loadLists();
   const stored = new Map<string, Contact[]>();
   for (const l of lists) stored.set(l.id, await loadContacts(l.id));
-  const firstCopy = new Map<string, { listId: string; contact: Contact }>();
-  for (const l of lists) for (const c of stored.get(l.id)!) if (!firstCopy.has(c.email)) firstCopy.set(c.email, { listId: l.id, contact: c });
+  const firstCopy = new Map<string, Contact>();
+  for (const l of lists) for (const c of stored.get(l.id)!) if (!firstCopy.has(c.email)) firstCopy.set(c.email, c);
 
   const id = crypto.randomUUID();
   const defaultTimeZone = ianaZone(input.defaultTimeZone) ?? undefined;
-  const moving = new Set<string>();
-  const moved: ImportResult["moved"] = [];
+  const fileData = new Map<string, { data: ValidContact; sheet: SheetInfo | undefined }>();
   let updated = 0;
   const contacts: Contact[] = input.contacts.map((c) => {
     const sheet = input.sheet?.get(c.email);
     const old = firstCopy.get(c.email);
+    const { row, ...data } = c;
+    const contact: Contact = { ...withDefaultZone(data, defaultTimeZone), id: crypto.randomUUID(), row, selected: old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior };
+    const info = sheet ?? old?.sheet;
+    if (info) contact.sheet = { ...info };
     if (old) {
-      moving.add(c.email);
       updated++;
-      const contact: Contact = { ...withDefaultZone(c, defaultTimeZone), id: old.contact.id, selected: old.contact.selected && !sheet?.excluded };
-      const info = sheet ?? old.contact.sheet;
-      if (info) contact.sheet = { ...info };
-      moved.push({ from: { listId: old.listId, contactId: old.contact.id }, to: { listId: id, contactId: old.contact.id }, contact });
-      return contact;
+      fileData.set(c.email, { data, sheet });
     }
-    const contact: Contact = { ...withDefaultZone(c, defaultTimeZone), id: crypto.randomUUID(), selected: !sheet?.excluded && !sheet?.prior };
-    if (sheet) contact.sheet = { ...sheet };
     return contact;
   });
   const list: ContactList = {
@@ -287,22 +297,25 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
   };
 
   const items: Record<string, unknown> = { [contactsKey(id)]: contacts };
-  const kept: ContactList[] = [];
-  const emptied: ContactList[] = [];
-  for (const l of lists) {
+  const moved: ImportResult["moved"] = [];
+  const nextLists = lists.map((l) => {
     const before = stored.get(l.id)!;
-    const after = before.filter((c) => !moving.has(c.email));
-    if (after.length === before.length) kept.push(l);
-    else if (after.length === 0) emptied.push(l);
-    else {
-      items[contactsKey(l.id)] = after;
-      kept.push({ ...l, counts: { ...l.counts, imported: after.length, warned: after.filter((c) => c.warnings.length > 0).length } });
-    }
-  }
-  items[LISTS_KEY] = [...kept, list];
+    let touched = false;
+    const after = before.map((c) => {
+      const f = fileData.get(c.email);
+      if (!f) return c;
+      touched = true;
+      const next = refreshed(c, f.data, f.sheet, l.defaultTimeZone);
+      moved.push({ from: { listId: l.id, contactId: c.id }, to: { listId: l.id, contactId: c.id }, contact: next });
+      return next;
+    });
+    if (!touched) return l;
+    items[contactsKey(l.id)] = after;
+    return { ...l, counts: { ...l.counts, warned: after.filter((c) => c.warnings.length > 0).length } };
+  });
+  items[LISTS_KEY] = [...nextLists, list];
   await write(items);
-  if (emptied.length) await browser.storage.local.remove(emptied.map((l) => contactsKey(l.id)));
-  return { list, added: contacts.length - updated, updated, emptied: emptied.map((l) => l.name), moved };
+  return { list, added: contacts.length - updated, updated, moved };
 }
 
 /** The contact with the list default filled in when its own columns gave no zone. */
@@ -319,10 +332,66 @@ export function recipientTimeZone(c: Pick<Contact, "timeZone">): string | undefi
   return c.timeZone && ianaZone(c.timeZone) ? c.timeZone : undefined;
 }
 
-export async function deleteList(listId: string): Promise<void> {
-  const lists = (await loadLists()).filter((l) => l.id !== listId);
-  await browser.storage.local.set({ [LISTS_KEY]: lists });
+/** Where contacts go when their only list is deleted and you keep them. */
+export const KEPT_LIST_NAME = "Contacts without a list";
+
+/**
+ * Deletes a list from this browser. Contacts also in another list stay
+ * there. The others are removed with `removeOnlyHere`, or else kept in
+ * "Contacts without a list". Never touches the Sheet (its do-not-contact
+ * and contacted records stay as they are).
+ */
+export async function deleteList(listId: string, opts: { removeOnlyHere?: boolean } = {}, now = new Date()): Promise<{ removed: number; kept: number }> {
+  const all = await loadLists();
+  const lists = all.filter((l) => l.id !== listId);
+  const own = await loadContacts(listId);
+  const elsewhere = new Set<string>();
+  for (const l of lists) for (const c of await loadContacts(l.id)) elsewhere.add(c.email);
+  const onlyHere = own.filter((c) => !elsewhere.has(c.email));
+  const items: Record<string, unknown> = {};
+  if (onlyHere.length && !opts.removeOnlyHere) {
+    let kept = lists.find((l) => l.name === KEPT_LIST_NAME);
+    const keptContacts = kept ? await loadContacts(kept.id) : [];
+    const contacts = [...keptContacts, ...onlyHere];
+    if (!kept) {
+      kept = { id: crypto.randomUUID(), name: KEPT_LIST_NAME, fileName: "", importedAt: now.toISOString(), counts: { imported: 0, warned: 0, rejected: 0 }, sheetCheck: { state: "never", checked: 0 } };
+      lists.push(kept);
+    }
+    const i = lists.indexOf(kept);
+    lists[i] = { ...kept, counts: { ...kept.counts, imported: contacts.length, warned: contacts.filter((c) => c.warnings.length > 0).length } };
+    items[contactsKey(kept.id)] = contacts;
+  }
+  items[LISTS_KEY] = lists;
+  await write(items);
   await browser.storage.local.remove(contactsKey(listId));
+  return { removed: opts.removeOnlyHere ? onlyHere.length : 0, kept: opts.removeOnlyHere ? 0 : onlyHere.length };
+}
+
+/** How many of a list's contacts are in no other list. */
+export async function onlyInList(listId: string): Promise<number> {
+  const lists = (await loadLists()).filter((l) => l.id !== listId);
+  const elsewhere = new Set<string>();
+  for (const l of lists) for (const c of await loadContacts(l.id)) elsewhere.add(c.email);
+  return (await loadContacts(listId)).filter((c) => !elsewhere.has(c.email)).length;
+}
+
+export async function renameList(listId: string, name: string): Promise<ContactList | null> {
+  const clean = name.replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!clean) return null;
+  const lists = await loadLists();
+  const i = lists.findIndex((l) => l.id === listId);
+  if (i < 0) return null;
+  lists[i] = { ...lists[i]!, name: clean };
+  await browser.storage.local.set({ [LISTS_KEY]: lists });
+  return lists[i]!;
+}
+
+/** A list as CSV rows (header first), with the columns Striker imports. */
+export function listCsvRows(contacts: readonly Contact[]): string[][] {
+  return [
+    ["Email", "First name", "Last name", "Company", "Job title", "Location", "Time zone"],
+    ...contacts.map((c) => [c.emailRaw || c.email, c.firstName ?? "", c.lastName ?? (c.fullName && !c.firstName ? c.fullName : ""), c.company ?? "", c.title ?? "", c.location ?? "", c.timeZone ?? ""]),
+  ];
 }
 
 /** Review's inline "First name" (9 Dec 2026): saved on the contact too, so later campaigns have it. */

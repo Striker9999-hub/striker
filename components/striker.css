@@ -592,3 +592,19 @@ a.card-link.stat:hover { border-color: var(--cyan); }
 .stat-wrap { position: relative; }
 .stat-wrap > a.card { display: flex; }
 .stat-wrap .stat-tip { position: absolute; top: 10px; right: 12px; }
+
+/* Contacts lists: one full-width row each, the whole row opens it (10 Dec 2026) */
+ul.rows.lists > li { display: flex; align-items: center; gap: var(--space-3); padding: 8px 10px; border-radius: var(--radius-md); }
+ul.rows.lists > li span { margin-right: 0; }
+ul.rows.lists > li.is-selected { background: var(--nav-current); }
+button.row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 2px 0; border: 0; background: none; color: var(--ink); text-align: left; justify-content: flex-start; font-weight: 400; }
+button.row-open:hover:not(:disabled) { background: none; }
+button.row-open strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.row-menu { position: relative; flex: none; }
+button.icon-btn { margin: 0; width: 32px; height: 30px; padding: 0; justify-content: center; font-weight: 700; line-height: 1; }
+ul.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; list-style: none; margin: 0; padding: var(--space-1); min-width: 160px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+ul.menu button { display: flex; width: 100%; margin: 0; border: 0; background: none; justify-content: flex-start; white-space: nowrap; padding: 6px 10px; color: var(--ink); font-weight: 400; }
+ul.menu button:hover, ul.menu button:focus-visible { background: var(--secondary); }
+ul.menu button.danger-text { color: var(--red); }
+.with-tip { display: inline-flex; align-items: center; gap: 4px; }
+td.nowrap { white-space: nowrap; }

@@ -15,7 +15,7 @@
  *   its cooldown passes; then the contact may get one new email, if nothing
  *   was queued or sent to them since (utils/notNow.ts).
  */
-import { inCampaign, type Contact, type ContactList } from "./contacts";
+import { inCampaign, oncePerAddress, type Contact, type ContactList } from "./contacts";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "./researchDomains";
 import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
@@ -119,7 +119,7 @@ export function routeContacts(input: {
   /** Contact id → this browser's latest queue time (for "Not now"). */
   queuedAt?: ReadonlyMap<string, string>;
 }): RoutedCompany[] {
-  const selected = input.contacts.filter(inCampaign);
+  const selected = oncePerAddress(input.contacts.filter(inCampaign));
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
   return groupCompanies(selected.map(toGroupable), input.overrides).map((company) => {
     const record = input.records[company.key] ?? null;

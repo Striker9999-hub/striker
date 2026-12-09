@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
@@ -104,7 +104,7 @@ describe("contacts page", () => {
     await saveNewList({ name: "Berlin", fileName: "b.csv", contacts: [c("a@acme.com", 2)], rejected: 0 });
     const user = userEvent.setup();
     render(<ContactsApp />);
-    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await user.click(await screen.findByRole("button", { name: /^Berlin/ }));
     const page = (await screen.findByRole("heading", { name: "Berlin" })).closest("section")!;
     expect(await within(page).findByRole("button", { name: "Start a campaign with this list" })).toBeTruthy();
     expect(page.querySelectorAll("button.primary, button.accent")).toHaveLength(1);
@@ -114,7 +114,7 @@ describe("contacts page", () => {
     await saveBatch(batch);
     await setCurrentBatch(batch.id);
     render(<ContactsApp />);
-    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await user.click(await screen.findByRole("button", { name: /^Berlin/ }));
     expect(await screen.findByRole("button", { name: "Open the campaign in preparation" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a campaign with this list" })).toBeNull();
   });
@@ -213,32 +213,60 @@ describe("contacts page", () => {
       sheet: new Map([["x@acme.com", { excluded: true as const }]]),
     });
     render(<ContactsApp />);
-    expect(await screen.findByText("Not checked against your Sheet yet")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Open" }));
+    // A full-width row: avatar, name, "N contacts · date"; the row itself opens the list.
+    const row = (await screen.findByRole("button", { name: /^Berlin/ })).closest("li")!;
+    expect(row.textContent).toMatch(/Berlin2 contacts · \d+ \w+/);
+    expect(within(row).queryByRole("button", { name: "Open" })).toBeNull();
+    await user.click(row);
     expect(await screen.findByText(/2 contacts · 1 selected for campaigns/)).toBeTruthy();
-    expect(screen.getByText("On your do-not-contact list.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Berlin/ }).closest("li")!.className).toContain("is-selected");
+    expect(screen.getByText("Do not contact").className).toBe("chip red");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Use", "Email", "First name", "Last name", "Company", "Job title", "Time zone", "Status", "Notes"]);
     expect((screen.getByLabelText("Use x@acme.com") as HTMLInputElement).disabled).toBe(true);
     await user.click(screen.getByLabelText("Use A@acme.com"));
     expect(await screen.findByText(/0 selected/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Select all" }));
     expect(await screen.findByText(/1 selected/)).toBeTruthy(); // excluded stays out
 
-    await user.click(screen.getByRole("button", { name: "All lists" }));
-    await user.click(await screen.findByRole("button", { name: "Delete list" }));
-    await user.click(screen.getByRole("button", { name: "Yes, delete" }));
+    await user.click(screen.getByRole("button", { name: "Actions for Berlin" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete list" }));
+    const dialog = screen.getByRole("dialog", { name: 'Delete "Berlin"?' });
+    expect(dialog.textContent).toContain("Your Sheet's do-not-contact and already-contacted records don't change.");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Also remove contacts that aren't in any other list" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete list" }));
     expect(await screen.findByText("No contacts yet.")).toBeTruthy();
     expect(await loadContacts(list.id)).toEqual([]);
   });
 
-  it("shows an empty state, then the lists with a Start a campaign button (M9)", async () => {
+  it("shows an empty state, then the lists; the only Start a campaign is the open list's", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<ContactsApp />);
     expect(await screen.findByText("Import a CSV to start.")).toBeTruthy();
     unmount();
     await saveNewList({ name: "Fintech CTOs", fileName: "f.csv", contacts: [{ email: "ann@acme.com", emailRaw: "ann@acme.com", warnings: [], info: [], row: 2 }], rejected: 0 });
     render(<ContactsApp />);
-    await user.click(await screen.findByRole("button", { name: "Start a campaign" }));
-    expect((await browser.tabs.query({})).map((t) => t.url).filter(Boolean)).toEqual([appUrl("/campaigns/current/recipients")]);
+    await user.click(await screen.findByRole("button", { name: /^Fintech CTOs/ }));
+    expect(await screen.findByRole("button", { name: "Start a campaign with this list" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Start a campaign/ })).toHaveLength(1);
+  });
+
+  it("renames and exports a list from its ⋯ menu", async () => {
+    const user = userEvent.setup();
+    const created: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => (created.push(b), "blob:list"));
+    await saveNewList({ name: "Fintech", fileName: "f.csv", contacts: [{ email: "ann@acme.com", emailRaw: "ann@acme.com", firstName: "Ann", lastName: "Lee", warnings: [], info: [], row: 2 }], rejected: 0 });
+    render(<ContactsApp />);
+    await user.click(await screen.findByRole("button", { name: "Actions for Fintech" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const name = within(screen.getByRole("dialog", { name: "Rename list" })).getByLabelText("List name");
+    await user.clear(name);
+    await user.type(name, "Fintech CTOs");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByRole("button", { name: /^Fintech CTOs/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Actions for Fintech CTOs" }));
+    await user.click(screen.getByRole("menuitem", { name: "Export CSV" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(await created[0]!.text()).toContain("Email,First name,Last name,Company,Job title,Location,Time zone\r\nann@acme.com,Ann,Lee,,,,");
   });
 
   it("says the Sheet wasn't checked when no sender is connected, and still imports", async () => {
@@ -317,9 +345,10 @@ describe("contacts page", () => {
     await connectSender({ code: CODE });
     fakeTransport([{ ok: true, data: { matches: [{ email: "b@acme.com", prior: "queued" }] } }]);
     render(<ContactsApp />);
-    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await user.click(await screen.findByRole("button", { name: /^Berlin/ }));
+    expect(screen.getByRole("button", { name: "About Check against Sheet" })).toBeTruthy();
     await user.click(await screen.findByRole("button", { name: "Check against Sheet" }));
-    expect(await screen.findByText("Already queued in your Sheet.")).toBeTruthy();
+    expect(await screen.findByText("Queued")).toBeTruthy();
     expect(screen.getByText(/Checked against your Sheet on/)).toBeTruthy();
     expect((await loadContacts(list.id)).map((x) => [x.email, x.selected])).toEqual([
       ["a@acme.com", true],

@@ -1,13 +1,15 @@
-import { Chip, EmptyState, Icon, type ChipTone, PageHeader } from "@/components/ui";
+import { Chip, EmptyState, Icon, InfoTip, type ChipTone, PageHeader } from "@/components/ui";
+import { Dialog } from "@/components/Dialog";
+import { RowMenu } from "@/components/RowMenu";
 import { Avatar } from "@/components/Avatar";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { campaignStep } from "@/utils/campaignPlan";
 import { followContacts, loadCurrentBatch, saveBatch, type DraftBatch } from "@/utils/draftStore";
 import { loadTemplate } from "@/utils/profileStore";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, infoMessage, locationNote, warningMessage } from "@/utils/contactRules";
-import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
+import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity, zoneLine } from "@/utils/timeZones";
 import { loadSendSettings } from "@/utils/settings";
 import type { SendWindow } from "@/shared/limits";
 import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField, withRequired } from "@/utils/columnMapping";
@@ -33,7 +35,11 @@ import {
   type ContactList,
   StorageFullError,
   deleteList,
+  KEPT_LIST_NAME,
+  listCsvRows,
   listsByEmail,
+  onlyInList,
+  renameList,
   loadAllContacts,
   loadContacts,
   loadLists,
@@ -83,6 +89,11 @@ export function ContactsApp() {
     void refresh();
   }, [refresh]);
 
+  const onListsChanged = async (deleted?: string) => {
+    await refresh();
+    if (deleted && stage.kind === "list" && stage.listId === deleted) setStage({ kind: "lists" });
+  };
+
   const goHome = () => {
     setError(null);
     setStage({ kind: "lists" });
@@ -99,7 +110,7 @@ export function ContactsApp() {
       )}
       {stage.kind === "lists" && (
         <>
-          <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
+          <Lists lists={lists} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={onListsChanged} />
           <ChooseFile
             onReady={(draft) => {
               setError(null);
@@ -158,6 +169,7 @@ export function ContactsApp() {
                 }
               }
               setStage({ kind: "done", result, rejected: rejectedRows(draft.table, preview) });
+              await refresh();
             } catch (e) {
               setError(e instanceof StorageFullError ? e.message : "Couldn't save the contacts. Try again.");
             }
@@ -168,7 +180,7 @@ export function ContactsApp() {
       {stage.kind === "list" && (
         <div className="panes">
           <div className="pane-list">
-            <Lists lists={lists} selected={stage.listId} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={refresh} />
+            <Lists lists={lists} selected={stage.listId} onOpen={(listId) => setStage({ kind: "list", listId })} onChanged={onListsChanged} />
           </div>
           <div className="pane-detail">
             <ListView key={stage.listId} listId={stage.listId} onBack={goHome} />
@@ -657,15 +669,16 @@ export function StartCampaignButton({ listId }: { listId: string }) {
 }
 
 function Done({ result, rejected, onHome, onOpen }: { result: ImportResult; rejected: string[][]; onHome: () => void; onOpen: () => void }) {
-  const { list, added, updated, emptied } = result;
+  const { list, added, updated } = result;
   const n = (k: number) => `${k} ${k === 1 ? "contact" : "contacts"}`;
   return (
     <section aria-labelledby="done-h">
       <h2 id="done-h">Done</h2>
       <ImportSteps at={4} />
       <p className="status" role="status">
-        {updated ? `${n(added)} added and ${n(updated)} updated in "${list.name}".` : `${n(added)} imported into "${list.name}".`}
-        {emptied.length > 0 && ` "${emptied.join('", "')}" had only these contacts, so it was replaced by this list.`}
+        {updated
+          ? `${n(list.counts.imported)} in "${list.name}": ${added} new, ${updated} already in other lists (updated there too).`
+          : `${n(added)} imported into "${list.name}".`}
         {list.counts.rejected > 0 && ` ${list.counts.rejected} rejected rows were not imported.`}
       </p>
       <div className="hstack" style={{ marginTop: 12 }}>
@@ -704,8 +717,9 @@ function sheetState(list: ContactList): [ChipTone, string] {
 }
 
 
-function Lists({ lists, onOpen, onChanged, selected }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: () => Promise<void>; selected?: string }) {
-  const [confirming, setConfirming] = useState<string | null>(null);
+function Lists({ lists, onOpen, onChanged, selected }: { lists: ContactList[] | null; onOpen: (id: string) => void; onChanged: (deleted?: string) => Promise<void>; selected?: string }) {
+  const [renaming, setRenaming] = useState<ContactList | null>(null);
+  const [deleting, setDeleting] = useState<{ list: ContactList; onlyHere: number } | null>(null);
   if (lists === null) return <p aria-busy="true">Loading…</p>;
   if (lists.length === 0) return <EmptyState title="No contacts yet." text="Import a CSV to start." />;
   const total = lists.reduce((n, l) => n + l.counts.imported, 0);
@@ -716,58 +730,144 @@ function Lists({ lists, onOpen, onChanged, selected }: { lists: ContactList[] | 
         <span className="muted">
           {lists.length} {lists.length === 1 ? "list" : "lists"} · {total} {total === 1 ? "contact" : "contacts"}
         </span>
-        <span style={{ flex: 1 }} />
-        <button type="button" className="primary" onClick={() => void openApp(ROUTES.current("recipients"))}>
-          Start a campaign
-        </button>
       </div>
-      <ul className="rows lists">
-        {lists.map((l) => {
-          const [tone, state] = sheetState(l);
-          return (
-            <li key={l.id} className={selected === l.id ? "is-selected" : undefined}>
+      <ul className="rows lists" aria-label="Your lists">
+        {lists.map((l) => (
+          <li key={l.id} className={`clickable${selected === l.id ? " is-selected" : ""}`} onClick={() => onOpen(l.id)}>
+            <button type="button" className="row-open" aria-current={selected === l.id ? "true" : undefined} onClick={(e) => (e.stopPropagation(), onOpen(l.id))}>
               <Avatar name={l.name} />
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <span className="row-main">
                 <strong>{l.name}</strong>
-                <div className="muted">
-                  {l.counts.imported} {l.counts.imported === 1 ? "contact" : "contacts"} · imported {formatShortDate(l.importedAt)}
-                </div>
-              </div>
-              <Chip tone={tone}>{state}</Chip>
-              {confirming === l.id ? (
-                <>
-                  <span>Delete "{l.name}" from this browser?</span>
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={async () => {
-                      await deleteList(l.id);
-                      setConfirming(null);
-                      await onChanged();
-                    }}
-                  >
-                    Yes, delete
-                  </button>
-                  <button type="button" onClick={() => setConfirming(null)}>
-                    Keep it
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button type="button" onClick={() => onOpen(l.id)}>
-                    Open
-                  </button>
-                  <button type="button" className="link" onClick={() => setConfirming(l.id)}>
-                    Delete list
-                  </button>
-                </>
-              )}
-            </li>
-          );
-        })}
+                <span className="cell-sub">
+                  {l.counts.imported} {l.counts.imported === 1 ? "contact" : "contacts"} · {formatShortDate(l.importedAt)}
+                </span>
+              </span>
+            </button>
+            <RowMenu
+              label={`Actions for ${l.name}`}
+              items={[
+                { label: "Rename", onSelect: () => setRenaming(l) },
+                { label: "Export CSV", onSelect: () => void loadContacts(l.id).then((cs) => downloadCsv(listCsvRows(cs), `${l.name}.csv`)) },
+                { label: "Delete list", danger: true, onSelect: () => void onlyInList(l.id).then((onlyHere) => setDeleting({ list: l, onlyHere })) },
+              ]}
+            />
+          </li>
+        ))}
       </ul>
+      {renaming && (
+        <RenameDialog
+          list={renaming}
+          onClose={() => setRenaming(null)}
+          onSaved={async () => {
+            setRenaming(null);
+            await onChanged();
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteListDialog
+          list={deleting.list}
+          onlyHere={deleting.onlyHere}
+          onClose={() => setDeleting(null)}
+          onDeleted={async () => {
+            const id = deleting.list.id;
+            setDeleting(null);
+            await onChanged(id);
+          }}
+        />
+      )}
     </section>
   );
+}
+
+function RenameDialog({ list, onClose, onSaved }: { list: ContactList; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [name, setName] = useState(list.name);
+  const id = useId();
+  const save = async () => {
+    if (await renameList(list.id, name)) await onSaved();
+  };
+  return (
+    <Dialog
+      title="Rename list"
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="primary" disabled={!name.trim()} onClick={() => void save()}>
+            Save name
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <label htmlFor={id}>List name</label>
+      <input id={id} type="text" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+    </Dialog>
+  );
+}
+
+function DeleteListDialog({ list, onlyHere, onClose, onDeleted }: { list: ContactList; onlyHere: number; onClose: () => void; onDeleted: () => Promise<void> }) {
+  const [removeOnlyHere, setRemoveOnlyHere] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      title={`Delete "${list.name}"?`}
+      busy={busy}
+      initialFocus={cancel}
+      onClose={onClose}
+      actions={
+        <>
+          <button
+            type="button"
+            className="danger solid"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await deleteList(list.id, { removeOnlyHere });
+                await onDeleted();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Delete list
+          </button>
+          <button type="button" ref={cancel} onClick={onClose}>
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <p>The list goes from this browser. Your Sheet's do-not-contact and already-contacted records don't change.</p>
+      {onlyHere > 0 ? (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={removeOnlyHere} onChange={(e) => setRemoveOnlyHere(e.target.checked)} /> Also remove contacts that aren't in any other list
+          </label>
+          <p className="muted">
+            {onlyHere} {onlyHere === 1 ? "contact is" : "contacts are"} only in this list.{" "}
+            {removeOnlyHere ? "They'll be removed." : `They'll be kept in "${KEPT_LIST_NAME}".`}
+          </p>
+        </>
+      ) : (
+        <p className="muted">Everyone in it is also in another list, so no contact is removed.</p>
+      )}
+    </Dialog>
+  );
+}
+
+/** Sheet facts and the personal-address note as short chips. */
+function statusChips(c: Contact, notNowDays: number): [ChipTone, string, string][] {
+  const out: [ChipTone, string, string][] = [];
+  if (c.sheet?.excluded) out.push(["red", "Do not contact", "On your do-not-contact list."]);
+  if (c.sheet?.prior === "sent") out.push(["gray", "Already emailed", sheetNotes(c.sheet, notNowDays).find((n) => n.startsWith("Already emailed")) ?? "Already emailed."]);
+  if (c.sheet?.prior === "queued") out.push(["blue", "Queued", "Already queued in your Sheet."]);
+  if (c.sheet?.prior === "uncertain") out.push(["yellow", "Check Gmail", "An earlier email may have gone out: check Gmail Sent."]);
+  if (c.info.includes("personal_address")) out.push(["gray", "Personal address", infoMessage("personal_address", c)]);
+  return out;
 }
 
 function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
@@ -840,9 +940,12 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
       </p>
       <p className="muted">{sheetState(list)[1]}.</p>
       <SheetCheckStatus check={check} onRetry={() => void recheck()} />
-      <button type="button" disabled={check?.kind === "checking"} onClick={() => void recheck()}>
-        {list.sheetCheck.state === "never" ? "Check against Sheet" : "Check against Sheet again"}
-      </button>
+      <span className="with-tip">
+        <button type="button" disabled={check?.kind === "checking"} onClick={() => void recheck()}>
+          {list.sheetCheck.state === "never" ? "Check against Sheet" : "Check against Sheet again"}
+        </button>
+        <InfoTip label="Check against Sheet">Marks people you already emailed or who asked not to be contacted.</InfoTip>
+      </span>
       <button type="button" onClick={() => void select(contacts.map((c) => c.id), true)}>
         Select all
       </button>
@@ -854,19 +957,22 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
           <tr>
             <th scope="col">Use</th>
             <th scope="col">Email</th>
-            <th scope="col">Name</th>
+            <th scope="col">First name</th>
+            <th scope="col">Last name</th>
             <th scope="col">Company</th>
             <th scope="col">Job title</th>
             <th scope="col">Time zone</th>
+            <th scope="col">Status</th>
             <th scope="col">Notes</th>
           </tr>
         </thead>
         <tbody>
           {contacts.slice(0, shown).map((c) => {
+            const chips = statusChips(c, notNowDays);
             const notes = [
-              ...sheetNotes(c.sheet, notNowDays),
+              ...sheetNotes(c.sheet, notNowDays).filter((n) => !chips.some(([, , t]) => t === n)),
               ...c.warnings.map((w) => (w === "location_unclear" ? locationNote(c) : warningMessage(w))),
-              ...c.info.map((i) => infoMessage(i, c)),
+              ...c.info.filter((i) => i !== "personal_address").map((i) => infoMessage(i, c)),
               ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),
             ];
             const company = companies.get(c.email);
@@ -883,11 +989,19 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
                   />
                 </td>
                 <td className="wrap">{c.emailRaw}</td>
-                <td>{displayName(c)}</td>
+                <td>{c.firstName ?? (c.fullName && !c.lastName ? c.fullName.split(/\s+/)[0] : "")}</td>
+                <td>{c.lastName ?? (c.fullName && !c.firstName ? c.fullName.split(/\s+/).slice(1).join(" ") : "")}</td>
                 <td>{c.company ?? ""}</td>
                 <td>{c.title ?? ""}</td>
+                <td className="nowrap">
+                  <ZoneLine contact={c} ctx={ctx} />
+                </td>
                 <td>
-                  <ZoneCell contact={c} ctx={ctx} />
+                  {chips.map(([tone, text, title]) => (
+                    <span key={text} title={title}>
+                      <Chip tone={tone}>{text}</Chip>{" "}
+                    </span>
+                  ))}
                 </td>
                 <td>
                   <Notes notes={notes} />
@@ -1009,6 +1123,14 @@ function ZoneCell({ contact, ctx }: { contact: Pick<ValidContact, "timeZone" | "
       {ctx?.fallback && <div className="muted">{localWindowText(ctx.window, ctx.fallback)}</div>}
     </>
   );
+}
+
+/** The list table's time zone: one line, "New York, Mon–Fri 9–17"; where it came from on hover. */
+function ZoneLine({ contact, ctx }: { contact: Pick<ValidContact, "timeZone" | "timeZoneSource" | "location">; ctx: ZoneContext | null }) {
+  const zone = contact.timeZone ?? ctx?.fallback;
+  if (!zone) return <span title="Your Sheet's time zone">Sheet's time zone</span>;
+  const source = contact.timeZone ? zoneSourceLabel(contact) : "your Sheet's time zone";
+  return <span title={`${zone}, ${source}`}>{ctx ? zoneLine(ctx.window, zone) : zoneCity(zone)}</span>;
 }
 
 function ZoneSummary({ rows, defaultZone, ctx }: { rows: PreviewRow[]; defaultZone?: string; ctx: ZoneContext | null }) {

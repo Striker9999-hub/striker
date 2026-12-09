@@ -6,6 +6,11 @@ import {
   type SheetInfo,
   StorageFullError,
   deleteList,
+  KEPT_LIST_NAME,
+  listCsvRows,
+  oncePerAddress,
+  onlyInList,
+  renameList,
   listsByEmail,
   loadAllContacts,
   loadContacts,
@@ -172,10 +177,10 @@ describe("selection, deletion and delete-all", () => {
     expect((await loadLists()).find((l) => l.id === other.id)?.leftOut).toBe(true);
   });
 
-  it("deletes one list and its contacts", async () => {
+  it("deletes one list and, when asked, its contacts", async () => {
     const a = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@acme.com", 2)], rejected: 0 }, NOW);
     const b = await saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("b@acme.com", 2)], rejected: 0 }, NOW);
-    await deleteList(a.id);
+    await deleteList(a.id, { removeOnlyHere: true });
     expect((await loadLists()).map((l) => l.id)).toEqual([b.id]);
     expect(await loadContacts(a.id)).toEqual([]);
     expect(Object.keys(await browser.storage.local.get(null))).not.toContain(`contacts:${a.id}`);
@@ -300,26 +305,61 @@ describe("time zones (§3.2, §3.4)", () => {
   });
 });
 
-describe("saveImport (re-import, 9 Dec 2026)", () => {
-  it("updates a stored contact in place of duplicating it: same id, tick and Sheet result, new data, in the new list", async () => {
+describe("saveImport (re-import, 10 Dec 2026)", () => {
+  it("the new list gets every row; a stored contact is updated in its old list too, keeping its id, tick and Sheet result", async () => {
     const old = await saveNewList({ name: "October", fileName: "oct.csv", contacts: [vc("ann@callback.io", 2, { company: "luxoft" }), vc("bo@keep.io", 3)], rejected: 0 }, NOW);
     const [ann] = await loadContacts(old.id);
     await setSelected(old.id, [ann!.id], false);
     const r = await saveImport({ name: "December", fileName: "dec.csv", contacts: [vc("ann@callback.io", 2, { firstName: "Ann", company: "Callback" }), vc("new@zeta.io", 3)], rejected: 0 }, NOW);
-    expect(r).toMatchObject({ added: 1, updated: 1, emptied: [] });
+    expect(r).toMatchObject({ added: 1, updated: 1 });
     const now = await loadContacts(r.list.id);
-    expect(now.find((c) => c.email === "ann@callback.io")).toMatchObject({ id: ann!.id, firstName: "Ann", company: "Callback", selected: false });
-    expect((await loadContacts(old.id)).map((c) => c.email)).toEqual(["bo@keep.io"]);
-    expect((await loadAllContacts()).filter((x) => x.contact.email === "ann@callback.io")).toHaveLength(1);
-    expect(r.moved).toEqual([expect.objectContaining({ from: { listId: old.id, contactId: ann!.id }, to: { listId: r.list.id, contactId: ann!.id } })]);
+    expect(now.map((c) => c.email)).toEqual(["ann@callback.io", "new@zeta.io"]);
+    expect(r.list.counts.imported).toBe(2);
+    expect(now[0]).toMatchObject({ firstName: "Ann", company: "Callback", selected: false });
+    const stillOld = await loadContacts(old.id);
+    expect(stillOld.map((c) => c.email)).toEqual(["ann@callback.io", "bo@keep.io"]);
+    expect(stillOld[0]).toMatchObject({ id: ann!.id, firstName: "Ann", company: "Callback", selected: false });
+    expect(r.moved).toEqual([expect.objectContaining({ from: { listId: old.id, contactId: ann!.id }, to: { listId: old.id, contactId: ann!.id } })]);
   });
 
-  it("replaces a list whose contacts all came again", async () => {
-    const old = await saveNewList({ name: "October", fileName: "oct.csv", contacts: [vc("ann@callback.io", 2)], rejected: 0 }, NOW);
-    const r = await saveImport({ name: "October v2", fileName: "oct2.csv", contacts: [vc("ann@callback.io", 2, { firstName: "Ann" })], rejected: 0 }, NOW);
-    expect(r.emptied).toEqual(["October"]);
-    expect((await loadLists()).map((l) => l.name)).toEqual(["October v2"]);
-    expect(Object.keys(await browser.storage.local.get(null))).not.toContain(`contacts:${old.id}`);
+  it("never removes a list, even when every contact came again (a 4-row file makes a list of 4)", async () => {
+    await saveNewList({ name: "October", fileName: "oct.csv", contacts: [vc("a@x.io", 2), vc("b@x.io", 3), vc("c@x.io", 4)], rejected: 0 }, NOW);
+    const r = await saveImport({ name: "Test", fileName: "test.csv", contacts: [vc("a@x.io", 2), vc("b@x.io", 3), vc("c@x.io", 4), vc("d@x.io", 5)], rejected: 0 }, NOW);
+    expect((await loadLists()).map((l) => [l.name, l.counts.imported])).toEqual([
+      ["October", 3],
+      ["Test", 4],
+    ]);
+    expect(await loadContacts(r.list.id)).toHaveLength(4);
+  });
+
+  it("a campaign picks each address once, even when it is in two ticked lists", async () => {
+    await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("a@x.io", 2)], rejected: 0 }, NOW);
+    await saveImport({ name: "B", fileName: "b.csv", contacts: [vc("a@x.io", 2), vc("b@x.io", 3)], rejected: 0 }, NOW);
+    expect(oncePerAddress((await loadAllContacts()).filter(inCampaign)).map((x) => [x.list.name, x.contact.email])).toEqual([
+      ["A", "a@x.io"],
+      ["B", "b@x.io"],
+    ]);
+  });
+});
+
+describe("list actions", () => {
+  it("rename, export and delete; delete keeps or removes contacts only in that list and never touches others", async () => {
+    const a = await saveNewList({ name: "A", fileName: "a.csv", contacts: [vc("shared@x.io", 2), vc("only@x.io", 3, { firstName: "Only", company: "=cmd" })], rejected: 0 }, NOW);
+    await saveNewList({ name: "B", fileName: "b.csv", contacts: [vc("shared@x.io", 2)], rejected: 0 }, NOW);
+    expect((await renameList(a.id, "  Renamed   list "))!.name).toBe("Renamed list");
+    expect(await renameList(a.id, "   ")).toBeNull();
+    const rows = listCsvRows(await loadContacts(a.id));
+    expect(rows[0]).toEqual(["Email", "First name", "Last name", "Company", "Job title", "Location", "Time zone"]);
+    expect(rows[2]!.slice(0, 4)).toEqual(["only@x.io", "Only", "", "=cmd"]);
+    expect(await onlyInList(a.id)).toBe(1);
+    expect(await deleteList(a.id)).toEqual({ removed: 0, kept: 1 });
+    expect((await loadLists()).map((l) => [l.name, l.counts.imported])).toEqual([
+      ["B", 1],
+      [KEPT_LIST_NAME, 1],
+    ]);
+    const c = await saveNewList({ name: "C", fileName: "c.csv", contacts: [vc("gone@x.io", 2)], rejected: 0 }, NOW);
+    expect(await deleteList(c.id, { removeOnlyHere: true })).toEqual({ removed: 1, kept: 0 });
+    expect((await loadAllContacts()).map((x) => x.contact.email).sort()).toEqual(["only@x.io", "shared@x.io"]);
   });
 });
 

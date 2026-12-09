@@ -271,3 +271,12 @@ export function localWindowText(window: { days: readonly number[]; start: string
   }
   return `${ranges.join(", ")} ${window.start}–${window.end} ${zoneCity(zone)}`;
 }
+
+/** "9", "17", "9:30" from "09:00", "17:00", "09:30". */
+const shortHour = (t: string) => t.replace(/^0(?=\d)/, "").replace(/:00$/, "");
+
+/** One line for a contact's sending hours: "New York, Mon–Fri 9–17". */
+export function zoneLine(window: { days: readonly number[]; start: string; end: string }, zone: string): string {
+  const days = localWindowText(window, zone).split(` ${window.start}–`)[0];
+  return `${zoneCity(zone)}, ${days} ${shortHour(window.start)}–${shortHour(window.end)}`;
+}

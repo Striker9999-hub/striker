@@ -600,3 +600,16 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
   line by default and is labelled "Few facts", not "No facts found"; a send
   that fails offers its own Try again; deleting a campaign no longer counts
   log lines as emails.
+
+### 11.5 Contacts & import (10 Dec 2026)
+
+1. **Contacts page.** Each list is a full-width row (avatar, name,
+   "N contacts · date"); the row opens it, and ⋯ holds Rename, Export CSV
+   and Delete list. Deleting asks, and offers "Also remove contacts that
+   aren't in any other list" (off: they're kept in "Contacts without a
+   list"); the Sheet's records never change. The only Start a campaign is
+   the open list's. Re-import rule: a list gets every valid row of its
+   file; a contact already stored elsewhere is updated there too and stays
+   in its old list; no list is removed. A campaign picks each address once
+   (`oncePerAddress`). The table has First name / Last name, status chips
+   and a one-line time zone ("New York, Mon–Fri 9–17").

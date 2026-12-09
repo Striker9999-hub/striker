@@ -1,5 +1,5 @@
 /** Everything the campaign steps read, in one load (M9 §4). Read-only: no logic of its own. */
-import { inCampaign, loadAllContacts, type Contact, type ContactList } from "@/utils/contacts";
+import { inCampaign, loadAllContacts, oncePerAddress, type Contact, type ContactList } from "@/utils/contacts";
 import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { loadCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
 import { loadNotNowDays } from "@/utils/notNow";
@@ -60,7 +60,7 @@ export async function loadCampaignData(now = new Date()): Promise<CampaignData> 
     loadNotNowDays(),
   ]);
   const queued = new Set(queuedAt.keys());
-  const selected = all.filter(inCampaign);
+  const selected = oncePerAddress(all.filter(inCampaign));
   const companies = groupCompanies(selected.map(toGroupable), overrides);
   const records: Record<string, CompanyResearch | null> = {};
   await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
