@@ -17,7 +17,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parseConnectionCode } from "@/shared/connection";
 import { DEFAULT_OPT_OUT_LINE, LEGACY_OPT_OUT_LINES, OPT_OUT_OFF } from "@/shared/optout";
 
-/** Bodies use the 1.5.0 line: the deployed reference (1.5.0) and the rebuilt sender both accept it. */
+/** Bodies use the 1.5.0 line: still accepted, as are later lines. */
 const OPT_OUT_LINE = LEGACY_OPT_OUT_LINES[0]!;
 import { buildGas } from "@/scripts/build-gas.mjs";
 import { GasRuntime, type SendBehaviour, TEST_WEBAPP_URL, prng } from "./harness";
@@ -25,7 +25,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.5.0); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.12.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -1571,7 +1571,7 @@ describe("1.5.0: multipart emails, From name, softer opt-out line, account id (d
   });
 });
 
-describe("1.6.0: deleting a campaign", () => {
+describe("1.6.0: deleting a campaign (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1595,12 +1595,6 @@ describe("1.6.0: deleting a campaign", () => {
     expect(call(rt, "recordOutcome", { to: "b@x.example", outcome: "opted_out", action: "add" }).ok).toBe(true);
     return rt;
   }
-
-  it("is new in 1.6.0: the deployed sender doesn't know it", () => {
-    const rt = campaign(REFERENCE_RAW);
-    expect(call(rt, "deleteCampaign", { campaignId: "c1" }).error).toBe("unknown_action");
-    expect(rt.sheet("Contacted")).toBeUndefined();
-  });
 
   it("refuses a request without a campaign, an unknown campaign, and one with an email being sent", () => {
     const rt = campaign(rebuilt);
@@ -1709,7 +1703,7 @@ describe("1.6.0: deleting a campaign", () => {
   });
 });
 
-describe("1.7.0: the user's opt-out line and Not now", () => {
+describe("1.7.0: the user's opt-out line and Not now (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1731,9 +1725,7 @@ describe("1.7.0: the user's opt-out line and Not now", () => {
     return toOthers(rt);
   }
 
-  it("queues and sends a body with the user's own line, stored on the row; the deployed sender refused it", () => {
-    const raw = fresh(REFERENCE_RAW);
-    expect(call(raw, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example")] }).data).toMatchObject({ added: 0, rejected: [{ id: "a", reason: "missing_opt_out" }] });
+  it("queues and sends a body with the user's own line, stored on the row", () => {
     const rt = fresh(rebuilt);
     expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items: [mine("a", "a@x.example", { optOutLine: `  ${MINE}  ` })] }).data).toMatchObject({ added: 1 });
     expect(rt.queueRows()[0]!.optOutLine).toBe(MINE);
@@ -1784,10 +1776,6 @@ describe("1.7.0: the user's opt-out line and Not now", () => {
   });
 
   it("Not now: marks replied too, adds no exclusion, and checkContacts reports when and the latest email", () => {
-    const raw = fresh(REFERENCE_RAW);
-    call(raw, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example")] });
-    expect(call(raw, "recordOutcome", { to: "a@x.example", outcome: "not_now", action: "add" }).error).toBe("invalid_outcome");
-
     const rt = fresh(rebuilt);
     call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example")] });
     sendAll(rt, 1);
@@ -1816,7 +1804,7 @@ describe("1.7.0: the user's opt-out line and Not now", () => {
   });
 });
 
-describe("1.8.0: Send now", () => {
+describe("1.8.0: Send now (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1841,12 +1829,6 @@ describe("1.8.0: Send now", () => {
     }
   }
   const sentAt = (rt: GasRuntime, to: string) => toOthers(rt).find((m) => m.to === to)?.date;
-
-  it("the deployed sender doesn't know it", () => {
-    const raw = fresh(REFERENCE_RAW);
-    expect(call(raw, "sendNow", { ids: ["a"] }).error).toBe("unknown_action");
-    expect(call(raw, "undoSendNow", { ids: ["a"] }).error).toBe("unknown_action");
-  });
 
   it("skips the window and the random gap: first on the next tick, then exactly 5 minutes apart; scheduled rows resume right after", () => {
     const rt = fresh(rebuilt);
@@ -1971,7 +1953,7 @@ describe("1.8.0: Send now", () => {
   });
 });
 
-describe("1.9.0: daily range, hard maximum 70", () => {
+describe("1.9.0: daily range, hard maximum 70 (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -1997,9 +1979,7 @@ describe("1.9.0: daily range, hard maximum 70", () => {
     }
   }
 
-  it("allows up to 70 a day; the deployed sender capped at 40", () => {
-    const raw = fresh(REFERENCE_RAW, { DAILY_SENDS: "60" });
-    expect(call(raw, "getStatus").data.dailyCap).toBe(40);
+  it("allows up to 70 a day", () => {
     const rt = fresh(rebuilt, { DAILY_SENDS: "60", DAILY_SENDS_MIN: "60" });
     expect(call(rt, "getStatus").data.dailyCap).toBe(60);
     expect(call(fresh(rebuilt, { DAILY_SENDS: "500", DAILY_SENDS_MIN: "500" }), "getStatus").data.dailyCap).toBe(70);
@@ -2058,7 +2038,7 @@ describe("1.9.0: daily range, hard maximum 70", () => {
   });
 });
 
-describe("1.10.0: rolling cap, Google's limit, lighter idle check, archive, Sheet menu pause", () => {
+describe("1.10.0: rolling cap, Google's limit, lighter idle check, archive, Sheet menu pause (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -2301,7 +2281,7 @@ describe("1.10.0: rolling cap, Google's limit, lighter idle check, archive, Shee
   });
 });
 
-describe("1.11.0: a test of the user's draft", () => {
+describe("1.11.0: a test of the user's draft (deployed 9 Dec 2026, kept as regression tests)", () => {
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
   function fresh(code: string): GasRuntime {
@@ -2333,15 +2313,9 @@ describe("1.11.0: a test of the user's draft", () => {
     for (let i = 0; i < 3; i++) expect(call(rt, "sendTestEmail", draft).ok).toBe(true);
     expect(call(rt, "sendTestEmail", draft).error).toBe("test_limit_reached");
   });
-
-  it("the deployed sender ignores a payload: the fixed test email goes out", () => {
-    const rt = fresh(REFERENCE_RAW);
-    expect(call(rt, "sendTestEmail", draft).ok).toBe(true);
-    expect(rt.sent[0]!.subject).toBe("Striker test email");
-  });
 });
 
-describe("1.12.0: the opt-out line turned off", () => {
+describe("1.12.0: the opt-out line turned off (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -2361,9 +2335,7 @@ describe("1.12.0: the opt-out line turned off", () => {
     return toOthers(rt);
   }
 
-  it("queues and sends a body without any opt-out line; the deployed sender refused it", () => {
-    const old = fresh(REFERENCE_RAW);
-    expect(call(old, "addToQueue", { batchId: "b", approvedAt, items: [off("a", "a@x.example")] }).data).toMatchObject({ added: 0 });
+  it("queues and sends a body without any opt-out line", () => {
     const rt = fresh(rebuilt);
     expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items: [off("a", "a@x.example")] }).data).toMatchObject({ added: 1, rejected: [] });
     // Stored as text: the Sheet cell gets the usual leading apostrophe, which reading removes.

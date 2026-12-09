@@ -25,13 +25,15 @@ var Striker = (() => {
     limits: () => limits,
     onOpen: () => onOpen,
     strikerNewSecret: () => strikerNewSecret,
+    strikerPause: () => strikerPause,
+    strikerResume: () => strikerResume,
     strikerSetup: () => strikerSetup,
     strikerShowStatus: () => strikerShowStatus,
     strikerTick: () => strikerTick
   });
 
   // shared/limits.ts
-  var MAX_DAILY_SENDS = 40;
+  var MAX_DAILY_SENDS = 70;
   var DEFAULT_DAILY_SENDS = 40;
   var MIN_GAP_MINUTES = 5;
   var DEFAULT_GAP_RANGE_MINUTES = [5, 6];
@@ -45,8 +47,10 @@ var Striker = (() => {
     fallbackTimeZone: null
   };
   function clampSendSettings(input = {}) {
+    const dailySends = clampDailySends(input.dailySends);
     return {
-      dailySends: clampDailySends(input.dailySends),
+      dailySends,
+      dailySendsMin: isFiniteNumber(input.dailySendsMin) ? Math.min(dailySends, clampDailySends(input.dailySendsMin)) : dailySends,
       gapRangeMinutes: clampGapRange(input.gapRangeMinutes),
       sendWindow: clampSendWindow(input.sendWindow)
     };
@@ -199,7 +203,10 @@ var Striker = (() => {
       case "outside window":
         return `Waiting for the sending window (${formatWindow(s.window, opts.windowTimeZone ?? false)}).`;
       case "cap reached":
-        return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+        if (s.capFreesAt === void 0) return `Daily limit reached (${s.sentToday}/${s.dailyCap}). Continues tomorrow.`;
+        return s.capFreesAt ? `Daily limit reached (${s.sentToday}/${s.dailyCap} in the last 24 hours). Continues at ${formatClock(s.capFreesAt, opts.timeZone)}.` : `Daily limit reached (${s.sentToday}/${s.dailyCap} in the last 24 hours).`;
+      case "google limit":
+        return s.googleLimitUntil ? `Google's daily limit reached, continues automatically (next try at ${formatClock(s.googleLimitUntil, opts.timeZone)}).` : "Google's daily limit reached, continues automatically.";
       case "nothing queued":
         return "Nothing to send.";
       case "paused":
@@ -210,6 +217,115 @@ var Striker = (() => {
     if (uncertain <= 0) return null;
     const n = uncertain === 1 ? "1 email" : `${uncertain} emails`;
     return `${n} may or may not have gone out. Striker won't retry them. Check Gmail Sent, then mark them in the Queue tab.`;
+  }
+  var WATCHDOG_MINUTES = 30;
+  function duration(minutes) {
+    if (minutes < 120) return `${minutes} minutes`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
+  }
+  function watchdogWarning(s, now) {
+    if (s.paused || !s.lastRunAt) return null;
+    if (s.idleReason !== null && s.idleReason !== "waiting for gap") return null;
+    const at = Date.parse(s.lastRunAt);
+    if (Number.isNaN(at)) return null;
+    const minutes = Math.floor((now.getTime() - at) / 6e4);
+    if (minutes < WATCHDOG_MINUTES) return null;
+    return `The sender hasn't run for ${duration(minutes)}, and emails are waiting. Open your Sheet → Striker → Set up / repair to restart its timer. If it still doesn't run, open Extensions → Apps Script → Executions and look for errors: Google may have stopped it for today after too much run time.`;
+  }
+
+  // apps-script/src/logic/gap.ts
+  var MINUTE_MS = 6e4;
+  function computeNextSendAt(fromMs, gapRangeMinutes, random = Math.random) {
+    const [low, high] = clampSendSettings({ gapRangeMinutes }).gapRangeMinutes;
+    const r = Math.min(Math.max(random(), 0), 1);
+    const minutes = Math.max(MIN_GAP_MINUTES, low + r * (high - low));
+    return fromMs + Math.ceil(minutes * MINUTE_MS);
+  }
+  function gapPassed(nowMs, nextSendAtMs) {
+    return nextSendAtMs === null || !Number.isFinite(nextSendAtMs) || nowMs >= nextSendAtMs;
+  }
+
+  // shared/email.ts
+  function normalizeEmail(value) {
+    return value.trim().toLowerCase();
+  }
+  var EMAIL_RE = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\.]{2,}$/;
+  function isValidEmail(value) {
+    return typeof value === "string" && value.length <= 254 && EMAIL_RE.test(value.trim());
+  }
+
+  // apps-script/src/logic/allowlist.ts
+  function isDevModeOn(value) {
+    if (value === false) return false;
+    return !(typeof value === "string" && value.trim().toUpperCase() === "FALSE");
+  }
+  function parseAllowlist(value) {
+    if (typeof value !== "string") return /* @__PURE__ */ new Set();
+    return new Set(
+      value.split(/[\s,;]+/).filter((v) => isValidEmail(v)).map(normalizeEmail)
+    );
+  }
+  function isAllowedRecipient(to, devMode, allowlist) {
+    if (!devMode) return true;
+    return allowlist.has(normalizeEmail(to));
+  }
+
+  // apps-script/src/logic/settings.ts
+  var DEFAULT_SETTINGS_ROWS = [
+    ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
+    ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
+    ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
+    ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Most emails per day. Maximum ${MAX_DAILY_SENDS}.`],
+    ["DAILY_SENDS_MIN", String(DEFAULT_DAILY_SENDS), "Fewest emails per day. Each day a random total between this and DAILY_SENDS is picked; the same number = a fixed total."],
+    ["GAP_MIN", String(DEFAULT_GAP_RANGE_MINUTES[0]), `Minutes between sends, lower bound. Minimum ${MIN_GAP_MINUTES}.`],
+    ["GAP_MAX", String(DEFAULT_GAP_RANGE_MINUTES[1]), "Minutes between sends, upper bound."],
+    ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
+    ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
+    ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
+    ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."],
+    ["ALERT_EMAIL", "TRUE", "TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit."]
+  ];
+  function isAlertEmailOn(value) {
+    return !/^\s*(false|no|off|0)\s*$/i.test(value ?? "");
+  }
+  function num(value) {
+    if (value === void 0 || value.trim() === "") return void 0;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : void 0;
+  }
+  function parseSettings(values) {
+    const days = values.WINDOW_DAYS?.trim() ? values.WINDOW_DAYS.split(/[\s,;]+/).filter(Boolean).map(Number) : void 0;
+    const gapMin = num(values.GAP_MIN);
+    const gapMax = num(values.GAP_MAX);
+    return {
+      send: clampSendSettings({
+        dailySends: num(values.DAILY_SENDS),
+        dailySendsMin: num(values.DAILY_SENDS_MIN),
+        gapRangeMinutes: [gapMin ?? DEFAULT_GAP_RANGE_MINUTES[0], gapMax ?? DEFAULT_GAP_RANGE_MINUTES[1]],
+        sendWindow: {
+          days,
+          start: values.WINDOW_START?.trim(),
+          end: values.WINDOW_END?.trim(),
+          fallbackTimeZone: values.FALLBACK_TZ?.trim() || null
+        }
+      }),
+      devMode: isDevModeOn(values.DEV_MODE),
+      allowlist: parseAllowlist(values.DEV_ALLOWLIST),
+      alertEmail: isAlertEmailOn(values.ALERT_EMAIL)
+    };
+  }
+  function settingsToCells(send) {
+    return {
+      DAILY_SENDS: String(send.dailySends),
+      GAP_MIN: String(send.gapRangeMinutes[0]),
+      GAP_MAX: String(send.gapRangeMinutes[1]),
+      WINDOW_DAYS: send.sendWindow.days.join(","),
+      WINDOW_START: send.sendWindow.start,
+      WINDOW_END: send.sendWindow.end,
+      FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? "",
+      DAILY_SENDS_MIN: String(send.dailySendsMin)
+    };
   }
 
   // shared/types.ts
@@ -250,16 +366,10 @@ var Striker = (() => {
     // M7: a failed row queued again; Gmail Sent is checked first
   };
   var CHECK_CONTACTS_MAX = 500;
-  var OUTCOMES = ["replied", "positive", "interview", "opted_out", "bounced"];
+  var OUTCOMES = ["replied", "positive", "interview", "not_now", "opted_out", "bounced"];
 
-  // shared/email.ts
-  function normalizeEmail(value) {
-    return value.trim().toLowerCase();
-  }
-  var EMAIL_RE = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\.]{2,}$/;
-  function isValidEmail(value) {
-    return typeof value === "string" && value.length <= 254 && EMAIL_RE.test(value.trim());
-  }
+  // apps-script/src/digest.ts
+  var sha256Hex = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
 
   // apps-script/src/logic/cap.ts
   function dayKey(date, timeZone) {
@@ -271,37 +381,199 @@ var Striker = (() => {
     }).format(date);
   }
   var COUNTED = /* @__PURE__ */ new Set(["sending", "sent", "uncertain"]);
-  function countSendsToday(log2, now, timeZone) {
-    const today = dayKey(now, timeZone);
-    const ids = /* @__PURE__ */ new Set();
+  var DAY_MS = 24 * 60 * 60 * 1e3;
+  function countedTimesLast24h(log2, now) {
+    const end = now.getTime();
+    const first = /* @__PURE__ */ new Map();
     for (const entry of log2) {
       if (!COUNTED.has(entry.status)) continue;
-      const at = new Date(entry.timestamp);
-      if (Number.isNaN(at.getTime())) continue;
-      if (dayKey(at, timeZone) === today) ids.add(entry.queueId);
+      const at = Date.parse(entry.timestamp);
+      if (Number.isNaN(at) || at <= end - DAY_MS || at > end) continue;
+      const seen = first.get(entry.queueId);
+      if (seen === void 0 || at < seen) first.set(entry.queueId, at);
     }
-    return ids.size;
+    return [...first.values()].sort((a, b) => a - b);
+  }
+  function countSendsLast24h(log2, now) {
+    return countedTimesLast24h(log2, now).length;
+  }
+  function capFreesAtMs(log2, now, dailyCap) {
+    const times = countedTimesLast24h(log2, now);
+    const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
+    if (times.length < cap) return null;
+    return times[times.length - cap] + DAY_MS;
   }
   function capReached(sendsToday, dailyCap) {
     const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
     return sendsToday >= cap;
   }
+  function dailyTotal(send, day, seed, digest) {
+    const { dailySends: max, dailySendsMin: min } = clampSendSettings(send);
+    if (min >= max) return max;
+    const n = Number.parseInt(digest(`${seed}|${day}`).slice(0, 8), 16);
+    return min + (Number.isFinite(n) ? n : 0) % (max - min + 1);
+  }
+
+  // apps-script/src/logic/secret.ts
+  var MIN_SECRET_LENGTH = 32;
+  function secretFromUuids(a, b) {
+    const secret = `${a}${b}`.replace(/-/g, "").toLowerCase();
+    if (!/^[0-9a-f]+$/.test(secret) || secret.length < MIN_SECRET_LENGTH) throw new Error("weak_secret");
+    return secret;
+  }
+  function secretsMatch(given, stored) {
+    if (typeof given !== "string" || typeof stored !== "string") return false;
+    if (stored.length < MIN_SECRET_LENGTH) return false;
+    let diff = given.length ^ stored.length;
+    for (let i = 0; i < stored.length; i++) {
+      diff |= (given.charCodeAt(i) || 0) ^ stored.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  // apps-script/src/state.ts
+  var KEY = {
+    secret: "SECRET",
+    paused: "PAUSED",
+    pauseReason: "PAUSE_REASON",
+    nextSendAt: "NEXT_SEND_AT",
+    bounceAckAt: "BOUNCE_ACK_AT",
+    pausedAt: "PAUSED_AT",
+    alertedPauseAt: "ALERTED_PAUSE_AT",
+    dailySeed: "DAILY_SEED",
+    nextRunAt: "NEXT_RUN_AT",
+    lastRunAt: "LAST_RUN_AT",
+    googleLimitUntil: "GOOGLE_LIMIT_UNTIL",
+    archivedOn: "ARCHIVED_ON"
+  };
+  var PAUSE_REASONS = ["user", "quota", "auth", "bounces"];
+  function props() {
+    return PropertiesService.getScriptProperties();
+  }
+  function readMs(key) {
+    const raw = props().getProperty(key);
+    const n = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+  function getSecret() {
+    return props().getProperty(KEY.secret);
+  }
+  function generateSecret() {
+    const secret = secretFromUuids(Utilities.getUuid(), Utilities.getUuid());
+    props().setProperty(KEY.secret, secret);
+    return secret;
+  }
+  function isPaused() {
+    return props().getProperty(KEY.paused) === "true";
+  }
+  function getPauseReason() {
+    const r = props().getProperty(KEY.pauseReason);
+    return r !== null && PAUSE_REASONS.includes(r) ? r : null;
+  }
+  function pause(reason) {
+    props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason, [KEY.pausedAt]: String(Date.now()) });
+  }
+  function claimPauseAlert() {
+    const at = props().getProperty(KEY.pausedAt);
+    if (at === null || props().getProperty(KEY.alertedPauseAt) === at) return false;
+    props().setProperty(KEY.alertedPauseAt, at);
+    return true;
+  }
+  function resume(nowMs, nextSendAtMs) {
+    props().setProperties({
+      [KEY.paused]: "false",
+      [KEY.pauseReason]: "",
+      [KEY.nextSendAt]: String(nextSendAtMs),
+      [KEY.bounceAckAt]: String(nowMs)
+    });
+  }
+  function getNextSendAt() {
+    return readMs(KEY.nextSendAt);
+  }
+  function setNextSendAt(ms) {
+    props().setProperty(KEY.nextSendAt, String(ms));
+  }
+  function getBounceAckAt() {
+    return readMs(KEY.bounceAckAt) ?? 0;
+  }
+  function getDailySeed() {
+    const existing = props().getProperty(KEY.dailySeed);
+    if (existing) return existing;
+    const seed = Utilities.getUuid();
+    props().setProperty(KEY.dailySeed, seed);
+    return seed;
+  }
+  function getNextRunAt() {
+    return readMs(KEY.nextRunAt);
+  }
+  function finishRun(nowMs, nextRunAtMs) {
+    props().setProperty(KEY.lastRunAt, String(nowMs));
+    if (nextRunAtMs === null) props().deleteProperty(KEY.nextRunAt);
+    else props().setProperty(KEY.nextRunAt, String(nextRunAtMs));
+  }
+  function wakeNow() {
+    props().deleteProperty(KEY.nextRunAt);
+  }
+  function getLastRunAt() {
+    return readMs(KEY.lastRunAt);
+  }
+  function getGoogleLimitUntil() {
+    return readMs(KEY.googleLimitUntil);
+  }
+  function holdForGoogleLimit(untilMs) {
+    props().setProperty(KEY.googleLimitUntil, String(untilMs));
+  }
+  function getArchivedOn() {
+    return props().getProperty(KEY.archivedOn);
+  }
+  function setArchivedOn(day) {
+    props().setProperty(KEY.archivedOn, day);
+  }
+
+  // apps-script/src/dailyCap.ts
+  function todaysCap(settings, now, timeZone) {
+    return dailyTotal(settings.send, dayKey(now, timeZone), getDailySeed(), sha256Hex);
+  }
 
   // shared/optout.ts
-  var OPT_OUT_LINE = "If this isn't relevant, just let me know and I won't follow up.";
+  var DEFAULT_OPT_OUT_LINE = "If the timing isn't right, just let me know and I'll hold off for now.";
+  var OPT_OUT_LINE = DEFAULT_OPT_OUT_LINE;
   var LEGACY_OPT_OUT_LINES = [
+    "If this isn't relevant, just let me know and I won't follow up.",
+    // 1.5.0 – 1.6.0
     "If you'd prefer not to hear from me again, just reply 'no thanks' and I won't contact you further."
+    // before 1.5.0
   ];
+  var MAX_OPT_OUT_LINE_LENGTH = 200;
+  var OPT_OUT_OFF = "-";
   function normalize(text) {
     return text.replace(/\s+/g, " ").trim();
   }
-  var ACCEPTED = [OPT_OUT_LINE, ...LEGACY_OPT_OUT_LINES].map(normalize);
-  function isOptOutLine(line) {
-    return ACCEPTED.includes(normalize(line));
+  var BUILT_IN = [DEFAULT_OPT_OUT_LINE, ...LEGACY_OPT_OUT_LINES].map(normalize);
+  function optOutLineProblem(line) {
+    if (typeof line !== "string" || normalize(line) === "") return "Write an opt-out line.";
+    if (/[\r\n]/.test(line.trim())) return "Keep the opt-out line on one line.";
+    if (normalize(line).length > MAX_OPT_OUT_LINE_LENGTH) return `Keep the opt-out line under ${MAX_OPT_OUT_LINE_LENGTH} characters.`;
+    if (!/\p{L}{2,}/u.test(line)) return "Write the opt-out line in words.";
+    return null;
   }
-  function hasOptOutLine(body) {
+  function cleanOptOutLine(line) {
+    return optOutLineProblem(line) === null ? normalize(line) : "";
+  }
+  function isOptOutLine(line, custom = "") {
+    const n = normalize(line);
+    if (n === "") return false;
+    if (BUILT_IN.includes(n)) return true;
+    const c = cleanOptOutLine(custom);
+    return c !== "" && n === c;
+  }
+  function hasOptOutLine(body, custom = "") {
     if (typeof body !== "string") return false;
-    return body.split(/\r?\n/).some(isOptOutLine);
+    return body.split(/\r?\n/).some((l) => isOptOutLine(l, custom));
+  }
+  function optOutSatisfied(body, line = "") {
+    if (line === OPT_OUT_OFF) return true;
+    return hasOptOutLine(body, typeof line === "string" ? line : "");
   }
 
   // apps-script/src/logic/pauseAlert.ts
@@ -416,12 +688,17 @@ var Striker = (() => {
     "updatedAt",
     "contentHash",
     // FR19: hash of the approved subject + body
-    "fromName"
+    "fromName",
     // 1.5.0: From display name (the signature's first line); "" = the account's name
+    "optOutLine",
+    // 1.7.0: the user's opt-out line for this email ("" = only the built-in lines; 1.12.0: "-" = turned off); in the content hash
+    "sendNowAt"
+    // 1.8.0: when the user chose Send now ("" = the normal schedule); applies on that day only
   ];
   var LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"];
   var EXCLUSION_COLUMNS = ["value", "addedAt", "source"];
   var SETTINGS_COLUMNS = ["key", "value", "note"];
+  var CONTACTED_COLUMNS = ["to", "status", "at"];
   function rowToArray(columns, row) {
     return columns.map((c) => row[c] ?? "");
   }
@@ -443,6 +720,8 @@ var Striker = (() => {
   }
   var IMPLIES = {
     positive: ["replied"],
+    not_now: ["replied"],
+    // 1.7.0: a "not now" answer is a reply
     interview: ["positive", "replied"]
   };
   function expandChange(outcome, action) {
@@ -455,15 +734,16 @@ var Striker = (() => {
     for (const e of entries) {
       if (!isOutcome(e.outcome) || e.action !== "add" && e.action !== "remove" || !isValidEmail(e.to)) continue;
       const to = normalizeEmail(e.to);
-      const s = state.get(to) ?? { set: /* @__PURE__ */ new Map(), at: "" };
+      const s = state.get(to) ?? { set: /* @__PURE__ */ new Map(), at: "", notNowAt: "" };
       s.set.set(e.outcome, e.action === "add");
+      if (e.outcome === "not_now") s.notNowAt = e.action === "add" ? e.timestamp : "";
       if (e.timestamp > s.at) s.at = e.timestamp;
       state.set(to, s);
     }
     const out = /* @__PURE__ */ new Map();
     for (const [to, s] of state) {
       const outcomes = OUTCOMES.filter((o) => s.set.get(o));
-      if (outcomes.length) out.set(to, { to, outcomes, at: s.at });
+      if (outcomes.length) out.set(to, { to, outcomes, at: s.at, ...s.set.get("not_now") && s.notNowAt ? { notNowAt: s.notNowAt } : {} });
     }
     return out;
   }
@@ -472,74 +752,17 @@ var Striker = (() => {
     return expandChange(outcome, action).filter((o) => action === "add" ? !has.has(o) : has.has(o)).map((o) => ({ timestamp: nowIso, to, campaignId, outcome: o, action, source }));
   }
 
-  // apps-script/src/logic/allowlist.ts
-  function isDevModeOn(value) {
-    if (value === false) return false;
-    return !(typeof value === "string" && value.trim().toUpperCase() === "FALSE");
+  // apps-script/src/logic/archive.ts
+  var ARCHIVE_AFTER_MS = 14 * 24 * 60 * 60 * 1e3;
+  function archivable(row, nowMs) {
+    const finished = row.status === "sent" || row.status === "skipped" && row.statusReason === STATUS_REASONS.cancelled;
+    if (!finished) return false;
+    const at = Date.parse(row.updatedAt || row.sentAt || "");
+    return !Number.isNaN(at) && nowMs - at > ARCHIVE_AFTER_MS;
   }
-  function parseAllowlist(value) {
-    if (typeof value !== "string") return /* @__PURE__ */ new Set();
-    return new Set(
-      value.split(/[\s,;]+/).filter((v) => isValidEmail(v)).map(normalizeEmail)
-    );
-  }
-  function isAllowedRecipient(to, devMode, allowlist) {
-    if (!devMode) return true;
-    return allowlist.has(normalizeEmail(to));
-  }
-
-  // apps-script/src/logic/settings.ts
-  var DEFAULT_SETTINGS_ROWS = [
-    ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
-    ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
-    ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
-    ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Emails per day. Maximum ${MAX_DAILY_SENDS}.`],
-    ["GAP_MIN", String(DEFAULT_GAP_RANGE_MINUTES[0]), `Minutes between sends, lower bound. Minimum ${MIN_GAP_MINUTES}.`],
-    ["GAP_MAX", String(DEFAULT_GAP_RANGE_MINUTES[1]), "Minutes between sends, upper bound."],
-    ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
-    ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
-    ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
-    ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."],
-    ["ALERT_EMAIL", "TRUE", "TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit."]
-  ];
-  function isAlertEmailOn(value) {
-    return !/^\s*(false|no|off|0)\s*$/i.test(value ?? "");
-  }
-  function num(value) {
-    if (value === void 0 || value.trim() === "") return void 0;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : void 0;
-  }
-  function parseSettings(values) {
-    const days = values.WINDOW_DAYS?.trim() ? values.WINDOW_DAYS.split(/[\s,;]+/).filter(Boolean).map(Number) : void 0;
-    const gapMin = num(values.GAP_MIN);
-    const gapMax = num(values.GAP_MAX);
-    return {
-      send: clampSendSettings({
-        dailySends: num(values.DAILY_SENDS),
-        gapRangeMinutes: [gapMin ?? DEFAULT_GAP_RANGE_MINUTES[0], gapMax ?? DEFAULT_GAP_RANGE_MINUTES[1]],
-        sendWindow: {
-          days,
-          start: values.WINDOW_START?.trim(),
-          end: values.WINDOW_END?.trim(),
-          fallbackTimeZone: values.FALLBACK_TZ?.trim() || null
-        }
-      }),
-      devMode: isDevModeOn(values.DEV_MODE),
-      allowlist: parseAllowlist(values.DEV_ALLOWLIST),
-      alertEmail: isAlertEmailOn(values.ALERT_EMAIL)
-    };
-  }
-  function settingsToCells(send) {
-    return {
-      DAILY_SENDS: String(send.dailySends),
-      GAP_MIN: String(send.gapRangeMinutes[0]),
-      GAP_MAX: String(send.gapRangeMinutes[1]),
-      WINDOW_DAYS: send.sendWindow.days.join(","),
-      WINDOW_START: send.sendWindow.start,
-      WINDOW_END: send.sendWindow.end,
-      FALLBACK_TZ: send.sendWindow.fallbackTimeZone ?? ""
-    };
+  function withArchive(queue, archive) {
+    const ids = new Set(queue.map((r) => r.id));
+    return [...queue, ...archive.filter((r) => !ids.has(r.id))];
   }
 
   // apps-script/src/sheet.ts
@@ -548,14 +771,19 @@ var Striker = (() => {
     log: "SendLog",
     exclusions: "Exclusions",
     settings: "Settings",
-    outcomes: "Outcomes"
+    outcomes: "Outcomes",
+    contacted: "Contacted",
+    /** 1.10.0: old finished Queue rows (logic/archive.ts). */
+    archive: "QueueArchive"
   };
   var HEADERS = {
     [TABS.queue]: QUEUE_COLUMNS,
     [TABS.log]: LOG_COLUMNS,
     [TABS.exclusions]: EXCLUSION_COLUMNS,
     [TABS.settings]: SETTINGS_COLUMNS,
-    [TABS.outcomes]: OUTCOME_COLUMNS
+    [TABS.outcomes]: OUTCOME_COLUMNS,
+    [TABS.contacted]: CONTACTED_COLUMNS,
+    [TABS.archive]: QUEUE_COLUMNS
   };
   var LOG_TAIL_ROWS = 2e3;
   var PLAIN_TEXT = "@";
@@ -603,6 +831,25 @@ var Striker = (() => {
   function readQueue() {
     return readBody(tab(TABS.queue), QUEUE_COLUMNS.length).map((v) => arrayToRow(QUEUE_COLUMNS, v));
   }
+  function readArchive() {
+    const sheet = spreadsheet().getSheetByName(TABS.archive);
+    return sheet ? readBody(sheet, QUEUE_COLUMNS.length).map((v) => arrayToRow(QUEUE_COLUMNS, v)) : [];
+  }
+  function readAllQueue() {
+    return withArchive(readQueue(), readArchive());
+  }
+  function archiveQueueRows(goes) {
+    const rows = readQueue().filter(goes);
+    if (rows.length === 0) return 0;
+    const archive = tab(TABS.archive);
+    writeRows(archive, archive.getLastRow() + 1, rows.map((r) => rowToArray(QUEUE_COLUMNS, r)));
+    const ids = new Set(rows.map((r) => r.id));
+    return deleteRowsWhere(TABS.queue, (r) => ids.has(r.id ?? ""));
+  }
+  function unarchiveQueueRow(row) {
+    appendQueueRows([row]);
+    deleteRowsWhere(TABS.archive, (r) => r.id === row.id);
+  }
   function writeQueueRow(index, row) {
     writeRows(tab(TABS.queue), index + 2, [rowToArray(QUEUE_COLUMNS, row)]);
   }
@@ -633,6 +880,37 @@ var Striker = (() => {
     const sheet = tab(TABS.outcomes);
     writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(OUTCOME_COLUMNS, e)));
   }
+  function readContacted() {
+    return readBody(tab(TABS.contacted), CONTACTED_COLUMNS.length).map((v) => arrayToRow(CONTACTED_COLUMNS, v));
+  }
+  function appendContacted(entries) {
+    const sheet = tab(TABS.contacted);
+    writeRows(sheet, sheet.getLastRow() + 1, entries.map((e) => rowToArray(CONTACTED_COLUMNS, e)));
+  }
+  var COLUMNS_OF = {
+    [TABS.queue]: QUEUE_COLUMNS,
+    [TABS.archive]: QUEUE_COLUMNS,
+    [TABS.log]: LOG_COLUMNS,
+    [TABS.outcomes]: OUTCOME_COLUMNS,
+    [TABS.contacted]: CONTACTED_COLUMNS
+  };
+  function deleteRowsWhere(name, goes) {
+    const sheet = tab(name);
+    const columns = COLUMNS_OF[name];
+    const picked = [];
+    readBody(sheet, columns.length).forEach((values, i) => {
+      if (goes(arrayToRow(columns, values))) picked.push(i + 2);
+    });
+    if (picked.length === 0) return 0;
+    if (sheet.getMaxRows() <= sheet.getLastRow()) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+    for (let end = picked.length - 1; end >= 0; ) {
+      let start = end;
+      while (start > 0 && picked[start - 1] === picked[start] - 1) start--;
+      sheet.deleteRows(picked[start], end - start + 1);
+      end = start - 1;
+    }
+    return picked.length;
+  }
   function readSettings() {
     const out = {};
     for (const [key, value] of readBody(tab(TABS.settings), 2)) {
@@ -658,84 +936,6 @@ var Striker = (() => {
     writeRows(sheet, sheet.getLastRow() + 1, appended);
   }
 
-  // apps-script/src/logic/secret.ts
-  var MIN_SECRET_LENGTH = 32;
-  function secretFromUuids(a, b) {
-    const secret = `${a}${b}`.replace(/-/g, "").toLowerCase();
-    if (!/^[0-9a-f]+$/.test(secret) || secret.length < MIN_SECRET_LENGTH) throw new Error("weak_secret");
-    return secret;
-  }
-  function secretsMatch(given, stored) {
-    if (typeof given !== "string" || typeof stored !== "string") return false;
-    if (stored.length < MIN_SECRET_LENGTH) return false;
-    let diff = given.length ^ stored.length;
-    for (let i = 0; i < stored.length; i++) {
-      diff |= (given.charCodeAt(i) || 0) ^ stored.charCodeAt(i);
-    }
-    return diff === 0;
-  }
-
-  // apps-script/src/state.ts
-  var KEY = {
-    secret: "SECRET",
-    paused: "PAUSED",
-    pauseReason: "PAUSE_REASON",
-    nextSendAt: "NEXT_SEND_AT",
-    bounceAckAt: "BOUNCE_ACK_AT",
-    pausedAt: "PAUSED_AT",
-    alertedPauseAt: "ALERTED_PAUSE_AT"
-  };
-  var PAUSE_REASONS = ["user", "quota", "auth", "bounces"];
-  function props() {
-    return PropertiesService.getScriptProperties();
-  }
-  function readMs(key) {
-    const raw = props().getProperty(key);
-    const n = raw === null ? Number.NaN : Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-  function getSecret() {
-    return props().getProperty(KEY.secret);
-  }
-  function generateSecret() {
-    const secret = secretFromUuids(Utilities.getUuid(), Utilities.getUuid());
-    props().setProperty(KEY.secret, secret);
-    return secret;
-  }
-  function isPaused() {
-    return props().getProperty(KEY.paused) === "true";
-  }
-  function getPauseReason() {
-    const r = props().getProperty(KEY.pauseReason);
-    return r !== null && PAUSE_REASONS.includes(r) ? r : null;
-  }
-  function pause(reason) {
-    props().setProperties({ [KEY.paused]: "true", [KEY.pauseReason]: reason, [KEY.pausedAt]: String(Date.now()) });
-  }
-  function claimPauseAlert() {
-    const at = props().getProperty(KEY.pausedAt);
-    if (at === null || props().getProperty(KEY.alertedPauseAt) === at) return false;
-    props().setProperty(KEY.alertedPauseAt, at);
-    return true;
-  }
-  function resume(nowMs, nextSendAtMs) {
-    props().setProperties({
-      [KEY.paused]: "false",
-      [KEY.pauseReason]: "",
-      [KEY.nextSendAt]: String(nextSendAtMs),
-      [KEY.bounceAckAt]: String(nowMs)
-    });
-  }
-  function getNextSendAt() {
-    return readMs(KEY.nextSendAt);
-  }
-  function setNextSendAt(ms) {
-    props().setProperty(KEY.nextSendAt, String(ms));
-  }
-  function getBounceAckAt() {
-    return readMs(KEY.bounceAckAt) ?? 0;
-  }
-
   // apps-script/src/alert.ts
   function alertPause(reason, settings, now) {
     if (reason === "user" || !settings.alertEmail) return;
@@ -745,7 +945,7 @@ var Striker = (() => {
       console.log("pause alert: no owner address");
       return;
     }
-    if (capReached(countSendsToday(readLog(), now, userTimeZone()), settings.send.dailySends)) {
+    if (capReached(countSendsLast24h(readLog(), now), todaysCap(settings, now, userTimeZone()))) {
       console.log("pause alert: cap reached, not sent");
       return;
     }
@@ -803,10 +1003,11 @@ var Striker = (() => {
     return "unknown";
   }
   var MAX_SEND_ATTEMPTS = 3;
+  var GOOGLE_LIMIT_RETRY_MS = 60 * 6e4;
   function outcomeForError(cls, attempts) {
     switch (cls) {
       case "quota":
-        return { status: "queued", reason: "", pause: "quota" };
+        return { status: "queued", reason: "", pause: null, holdForGoogleLimit: true };
       case "auth":
         return { status: "queued", reason: "", pause: "auth" };
       case "invalid_recipient":
@@ -818,24 +1019,12 @@ var Striker = (() => {
     }
   }
 
-  // apps-script/src/logic/gap.ts
-  var MINUTE_MS = 6e4;
-  function computeNextSendAt(fromMs, gapRangeMinutes, random = Math.random) {
-    const [low, high] = clampSendSettings({ gapRangeMinutes }).gapRangeMinutes;
-    const r = Math.min(Math.max(random(), 0), 1);
-    const minutes = Math.max(MIN_GAP_MINUTES, low + r * (high - low));
-    return fromMs + Math.ceil(minutes * MINUTE_MS);
-  }
-  function gapPassed(nowMs, nextSendAtMs) {
-    return nextSendAtMs === null || !Number.isFinite(nextSendAtMs) || nowMs >= nextSendAtMs;
-  }
-
   // apps-script/src/logic/integrity.ts
-  function contentHash(subject, body, digest) {
-    return digest(JSON.stringify([subject, body]));
+  function contentHash(subject, body, digest, optOutLine = "") {
+    return digest(JSON.stringify(optOutLine === "" ? [subject, body] : [subject, body, optOutLine]));
   }
   function contentMatches(row, digest) {
-    return row.contentHash !== "" && contentHash(row.subject, row.body, digest) === row.contentHash;
+    return row.contentHash !== "" && contentHash(row.subject, row.body, digest, row.optOutLine ?? "") === row.contentHash;
   }
 
   // apps-script/src/logic/exclusions.ts
@@ -919,6 +1108,7 @@ var Striker = (() => {
       const to = normalizeEmail(item.to);
       const subject = item.subject.trim();
       const body = item.body;
+      const optOutLine = item.optOutLine === OPT_OUT_OFF ? OPT_OUT_OFF : cleanOptOutLine(item.optOutLine);
       const excluded = isExcluded(to, exclusions);
       rows.push({
         id,
@@ -935,8 +1125,10 @@ var Striker = (() => {
         scheduledAt: "",
         sentAt: "",
         updatedAt: nowIso,
-        contentHash: contentHash(subject, body, digest),
-        fromName: cleanFromName(item.fromName)
+        contentHash: contentHash(subject, body, digest, optOutLine),
+        fromName: cleanFromName(item.fromName),
+        optOutLine,
+        sendNowAt: ""
       });
       result.added++;
     }
@@ -960,7 +1152,9 @@ var Striker = (() => {
     if (subjectMsg) return { code: "unsafe_subject_start", message: subjectMsg };
     const bodyMsg = bodyProblem(item.body);
     if (bodyMsg) return { code: "unsafe_body_line_start", message: bodyMsg };
-    if (!hasOptOutLine(item.body)) return code("missing_opt_out");
+    const custom = item.optOutLine;
+    if (custom !== void 0 && custom !== "" && custom !== OPT_OUT_OFF && optOutLineProblem(custom) !== null) return code("invalid_opt_out_line");
+    if (!optOutSatisfied(item.body, custom)) return code("missing_opt_out");
     return null;
   }
   function sendableIndices(rows, insideWindow) {
@@ -1016,28 +1210,88 @@ var Striker = (() => {
     return safe.days.includes(day) && minutes >= start && minutes < end;
   }
 
+  // apps-script/src/logic/sendNow.ts
+  var MAX_SEND_NOW_IDS = 200;
+  var MIN_GAP_MS = MIN_GAP_MINUTES * 6e4;
+  var SEND_STATUSES = /* @__PURE__ */ new Set(["sending", "sent", "uncertain"]);
+  function isSendNow(row, now, timeZone) {
+    if (!isPending(row.status) || !row.sendNowAt) return false;
+    const at = new Date(row.sendNowAt);
+    return !Number.isNaN(at.getTime()) && dayKey(at, timeZone) === dayKey(now, timeZone);
+  }
+  function lastSendMs(log2) {
+    let last = null;
+    for (const entry of log2) {
+      if (!SEND_STATUSES.has(entry.status)) continue;
+      const at = Date.parse(entry.timestamp);
+      if (!Number.isNaN(at) && (last === null || at > last)) last = at;
+    }
+    return last;
+  }
+  function sendNowReadyAt(log2) {
+    const last = lastSendMs(log2);
+    return last === null ? null : last + MIN_GAP_MS;
+  }
+  function parseIds(payload) {
+    const ids = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload.ids : void 0;
+    if (!Array.isArray(ids) || ids.length === 0) return { error: "invalid_ids" };
+    if (ids.length > MAX_SEND_NOW_IDS) return { error: "too_many_ids" };
+    if (!ids.every((id) => typeof id === "string" && id.trim() !== "" && id.length <= 100)) return { error: "invalid_ids" };
+    return { ids: [...new Set(ids.map((id) => id.trim()))] };
+  }
+  function planSendNow(rows, ids, sentToday, dailyCap, now, timeZone) {
+    const wanted = new Set(ids);
+    const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
+    const markedElsewhere = rows.filter((r) => !wanted.has(r.id) && isSendNow(r, now, timeZone)).length;
+    let room = Math.max(0, cap - sentToday - markedElsewhere);
+    const plan = { mark: [], overCap: [], notPending: [] };
+    const found = /* @__PURE__ */ new Set();
+    rows.forEach((row, i) => {
+      if (!wanted.has(row.id)) return;
+      found.add(row.id);
+      if (!isPending(row.status)) plan.notPending.push(row.id);
+      else if (room > 0) {
+        plan.mark.push(i);
+        room--;
+      } else plan.overCap.push(row.id);
+    });
+    for (const id of ids) if (!found.has(id)) plan.notPending.push(id);
+    return plan;
+  }
+  function markSendNow(row, now, timeZone) {
+    if (isSendNow(row, now, timeZone)) return row;
+    return { ...row, sendNowAt: now.toISOString(), updatedAt: now.toISOString() };
+  }
+  function clearSendNow(row, now) {
+    return { ...row, sendNowAt: "", status: "queued", scheduledAt: "", updatedAt: now.toISOString() };
+  }
+
   // apps-script/src/logic/plan.ts
   function skipReason(row, settings, exclusions, digest) {
     if (isSheetsError(row.subject) || isSheetsError(row.body)) return STATUS_REASONS.sheetsError;
     if (!contentMatches(row, digest)) return STATUS_REASONS.contentChanged;
     if (isExcluded(row.to, exclusions)) return STATUS_REASONS.excluded;
     if (!isAllowedRecipient(row.to, settings.devMode, settings.allowlist)) return STATUS_REASONS.notInDevAllowlist;
-    if (!hasOptOutLine(row.body)) return STATUS_REASONS.missingOptOut;
+    if (!optOutSatisfied(row.body, row.optOutLine)) return STATUS_REASONS.missingOptOut;
     return null;
   }
   function planTick(input) {
-    const plan = { skips: [], send: null, scheduled: null, idle: null };
+    const plan = { skips: [], send: null, scheduled: null, scheduledAtMs: null, sendNow: false, idle: null };
     if (input.paused) return { ...plan, idle: "paused" };
-    const sendsToday = countSendsToday(input.log, input.now, input.userTimeZone);
-    if (capReached(sendsToday, input.settings.send.dailySends)) return { ...plan, idle: "cap" };
+    if (input.googleLimitUntilMs != null && input.now.getTime() < input.googleLimitUntilMs) return { ...plan, idle: "google_limit" };
+    const sendsToday = countSendsLast24h(input.log, input.now);
+    if (capReached(sendsToday, input.dailyCap ?? input.settings.send.dailySends)) return { ...plan, idle: "cap" };
     const { sendWindow } = input.settings.send;
     const inWindow = (row) => isInsideWindow(
       input.now,
       sendWindow,
       resolveTimeZone(row.recipientTimeZone, sendWindow.fallbackTimeZone, input.userTimeZone)
     );
+    const now = (row) => isSendNow(row, input.now, input.userTimeZone);
+    const first = input.rows.flatMap((row, i) => now(row) ? [i] : []);
+    const order = [...first, ...sendableIndices(input.rows, (row) => !now(row) && inWindow(row))];
     let next = null;
-    for (const index of sendableIndices(input.rows, inWindow)) {
+    for (const index of order) {
       const reason = skipReason(input.rows[index], input.settings, input.exclusions, input.digest);
       if (reason) {
         plan.skips.push({ index, reason });
@@ -1047,6 +1301,11 @@ var Striker = (() => {
       break;
     }
     if (next === null) return { ...plan, idle: "nothing_sendable" };
+    if (now(input.rows[next])) {
+      const readyAt = sendNowReadyAt(input.log);
+      if (readyAt !== null && input.now.getTime() < readyAt) return { ...plan, scheduled: next, scheduledAtMs: readyAt, sendNow: true, idle: "gap" };
+      return { ...plan, send: next, sendNow: true };
+    }
     if (!gapPassed(input.now.getTime(), input.nextSendAtMs)) return { ...plan, scheduled: next, idle: "gap" };
     return { ...plan, send: next };
   }
@@ -1054,22 +1313,46 @@ var Striker = (() => {
     const plan = planTick(input);
     if (plan.idle === null) return null;
     if (plan.idle === "paused") return "paused";
+    if (plan.idle === "google_limit") return "google limit";
     if (plan.idle === "cap") return "cap reached";
     if (plan.idle === "gap") return "waiting for gap";
     const skipped = new Set(plan.skips.map((s) => s.index));
     return input.rows.some((row, i) => isPending(row.status) && !skipped.has(i)) ? "outside window" : "nothing queued";
   }
 
-  // apps-script/src/digest.ts
-  var sha256Hex = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, "0")).join("");
+  // apps-script/src/logic/wake.ts
+  var MIN = 6e4;
+  var MAX_WAKE_MS = 15 * MIN;
+  var WAKE_SLACK_MS = 3e4;
+  function nextWakeMs(input, capFor, stuck) {
+    const start = input.now.getTime();
+    let wake = start + MAX_WAKE_MS;
+    for (const row of stuck.rows) {
+      if (row.status !== "sending") continue;
+      const since = Date.parse(row.updatedAt);
+      wake = Math.min(wake, Number.isNaN(since) ? start + MIN : since + stuck.afterMs + MIN);
+    }
+    for (let at = start + MIN; at < wake; at += MIN) {
+      const when = new Date(at);
+      const plan = planTick({ ...input, now: when, dailyCap: capFor(when) });
+      if (plan.send !== null || plan.skips.length > 0) {
+        wake = at;
+        break;
+      }
+    }
+    return Math.max(start + MIN, wake) - WAKE_SLACK_MS;
+  }
 
   // apps-script/src/scheduler.ts
   var STUCK_AFTER_MS = 10 * 6e4;
   function tick() {
+    const wake = getNextRunAt();
+    if (wake !== null && Date.now() < wake) return;
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(5e3)) return;
     try {
-      runTick(/* @__PURE__ */ new Date());
+      const now = /* @__PURE__ */ new Date();
+      finishRun(now.getTime(), runTick(now));
     } finally {
       lock.releaseLock();
     }
@@ -1087,18 +1370,28 @@ var Striker = (() => {
     const rows = readQueue();
     recoverStuckRows(rows, now);
     const settings = parseSettings(readSettings());
+    const timeZone = userTimeZone();
     const sendLog = readLog();
-    const plan = planTick({
+    const caps = /* @__PURE__ */ new Map();
+    const capFor = (at) => {
+      const day = dayKey(at, timeZone);
+      if (!caps.has(day)) caps.set(day, todaysCap(settings, at, timeZone));
+      return caps.get(day);
+    };
+    const input = {
       now,
       paused: isPaused(),
       settings,
-      userTimeZone: userTimeZone(),
+      userTimeZone: timeZone,
       nextSendAtMs: getNextSendAt(),
+      dailyCap: capFor(now),
       log: sendLog,
       rows,
       exclusions: readExclusions(),
-      digest: sha256Hex
-    });
+      digest: sha256Hex,
+      googleLimitUntilMs: getGoogleLimitUntil()
+    };
+    const plan = planTick(input);
     for (const { index, reason } of plan.skips) {
       const row = update(rows, index, { status: "skipped", statusReason: reason }, now);
       log(row, "skipped", reason, now);
@@ -1108,21 +1401,33 @@ var Striker = (() => {
       if (row.status === "scheduled" && i !== plan.scheduled) update(rows, i, { status: "queued", scheduledAt: "" }, now);
     });
     if (plan.scheduled !== null) {
-      const at = new Date(getNextSendAt() ?? now.getTime()).toISOString();
+      const at = new Date(plan.scheduledAtMs ?? getNextSendAt() ?? now.getTime()).toISOString();
       if (rows[plan.scheduled].status !== "scheduled" || rows[plan.scheduled].scheduledAt !== at) {
         update(rows, plan.scheduled, { status: "scheduled", scheduledAt: at }, now);
       }
     }
-    if (plan.send === null) return;
+    if (plan.send === null) {
+      archiveOncePerDay(now, timeZone);
+      return nextWakeMs({ ...input, rows }, capFor, { rows, afterMs: STUCK_AFTER_MS });
+    }
     const bounced = countBouncedRecipients(recentSentRecipients(sendLog), recentBounces(), getBounceAckAt());
     if (bounceThresholdReached(bounced)) {
       pause("bounces");
       console.log(`auto-paused: bounces=${bounced}`);
       alertPause("bounces", settings, now);
-      return;
+      return null;
     }
-    const paused = sendOne(rows, plan.send, settings.send.gapRangeMinutes, now);
+    const gap = plan.sendNow ? [MIN_GAP_MINUTES, MIN_GAP_MINUTES] : settings.send.gapRangeMinutes;
+    const paused = sendOne(rows, plan.send, gap, now);
     if (paused) alertPause(paused, settings, now);
+    return null;
+  }
+  function archiveOncePerDay(now, timeZone) {
+    const today = dayKey(now, timeZone);
+    if (getArchivedOn() === today) return;
+    const moved = archiveQueueRows((row) => archivable(row, now.getTime()));
+    setArchivedOn(today);
+    if (moved > 0) console.log(`archived ${moved} rows`);
   }
   function sendOne(rows, index, gapRange, now) {
     let row = rows[index];
@@ -1147,6 +1452,7 @@ var Striker = (() => {
       row = update(rows, index, { status: outcome.status, statusReason: outcome.reason }, now);
       log(row, outcome.status, cls, now);
       console.log(`send error ${row.id}: ${cls}`);
+      if (outcome.holdForGoogleLimit) holdForGoogleLimit(now.getTime() + GOOGLE_LIMIT_RETRY_MS);
       if (outcome.pause) {
         pause(outcome.pause);
         return outcome.pause;
@@ -1184,13 +1490,13 @@ var Striker = (() => {
   }
   function editRow(row, payload, now, digest) {
     if (!isPending(row.status)) return { error: "not_pending" };
-    const problem = contentProblem({ subject: payload.subject, body: payload.body });
+    const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine: row.optOutLine });
     if (problem) return problem.message ? { error: problem.code, message: problem.message } : { error: problem.code };
     const subject = payload.subject.trim();
     const body = payload.body;
     const nowIso = now.toISOString();
     return {
-      row: { ...row, subject, body, contentHash: contentHash(subject, body, digest), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+      row: { ...row, subject, body, contentHash: contentHash(subject, body, digest, row.optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
       log: { status: "queued", code: "edited" }
     };
   }
@@ -1216,30 +1522,93 @@ var Striker = (() => {
     return { error: "invalid_resolution" };
   }
 
+  // apps-script/src/logic/deleteCampaign.ts
+  var KEEP_SEND_LINES_MS = 7 * 24 * 60 * 60 * 1e3;
+  var SEND_STATUSES2 = ["sending", "sent", "uncertain"];
+  var CONTENT_OUTCOMES = ["replied", "positive", "interview"];
+  function parseDeleteRequest(payload) {
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return { error: "invalid_campaign_id" };
+    const p = payload;
+    if (typeof p.campaignId !== "string" || p.campaignId.trim() === "" || p.campaignId.length > 100) return { error: "invalid_campaign_id" };
+    return { campaignId: p.campaignId, forget: p.forgetContacts === true };
+  }
+  var RANK = { uncertain: 1, sent: 2 };
+  var rank = (status) => RANK[status] ?? 0;
+  var beats = (status, at, cur) => !cur || rank(status) > rank(cur.status) || rank(status) === rank(cur.status) && at > cur.at;
+  function planDelete(rows, campaignId) {
+    const mine = rows.filter((r) => r.campaignId === campaignId);
+    if (mine.length === 0) return { error: "not_found" };
+    if (mine.some((r) => r.status === "sending")) return { error: "sending_now" };
+    const addresses = [...new Set(mine.map((r) => normalizeEmail(r.to)))];
+    const best = /* @__PURE__ */ new Map();
+    for (const r of mine) {
+      if (!(r.status in RANK)) continue;
+      const to = normalizeEmail(r.to);
+      const at = r.status === "sent" && r.sentAt ? r.sentAt : r.updatedAt;
+      if (beats(r.status, at, best.get(to))) best.set(to, { to, status: r.status, at });
+    }
+    const others = new Set(rows.filter((r) => r.campaignId !== campaignId).map((r) => normalizeEmail(r.to)));
+    return {
+      ids: new Set(mine.map((r) => r.id)),
+      addresses,
+      emailed: [...best.values()],
+      orphans: new Set(addresses.filter((a) => !others.has(a)))
+    };
+  }
+  function logLineGoes(entry, ids, now) {
+    if (!ids.has(entry.queueId)) return false;
+    if (!SEND_STATUSES2.includes(entry.status)) return true;
+    const at = Date.parse(entry.timestamp);
+    return !Number.isNaN(at) && now.getTime() - at >= KEEP_SEND_LINES_MS;
+  }
+  function outcomeLineGoes(entry, orphans) {
+    return CONTENT_OUTCOMES.includes(entry.outcome) && orphans.has(normalizeEmail(entry.to));
+  }
+  function foldContacted(entries) {
+    const out = /* @__PURE__ */ new Map();
+    for (const e of entries) {
+      if (!(e.status in RANK)) continue;
+      const to = normalizeEmail(e.to);
+      if (!to) continue;
+      if (beats(e.status, e.at, out.get(to))) out.set(to, { to, status: e.status, at: e.at });
+    }
+    return out;
+  }
+
   // apps-script/src/logic/contactCheck.ts
-  var RANK = { queued: 1, uncertain: 2, sent: 3 };
+  var RANK2 = { queued: 1, uncertain: 2, sent: 3 };
   function priorOf(status) {
     if (status === "sent") return "sent";
     if (status === "uncertain") return "uncertain";
     if (status === "queued" || status === "scheduled" || status === "sending") return "queued";
     return null;
   }
-  function checkContacts(payload, rows, exclusions) {
+  function checkContacts(payload, rows, exclusions, contacted = [], outcomes = /* @__PURE__ */ new Map()) {
     const emails = typeof payload === "object" && payload !== null ? payload.emails : void 0;
     if (!Array.isArray(emails) || emails.length > CHECK_CONTACTS_MAX || !emails.every((e) => typeof e === "string")) {
       return { error: "invalid_emails" };
     }
+    return { result: { matches: contactMatches(emails, rows, exclusions, contacted, outcomes) } };
+  }
+  function contactMatches(emails, rows, exclusions, contacted = [], outcomes = /* @__PURE__ */ new Map()) {
     const wanted = /* @__PURE__ */ new Set();
     for (const e of emails) if (isValidEmail(e)) wanted.add(normalizeEmail(e));
     const prior = /* @__PURE__ */ new Map();
+    const latest = /* @__PURE__ */ new Map();
+    const consider = (to, p, at) => {
+      if (at > (latest.get(to) ?? "")) latest.set(to, at);
+      const best = prior.get(to);
+      if (!best || RANK2[p] > RANK2[best.prior] || RANK2[p] === RANK2[best.prior] && at > best.at) prior.set(to, { prior: p, at });
+    };
     for (const row of rows) {
       const to = normalizeEmail(row.to);
       if (!wanted.has(to)) continue;
       const p = priorOf(row.status);
       if (p === null) continue;
-      const at = p === "sent" && row.sentAt ? row.sentAt : row.updatedAt;
-      const best = prior.get(to);
-      if (!best || RANK[p] > RANK[best.prior] || RANK[p] === RANK[best.prior] && at > best.at) prior.set(to, { prior: p, at });
+      consider(to, p, p === "sent" && row.sentAt ? row.sentAt : row.updatedAt);
+    }
+    for (const e of foldContacted(contacted).values()) {
+      if (wanted.has(e.to)) consider(e.to, e.status, e.at);
     }
     const matches = [];
     for (const email of wanted) {
@@ -1250,9 +1619,13 @@ var Striker = (() => {
         m.prior = p.prior;
         if (p.at) m.at = p.at;
       }
-      if (m.excluded || m.prior) matches.push(m);
+      const notNowAt = outcomes.get(email)?.notNowAt;
+      if (notNowAt) m.notNowAt = notNowAt;
+      const last = latest.get(email);
+      if (notNowAt && last) m.latestAt = last;
+      if (m.excluded || m.prior || m.notNowAt) matches.push(m);
     }
-    return { result: { matches } };
+    return matches;
   }
 
   // apps-script/src/logic/testEmail.ts
@@ -1292,6 +1665,21 @@ var Striker = (() => {
       ].join("\n")
     };
   }
+  var MAX_TEST_SUBJECT_LENGTH = 200;
+  var MAX_TEST_BODY_LENGTH = 2e4;
+  function draftTestEmail(payload) {
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
+    const { subject, body, optOutLine } = payload;
+    if (typeof subject !== "string" || subject.trim() === "" || subject.length > MAX_TEST_SUBJECT_LENGTH) return null;
+    if (typeof body !== "string" || body.trim() === "" || body.length > MAX_TEST_BODY_LENGTH) return null;
+    if (subjectProblem(subject) !== null || bodyProblem(body) !== null) return null;
+    return {
+      subject: `[Test] ${subject.replace(/\s+/g, " ").trim()}`,
+      body: optOutSatisfied(body, optOutLine) ? body : `${body.trimEnd()}
+
+${OPT_OUT_LINE}`
+    };
+  }
 
   // apps-script/src/auth.ts
   function needsAuthorization() {
@@ -1307,7 +1695,7 @@ var Striker = (() => {
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.5.0";
+  var SENDER_VERSION = "1.12.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1329,9 +1717,12 @@ var Striker = (() => {
     "checkSent",
     "resolveUncertain",
     "recordOutcome",
-    "syncBounces"
+    "syncBounces",
+    "deleteCampaign",
+    "sendNow",
+    "undoSendNow"
   ];
-  var SEND_KEYS = ["dailySends", "gapRangeMinutes", "sendWindow"];
+  var SEND_KEYS = ["dailySends", "dailySendsMin", "gapRangeMinutes", "sendWindow"];
   var READ_ONLY = {
     listQueue: () => listQueue(),
     getQueueItem: (payload) => getQueueItem(payload),
@@ -1362,7 +1753,7 @@ var Striker = (() => {
     }
     if (action === "checkContacts") {
       try {
-        const checked = checkContacts(request.payload, readQueue(), readExclusions());
+        const checked = checkContacts(request.payload, readAllQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
         if ("error" in checked) return { ok: false, error: checked.error };
         console.log(`checked contacts: ${checked.result.matches.length} matches`);
         return { ok: true, data: checked.result };
@@ -1384,6 +1775,7 @@ var Striker = (() => {
     if (!lock.tryLock(1e4)) return { ok: false, error: "busy" };
     try {
       const now = /* @__PURE__ */ new Date();
+      wakeNow();
       switch (action) {
         case "addToQueue":
           return addToQueue(request.payload, now);
@@ -1399,7 +1791,7 @@ var Striker = (() => {
         case "pushSettings":
           return pushSettings(request.payload);
         case "sendTestEmail":
-          return sendTestEmail(now);
+          return sendTestEmail(now, request.payload);
         case "removeQueued":
           return changeRow(request.payload, (row) => removeRow(row, now), now);
         case "restoreQueued":
@@ -1418,6 +1810,12 @@ var Striker = (() => {
           return recordOutcome(request.payload, now);
         case "syncBounces":
           return syncBounces(now);
+        case "deleteCampaign":
+          return deleteCampaign(request.payload, now);
+        case "sendNow":
+          return sendNow(request.payload, now);
+        case "undoSendNow":
+          return undoSendNow(request.payload, now);
         default:
           return { ok: false, error: "unknown_action" };
       }
@@ -1429,7 +1827,7 @@ var Striker = (() => {
     }
   }
   function addToQueue(payload, now) {
-    const existing = new Set(readQueue().map((r) => r.id));
+    const existing = new Set(readAllQueue().map((r) => r.id));
     const built = buildQueueRows(payload, existing, readExclusions(), now, sha256Hex);
     if ("error" in built) return { ok: false, error: built.error };
     appendQueueRows(built.rows);
@@ -1474,31 +1872,33 @@ var Striker = (() => {
     }
     return skipPending((r) => isExcluded(r.to, [value]), STATUS_REASONS.excluded, now);
   }
-  function view(row) {
+  function view(row, now = /* @__PURE__ */ new Date(), timeZone = userTimeZone()) {
     const { body: _body, contentHash: _hash, ...rest } = row;
-    return rest;
+    return { ...rest, sendNowAt: isSendNow(row, now, timeZone) ? row.sendNowAt : "" };
   }
   function payloadId(payload) {
     const id = isRecord3(payload) ? payload.id : void 0;
     return typeof id === "string" && id.trim() !== "" && id.length <= 100 ? id.trim() : null;
   }
   function listQueue() {
-    const items = readQueue().map(view);
+    const now = /* @__PURE__ */ new Date();
+    const timeZone = userTimeZone();
+    const items = readAllQueue().map((row) => view(row, now, timeZone));
     const outcomes = [...foldOutcomes(readOutcomes()).values()];
     return { ok: true, data: { items, outcomes } };
   }
   function getQueueItem(payload) {
     const id = payloadId(payload);
     if (id === null) return { ok: false, error: "invalid_id" };
-    const row = readQueue().find((r) => r.id === id);
+    const row = readAllQueue().find((r) => r.id === id);
     if (!row) return { ok: false, error: "not_found" };
     const { contentHash: _hash, ...rest } = row;
-    return { ok: true, data: rest };
+    return { ok: true, data: { ...rest, sendNowAt: view(row).sendNowAt } };
   }
   function checkSent(payload) {
     const id = payloadId(payload);
     if (id === null) return { ok: false, error: "invalid_id" };
-    const row = readQueue().find((r) => r.id === id);
+    const row = readAllQueue().find((r) => r.id === id);
     if (!row) return { ok: false, error: "not_found" };
     return { ok: true, data: { found: foundInSent(row.to, row.subject, Date.parse(row.approvedAt) || 0) } };
   }
@@ -1507,13 +1907,15 @@ var Striker = (() => {
     if (id === null) return { ok: false, error: "invalid_id" };
     const rows = readQueue();
     const index = rows.findIndex((r) => r.id === id);
-    if (index < 0) return { ok: false, error: "not_found" };
-    const result = change(rows[index]);
+    const archived = index < 0 ? readAllQueue().find((r) => r.id === id) : void 0;
+    if (index < 0 && !archived) return { ok: false, error: "not_found" };
+    const result = change(archived ?? rows[index]);
     if ("error" in result) return result.message ? { ok: false, error: `${result.error}: ${result.message}` } : { ok: false, error: result.error };
-    writeQueueRow(index, result.row);
+    if (archived) unarchiveQueueRow(result.row);
+    else writeQueueRow(index, result.row);
     appendLog({ timestamp: now.toISOString(), queueId: id, to: result.row.to, status: result.log.status, code: result.log.code });
     console.log(`${result.log.code} ${id}`);
-    return { ok: true, data: view(result.row) };
+    return { ok: true, data: view(result.row, now) };
   }
   function recordOutcome(payload, now) {
     if (!isRecord3(payload)) return { ok: false, error: "invalid_payload" };
@@ -1522,7 +1924,7 @@ var Striker = (() => {
     if (!isOutcome(outcome)) return { ok: false, error: "invalid_outcome" };
     if (action !== "add" && action !== "remove") return { ok: false, error: "invalid_action" };
     const to = normalizeEmail(payload.to);
-    const rows = readQueue().filter((r) => normalizeEmail(r.to) === to);
+    const rows = readAllQueue().filter((r) => normalizeEmail(r.to) === to);
     if (rows.length === 0) return { ok: false, error: "not_found" };
     const campaignId = typeof payload.campaignId === "string" && payload.campaignId.length <= 100 ? payload.campaignId : rows[rows.length - 1].campaignId;
     const current = foldOutcomes(readOutcomes()).get(to)?.outcomes ?? [];
@@ -1547,19 +1949,95 @@ var Striker = (() => {
     return { ok: true, data: { outcomes, excluded, skipped } };
   }
   function syncBounces(now) {
-    const rows = readQueue();
+    const rows = readAllQueue();
     const lastSent = /* @__PURE__ */ new Map();
     for (const r of rows) if (r.status === "sent") lastSent.set(normalizeEmail(r.to), r);
     const known = foldOutcomes(readOutcomes());
-    const candidates = [...lastSent.keys()].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
+    const recent = [...foldContacted(readContacted()).values()].filter((e) => e.status === "sent" && now.getTime() - Date.parse(e.at) < KEEP_SEND_LINES_MS);
+    const everyone = /* @__PURE__ */ new Set([...lastSent.keys(), ...recent.map((e) => e.to)]);
+    const candidates = [...everyone].filter((to) => !known.get(to)?.outcomes.includes("bounced"));
     const added = candidates.length ? bouncedRecipients(candidates, recentBounces(), 0) : [];
     const nowIso = now.toISOString();
     for (const to of added) {
-      appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to).campaignId, "auto", nowIso));
+      appendOutcomes(changeEntries(known.get(to)?.outcomes ?? [], to, "bounced", "add", lastSent.get(to)?.campaignId ?? "", "auto", nowIso));
       exclude(to, "bounce", now);
     }
     console.log(`bounces synced: ${added.length} new`);
     return { ok: true, data: { added } };
+  }
+  function deleteCampaign(payload, now) {
+    const request = parseDeleteRequest(payload);
+    if ("error" in request) return { ok: false, error: request.error };
+    const { campaignId, forget } = request;
+    const plan = planDelete(readAllQueue(), campaignId);
+    if ("error" in plan) return { ok: false, error: plan.error };
+    const addresses = new Set(plan.addresses);
+    if (forget) deleteRowsWhere(TABS.contacted, (e) => addresses.has(normalizeEmail(e.to)));
+    else if (plan.emailed.length > 0) appendContacted(plan.emailed);
+    const cancelled = skipPending((r) => r.campaignId === campaignId, STATUS_REASONS.cancelled, now);
+    const removedRows = deleteRowsWhere(TABS.queue, (r) => r.campaignId === campaignId) + deleteRowsWhere(TABS.archive, (r) => r.campaignId === campaignId);
+    let keptLogLines = 0;
+    const removedLogLines = deleteRowsWhere(TABS.log, (e) => {
+      const goes = logLineGoes(e, plan.ids, now);
+      if (!goes && plan.ids.has(e.queueId)) keptLogLines++;
+      return goes;
+    });
+    deleteRowsWhere(TABS.outcomes, (e) => outcomeLineGoes(e, plan.orphans));
+    const contacts = contactMatches(plan.addresses, readAllQueue(), readExclusions(), readContacted(), foldOutcomes(readOutcomes()));
+    console.log(`campaign deleted: ${removedRows} rows, ${removedLogLines} log lines, ${keptLogLines} kept, forget=${forget}`);
+    return {
+      ok: true,
+      data: {
+        cancelled,
+        removedRows,
+        removedLogLines,
+        keptLogLines,
+        suppressed: forget ? 0 : plan.emailed.length,
+        forgotten: forget ? plan.emailed.length : 0,
+        checked: plan.addresses,
+        contacts
+      }
+    };
+  }
+  function sendNow(payload, now) {
+    const request = parseIds(payload);
+    if ("error" in request) return { ok: false, error: request.error };
+    if (isPaused()) return { ok: false, error: "paused" };
+    const rows = readQueue();
+    const timeZone = userTimeZone();
+    const settings = parseSettings(readSettings());
+    const plan = planSendNow(rows, request.ids, countSendsLast24h(readLog(), now), todaysCap(settings, now, timeZone), now, timeZone);
+    const items = [];
+    for (const index of plan.mark) {
+      const before = rows[index];
+      const row = markSendNow(before, now, timeZone);
+      if (row !== before) {
+        writeQueueRow(index, row);
+        appendLog({ timestamp: now.toISOString(), queueId: row.id, to: row.to, status: row.status, code: "send_now" });
+      }
+      items.push(view(row, now, timeZone));
+    }
+    console.log(`send now: ${plan.mark.length} marked, ${plan.overCap.length} over the cap, ${plan.notPending.length} not waiting`);
+    return { ok: true, data: { marked: plan.mark.map((i) => rows[i].id), overCap: plan.overCap, notPending: plan.notPending, items } };
+  }
+  function undoSendNow(payload, now) {
+    const request = parseIds(payload);
+    if ("error" in request) return { ok: false, error: request.error };
+    const wanted = new Set(request.ids);
+    const rows = readQueue();
+    const undone = [];
+    const items = [];
+    rows.forEach((before, index) => {
+      if (!wanted.has(before.id) || !isPending(before.status) || !before.sendNowAt) return;
+      const row = clearSendNow(before, now);
+      writeQueueRow(index, row);
+      appendLog({ timestamp: now.toISOString(), queueId: row.id, to: row.to, status: "queued", code: "send_now_undone" });
+      undone.push(row.id);
+      items.push(view(row, now));
+    });
+    const notPending = request.ids.filter((id) => !undone.includes(id));
+    console.log(`send now undone: ${undone.length}`);
+    return { ok: true, data: { undone, notPending, items } };
   }
   function pushSettings(payload) {
     if (!isRecord3(payload)) return { ok: false, error: "invalid_settings" };
@@ -1570,7 +2048,9 @@ var Striker = (() => {
     const after = parseSettings(readSettings());
     return { ok: true, data: { settings: after.send, alertEmail: after.alertEmail } };
   }
-  function sendTestEmail(now) {
+  function sendTestEmail(now, payload) {
+    const email = payload === void 0 || payload === null ? buildTestEmail() : draftTestEmail(payload);
+    if (email === null) return { ok: false, error: "invalid_test_email" };
     if (needsAuthorization()) return { ok: false, error: "needs_authorization" };
     const to = ownerEmail();
     if (to === null) return { ok: false, error: "needs_authorization" };
@@ -1578,17 +2058,24 @@ var Striker = (() => {
     const settings = parseSettings(readSettings());
     const log2 = readLog();
     const timeZone = userTimeZone();
-    if (capReached(countSendsToday(log2, now, timeZone), settings.send.dailySends)) {
+    if (capReached(countSendsLast24h(log2, now), todaysCap(settings, now, timeZone))) {
       return { ok: false, error: "cap_reached" };
     }
+    const hold = getGoogleLimitUntil();
+    if (hold !== null && now.getTime() < hold) return { ok: false, error: "google_limit" };
     const testsToday = countTestEmailsToday(log2, now, timeZone);
     if (testsToday >= MAX_TEST_EMAILS_PER_DAY) return { ok: false, error: "test_limit_reached" };
     const entry = { timestamp: now.toISOString(), queueId: testEmailId(now, testsToday + 1), to, code: TEST_EMAIL_CODE };
     appendLog({ ...entry, status: "sending" });
-    const email = buildTestEmail();
     try {
       sendEmail(to, email.subject, email.body);
-    } catch {
+    } catch (error) {
+      if (classifyError(error) === "quota") {
+        appendLog({ ...entry, status: "failed" });
+        holdForGoogleLimit(now.getTime() + GOOGLE_LIMIT_RETRY_MS);
+        console.log("test email refused: google limit");
+        return { ok: false, error: "google_limit" };
+      }
       appendLog({ ...entry, status: "uncertain" });
       console.log("test email failed");
       return { ok: false, error: "send_failed" };
@@ -1605,10 +2092,15 @@ var Striker = (() => {
     const log2 = readLog();
     const timeZone = userTimeZone();
     const { sendWindow } = settings.send;
+    const dailyCap = todaysCap(settings, now, timeZone);
+    const hold = getGoogleLimitUntil();
+    const googleLimitUntil = hold !== null && now.getTime() < hold ? hold : null;
+    const capFrees = capFreesAtMs(log2, now, dailyCap);
+    const lastRun = getLastRunAt();
     return {
-      counts: countByStatus(rows),
-      sentToday: countSendsToday(log2, now, timeZone),
-      dailyCap: settings.send.dailySends,
+      counts: countByStatus(withArchive(rows, readArchive())),
+      sentToday: countSendsLast24h(log2, now),
+      dailyCap,
       paused,
       pauseReason: paused ? getPauseReason() : null,
       nextSendAt: next === null ? null : new Date(next).toISOString(),
@@ -1622,7 +2114,9 @@ var Striker = (() => {
         log: log2,
         rows,
         exclusions: readExclusions(),
-        digest: sha256Hex
+        digest: sha256Hex,
+        dailyCap,
+        googleLimitUntilMs: googleLimitUntil
       }),
       window: {
         days: [...sendWindow.days],
@@ -1637,7 +2131,10 @@ var Striker = (() => {
       needsAuthorization: needsAuthorization(),
       lastTestEmailAt: lastTestEmailAt(log2),
       alertEmail: settings.alertEmail,
-      ...accountIdField()
+      ...accountIdField(),
+      capFreesAt: capFrees === null ? null : new Date(capFrees).toISOString(),
+      googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),
+      lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString()
     };
   }
   function accountIdField() {
@@ -1662,7 +2159,7 @@ var Striker = (() => {
     tick();
   }
   function onOpen() {
-    SpreadsheetApp.getUi().createMenu("Striker").addItem("Set up / repair", "strikerSetup").addItem("Show status", "strikerShowStatus").addSeparator().addItem("Generate new secret", "strikerNewSecret").addToUi();
+    SpreadsheetApp.getUi().createMenu("Striker").addItem("Set up / repair", "strikerSetup").addItem("Show status", "strikerShowStatus").addItem("Pause sending", "strikerPause").addItem("Resume sending", "strikerResume").addSeparator().addItem("Generate new secret", "strikerNewSecret").addToUi();
   }
   function webAppUrlOrExplain() {
     const raw = readSettings().WEBAPP_URL;
@@ -1678,6 +2175,7 @@ var Striker = (() => {
       if (trigger.getHandlerFunction() === TICK_HANDLER) ScriptApp.deleteTrigger(trigger);
     }
     ScriptApp.newTrigger(TICK_HANDLER).timeBased().everyMinutes(1).create();
+    wakeNow();
     if (getSecret()) {
       SpreadsheetApp.getUi().alert(
         "Striker is set up. The connection code was shown when the secret was created and isn't stored anywhere you can see. If you lost it, use Striker → Generate new secret. That shows a new code; paste it into the extension, because the old one stops working."
@@ -1707,12 +2205,43 @@ Paste this into the Striker extension. It will not be shown again.`,
       SpreadsheetApp.getUi().ButtonSet.OK
     );
   }
+  function strikerPause() {
+    const ui = SpreadsheetApp.getUi();
+    withLock(() => {
+      pause("user");
+      wakeNow();
+    });
+    ui.alert("Striker: sending paused", "Nothing is sent until you resume (Striker → Resume sending, or in the extension). Queued emails stay queued.", ui.ButtonSet.OK);
+  }
+  function strikerResume() {
+    const ui = SpreadsheetApp.getUi();
+    if (!isPaused()) {
+      ui.alert("Striker", "Sending isn't paused.", ui.ButtonSet.OK);
+      return;
+    }
+    withLock(() => {
+      const now = Date.now();
+      resume(now, computeNextSendAt(now, parseSettings(readSettings()).send.gapRangeMinutes));
+      wakeNow();
+    });
+    ui.alert("Striker: sending resumed", "Queued emails go out at the usual pace, inside the sending window.", ui.ButtonSet.OK);
+  }
+  function withLock(fn) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(3e4);
+    try {
+      fn();
+    } finally {
+      lock.releaseLock();
+    }
+  }
   function strikerShowStatus() {
     const s = getStatus(/* @__PURE__ */ new Date());
     const urlProblem = webAppUrlProblem(readSettings().WEBAPP_URL);
     const warnings = [
       s.needsAuthorization && AUTHORIZATION_HELP,
       uncertainWarning(s.counts.uncertain),
+      watchdogWarning(s, /* @__PURE__ */ new Date()),
       urlProblem && WEBAPP_URL_HELP[urlProblem]
     ].filter(
       (w) => Boolean(w)
@@ -1720,7 +2249,7 @@ Paste this into the Striker extension. It will not be shown again.`,
     const lines = [
       statusLine(s, { timeZone: s.sheetTimeZone, windowTimeZone: true }),
       `DEV_MODE: ${s.devMode ? "ON (allowlist only)" : "OFF"}`,
-      `Sent today: ${s.sentToday} of ${s.dailyCap}`,
+      `Sent in the last 24 hours: ${s.sentToday} of ${s.dailyCap}`,
       ...warnings.length ? ["", ...warnings] : [],
       "",
       ...Object.entries(s.counts).map(([status, n]) => `${status}: ${n}`)
@@ -1735,3 +2264,5 @@ function strikerTick(e) { return Striker.strikerTick(e); }
 function strikerSetup(e) { return Striker.strikerSetup(e); }
 function strikerShowStatus(e) { return Striker.strikerShowStatus(e); }
 function strikerNewSecret(e) { return Striker.strikerNewSecret(e); }
+function strikerPause(e) { return Striker.strikerPause(e); }
+function strikerResume(e) { return Striker.strikerResume(e); }

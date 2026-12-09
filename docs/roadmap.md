@@ -458,7 +458,7 @@ decided 7 Dec 2026; C11 and C12 changed from the proposal).
       Edit, Remove/Restore, Pause/Resume from the side panel, both emails
       received, opt-out added the address to Exclusions.
 
-## Sender 1.10.0 – quotas and stopping · built 8 Dec 2026, not yet deployed
+## Sender 1.10.0 – quotas and stopping · built 8 Dec 2026, deployed 9 Dec 2026 (with 1.12.0)
 
 Decided 8 Dec 2026 after the quota check (Google allows personal
 accounts 100 email recipients a day from scripts and 90 minutes a day of
@@ -492,10 +492,10 @@ trigger run time).
 - [x] **GitHub release per sender version** (`sender-v<version>`, Code.js +
       appsscript.json) by `.github/workflows/sender-release.yml`; the
       setup step and the update steps link to it.
-- [ ] Deploy (clasp push, new web app version, reload the Sheet for the
-      menu) and live check.
+- [x] Deployed 9 Dec 2026 as part of sender 1.12.0. Reload the Sheet once
+      for the menu.
 
-## Sender 1.11.0 – test of your draft · built 9 Dec 2026, not yet deployed
+## Sender 1.11.0 – test of your draft · built 9 Dec 2026, deployed 9 Dec 2026 (with 1.12.0)
 
 - [x] `sendTestEmail` with a subject and body sends that draft to the
       sender's owner only, as "[Test] …", after the same content checks as
@@ -503,15 +503,16 @@ trigger run time).
       limit, cap and Google-limit hold. Without a payload it's the fixed
       setup test, as before. Review → "Send a test to myself" asks for the
       update on older senders.
-- [ ] Deploy (copy Code.js, Deploy → Manage deployments → New version).
+- [x] Deployed 9 Dec 2026 as part of sender 1.12.0.
 
-## Sender 1.12.0 – opt-out line optional · built 9 Dec 2026, not yet deployed
+## Sender 1.12.0 – opt-out line optional · built and deployed 9 Dec 2026
 
 - [x] Settings → Your email: "Add an opt-out line to every email" (on by
       default, a spam-report note when off). Emails queued with the line
       off carry `OPT_OUT_OFF` ("-"); the sender stores and hashes it and
       waives the opt-out check for that row only (queue, edit, send, test).
-- [ ] Deploy (copy Code.js, Deploy → Manage deployments → New version).
+- [x] Deployed 9 Dec 2026 (clasp push, new web app version).
+      `reference/Code.js` is now this bundle and `INTENDED_FIXES` is empty.
 
 ## Planned
 
@@ -524,7 +525,7 @@ trigger run time).
   test runs only from a sender in a separate Google test account
   (`scripts/bounceGuard.mjs`). `reference/Code.js` is now this bundle.
 
-- **Sender 1.9.0 (built 8 Dec 2026, not yet deployed; includes 1.6.0–1.8.0):
+- **Sender 1.9.0 (built 8 Dec 2026, deployed 9 Dec 2026 with 1.12.0; includes 1.6.0–1.8.0):
   daily range, hard maximum 70.** `MAX_DAILY_SENDS` is 70 (was 40).
   Settings has "Emails per day: min / max"; the Sheet keeps `DAILY_SENDS`
   as the max and gains `DAILY_SENDS_MIN` (missing = the max, so existing
