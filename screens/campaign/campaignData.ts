@@ -3,6 +3,7 @@ import { inCampaign, loadAllContacts, oncePerAddress, type Contact, type Contact
 import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { loadCurrentBatch, newBatch, saveBatch, setCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
 import { loadNotNowDays } from "@/utils/notNow";
+import { loadFollowUpFacts, refreshFollowUpFacts, type FollowUpFacts } from "@/utils/followUps";
 import { loadBudget, loadUsage, type Usage } from "@/utils/geminiUsage";
 import { loadReadiness, loadTemplate, type Readiness } from "@/utils/profileStore";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "@/utils/researchDomains";
@@ -61,15 +62,24 @@ export async function loadCampaignData(now = new Date()): Promise<CampaignData> 
   ]);
   const queued = new Set(queuedAt.keys());
   const selected = oncePerAddress(all.filter(inCampaign));
+  const followUps = selected.some((x) => x.list.followUp) ? await followUpFactsFor(now) : null;
   const companies = groupCompanies(selected.map(toGroupable), overrides);
   const records: Record<string, CompanyResearch | null> = {};
   await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
-  const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
+  const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps });
   const kept = await companiesWithKeptPages(companies);
   const locations = new Map(selected.map((x) => [`${x.list.id}:${x.contact.id}`, x.contact.location]));
   const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];
   return { all, lists, overrides, companies, records, routed, kept, finds, useExact, locations, key, usage, budget, readiness, template, limit: batchLimit(settings.dailySends), batch };
 }
+
+/** Follow-up facts at most 5 minutes old: read again from the sender when older (the cache when it can't be reached). */
+async function followUpFactsFor(now: Date): Promise<FollowUpFacts | null> {
+  const cached = await loadFollowUpFacts();
+  if (cached && now.getTime() - Date.parse(cached.checkedAt) < FOLLOW_UP_FRESH_MS) return cached;
+  return (await refreshFollowUpFacts(now)) ?? cached;
+}
+const FOLLOW_UP_FRESH_MS = 5 * 60_000;
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

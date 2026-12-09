@@ -4,7 +4,7 @@ import { Chip, EmptyState, StepFooter } from "@/components/ui";
 import { Avatar } from "@/components/Avatar";
 import { ROUTES } from "@/utils/appNav";
 import { setListInCampaign, setSelected } from "@/utils/contacts";
-import { LEFT_OUT_LABELS } from "@/utils/draftRouting";
+import { leftOutLabel } from "@/utils/draftRouting";
 import { leftOut, loadCampaignData, plural, routedContacts, type CampaignData } from "./campaignData";
 
 /**
@@ -113,7 +113,8 @@ export function ContactsStep() {
           <ul className="rows recipients" aria-label="Recipients">
             {people.slice(0, shown).map(({ list, contact }) => {
               const route = routeOf.get(`${list.id}:${contact.id}`);
-              const reason = contact.sheet?.excluded ? "excluded" : route?.kind === "left_out" && route.reason !== "not_researched" ? route.reason : null;
+              const out = contact.sheet?.excluded ? ({ kind: "left_out", reason: "excluded" } as const) : route?.kind === "left_out" && route.reason !== "not_researched" ? route : null;
+              const reason = out?.reason ?? null;
               const name = contactName(contact);
               return (
                 <li key={`${list.id}:${contact.id}`} className={reason ? "is-out" : undefined}>
@@ -131,7 +132,7 @@ export function ContactsStep() {
                       {[contact.company, name ? contact.email : ""].filter(Boolean).join(" · ")}
                     </span>
                   </span>
-                  {reason && <Chip tone={reason === "excluded" ? "red" : "yellow"}>{LEFT_OUT_LABELS[reason]}</Chip>}
+                  {out && <Chip tone={reason === "excluded" ? "red" : "yellow"}>{leftOutLabel(out)}</Chip>}
                 </li>
               );
             })}

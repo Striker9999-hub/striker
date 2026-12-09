@@ -7,7 +7,8 @@ import { PageHeader } from "@/components/ui";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inCampaign, loadAllContacts, openContactsPage } from "@/utils/contacts";
-import { batchLimit, LEFT_OUT_LABELS, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
+import { loadFollowUpFacts } from "@/utils/followUps";
+import { batchLimit, leftOutLabel, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { runDrafting, runPersonalLines, toDraft, wantsLine, type DraftRunResult } from "@/utils/draftRun";
 import {
   deleteBatch,
@@ -110,7 +111,7 @@ export function DraftsApp() {
     const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
     await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
     for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
-    const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
+    const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps: await loadFollowUpFacts() });
     setData({
       key,
       readiness,
@@ -255,8 +256,8 @@ function SetupNotices({ data }: { data: Data }) {
 
 function routeText(c: RoutedContact): string {
   if (c.route.kind === "ai") return c.route.staleSince ? "AI draft (research is over 30 days old)" : "AI draft";
-  if (c.route.kind === "template") return TEMPLATE_REASON_LABELS[c.route.reason];
-  return LEFT_OUT_LABELS[c.route.reason];
+  if (c.route.kind === "template") return c.followUp ? "Your ready-made follow-up" : TEMPLATE_REASON_LABELS[c.route.reason];
+  return leftOutLabel(c.route);
 }
 
 function NewBatch({ data, onCreate, onChanged, message }: { data: Data; onCreate: (inc: Included[]) => void; onChanged: () => Promise<void>; message: { ok: boolean; text: string } | null }) {

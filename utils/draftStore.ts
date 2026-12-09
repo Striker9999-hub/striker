@@ -94,6 +94,8 @@ export interface Draft {
   text: string;
   edited: boolean;
   personalLine?: string;
+  /** A follow-up from a follow-up list (utils/followUps.ts): sent as a new email; when the first one went out. */
+  followUp?: { firstSentAt: string };
   /** The About you fact the personal line was checked against ("Achievement: …"). */
   personalLineAbout?: string;
   /** Why the personal line was dropped after one rewrite (the email uses the template alone). */
@@ -192,6 +194,7 @@ function restoreDraft(raw: unknown): Draft | null {
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
   if (raw.hello === true) d.hello = true;
+  if (isRecord(raw.followUp) && str(raw.followUp.firstSentAt, 40)) d.followUp = { firstSentAt: str(raw.followUp.firstSentAt, 40) };
   if (isRecord(raw.ready) && str(raw.ready.subject, 500) && str(raw.ready.body)) d.ready = {
       subject: str(raw.ready.subject, 500),
       body: str(raw.ready.body),
@@ -442,6 +445,7 @@ export function newBatch(
       company: c.company,
       ...(rotate ? { subjectPick: companyIndex.get(c.company.key)! + k } : {}),
       ...(c.readyMissing ? { readyMissing: c.readyMissing } : {}),
+      ...(c.followUp ? { followUp: c.followUp } : {}),
     };
     if (c.ready && c.route.kind === "template" && c.route.reason === "ready") return templateDraft({ ...base, ready: c.ready }, template, "ready");
     // Thin research still has a checked fact, which is all one personal line needs.

@@ -14,6 +14,9 @@ import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
 import { fromNameOfSignature } from "@/shared/fromName";
+import { leftOutLabel } from "./draftRouting";
+import { followUpVerdict, refreshFollowUpFacts } from "./followUps";
+import { fixAllCaps } from "./nameCase";
 import { isApproved, loadBatch, saveBatch, setCurrentBatch, signatureFor, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
 import type { QueueItemInput } from "@/shared/types";
@@ -102,15 +105,34 @@ export async function approveAndQueue(
     return { ok: false, error: { kind: "blocked", message: `Update your sender to ${OPT_OUT_OFF_SENDER} to send emails without the opt-out line, or turn the line back on in Settings → Your email.` } };
   }
 
+  // Follow-ups: checked again against the sender's queue right now, so a reply (or bounce, opt-out, Not now) since Review still leaves them out.
+  const rejected: { email: string; message: string }[] = [];
+  let toQueue = sending;
+  if (sending.some((d) => d.followUp)) {
+    const facts = await refreshFollowUpFacts(now);
+    if (!facts) return { ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups weren't queued. Try again." } };
+    const dropped = new Map<string, string>();
+    for (const d of sending) {
+      if (!d.followUp) continue;
+      const v = followUpVerdict(facts, d.email, now);
+      if (!v.ok) dropped.set(d.id, leftOutLabel({ kind: "left_out", reason: v.reason, ...(v.from ? { from: v.from } : {}) }, now));
+    }
+    if (dropped.size) {
+      toQueue = sending.filter((d) => !dropped.has(d.id));
+      await saveBatch({ ...batch, drafts: batch.drafts.map((d) => (dropped.has(d.id) ? { ...d, state: "skipped" as const, note: `Follow-up left out: ${dropped.get(d.id)}` } : d)) }, now);
+      for (const d of sending) if (dropped.has(d.id)) rejected.push({ email: d.email, message: `Follow-up left out: ${dropped.get(d.id)}` });
+    }
+  }
+
   const approvedAt = batch.approvedAt ?? now.toISOString();
-  let current: DraftBatch = await saveBatch({ ...batch, approvedAt }, now);
+  let current: DraftBatch = await saveBatch({ ...((await loadBatch(batchId)) ?? batch), approvedAt }, now);
 
   const zones = new Map<string, string | undefined>();
-  for (const listId of new Set(sending.map((d) => d.listId))) for (const c of await loadContacts(listId)) zones.set(c.id, recipientTimeZone(c));
+  for (const listId of new Set(toQueue.map((d) => d.listId))) for (const c of await loadContacts(listId)) zones.set(c.id, recipientTimeZone(c));
 
   // Sender 1.5.0: the From name is the signature's first line, so name and signature match.
-  const fromName = fromNameOfSignature(signature);
-  const items: QueueItemInput[] = sending.map((d) => {
+  const fromName = fromNameOfSignature(fixAllCaps(signature));
+  const items: QueueItemInput[] = toQueue.map((d) => {
     const zone = zones.get(d.contactId);
     return {
       id: d.id,
@@ -126,7 +148,6 @@ export async function approveAndQueue(
 
   let added = 0;
   let duplicates = 0;
-  const rejected: { email: string; message: string }[] = [];
   for (let i = 0; i < items.length; i += QUEUE_CHUNK) {
     const chunk = items.slice(i, i + QUEUE_CHUNK);
     const r = await callSender(sender, "addToQueue", { batchId: batch.id, approvedAt, items: chunk });

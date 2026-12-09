@@ -1,0 +1,85 @@
+/**
+ * Follow-up campaigns from a ready-made CSV (9 Dec 2026, built before M8).
+ *
+ * A list imported as follow-ups holds a second email per person already
+ * emailed. Each goes out as a new email with the file's subject, 3+ days
+ * after that person's first email, through the usual review, approval,
+ * cap and window. Left out: no first email sent yet, too soon, replied,
+ * opted out, bounced, "Not now", do-not-contact, or already followed up.
+ * When M8 is built these switch to replies in the same thread.
+ *
+ * The facts come from the sender's queue (every row, archived ones too, and
+ * every outcome) and are cached here; they are checked again right before
+ * queueing, so a reply that arrived meanwhile still leaves the person out.
+ */
+import { normalizeEmail } from "@/shared/email";
+import type { ListQueueResult, Outcome } from "@/shared/types";
+import { senderCall } from "./campaign";
+
+export const FOLLOW_UP_MIN_DAYS = 3;
+const DAY_MS = 86_400_000;
+const KEY = "followUpFacts";
+
+/** What the sender's queue says about one address. */
+export interface FollowUpFact {
+  /** The earliest sent email to this address. */
+  firstSentAt?: string;
+  /** Rows that went out or still may (sent, uncertain, queued, scheduled, sending). */
+  rows: number;
+  outcomes: Outcome[];
+}
+
+export interface FollowUpFacts {
+  checkedAt: string;
+  byEmail: Record<string, FollowUpFact>;
+}
+
+export type FollowUpReason = "not_checked" | "not_emailed" | "too_soon" | "replied" | "opted_out" | "bounced" | "not_now" | "followed_up";
+
+export type FollowUpVerdict = { ok: true; firstSentAt: string } | { ok: false; reason: FollowUpReason; from?: string };
+
+const LIVE = new Set(["sent", "uncertain", "queued", "scheduled", "sending"]);
+
+/** The facts per address from listQueue. */
+export function factsFromQueue(r: ListQueueResult, now: Date): FollowUpFacts {
+  const byEmail: Record<string, FollowUpFact> = {};
+  const fact = (to: string) => (byEmail[to] ??= { rows: 0, outcomes: [] });
+  for (const item of r.items) {
+    if (!LIVE.has(item.status)) continue;
+    const f = fact(normalizeEmail(item.to));
+    f.rows++;
+    if (item.status === "sent" && item.sentAt && (!f.firstSentAt || item.sentAt < f.firstSentAt)) f.firstSentAt = item.sentAt;
+  }
+  for (const o of r.outcomes) if (o.outcomes.length) fact(normalizeEmail(o.to)).outcomes = [...o.outcomes];
+  return { checkedAt: now.toISOString(), byEmail };
+}
+
+/** Whether one address may get its follow-up now. */
+export function followUpVerdict(facts: FollowUpFacts | null, email: string, now: Date): FollowUpVerdict {
+  if (!facts) return { ok: false, reason: "not_checked" };
+  const f = facts.byEmail[normalizeEmail(email)];
+  const has = (o: Outcome) => !!f?.outcomes.includes(o);
+  if (has("bounced")) return { ok: false, reason: "bounced" };
+  if (has("opted_out")) return { ok: false, reason: "opted_out" };
+  if (has("replied") || has("positive") || has("interview")) return { ok: false, reason: "replied" };
+  if (has("not_now")) return { ok: false, reason: "not_now" };
+  if (!f?.firstSentAt) return { ok: false, reason: "not_emailed" };
+  if (f.rows > 1) return { ok: false, reason: "followed_up" };
+  const from = new Date(Date.parse(f.firstSentAt) + FOLLOW_UP_MIN_DAYS * DAY_MS);
+  if (now < from) return { ok: false, reason: "too_soon", from: from.toISOString() };
+  return { ok: true, firstSentAt: f.firstSentAt };
+}
+
+export async function loadFollowUpFacts(): Promise<FollowUpFacts | null> {
+  const raw = (await browser.storage.local.get(KEY))[KEY] as FollowUpFacts | undefined;
+  return raw && typeof raw.checkedAt === "string" && typeof raw.byEmail === "object" && raw.byEmail !== null ? raw : null;
+}
+
+/** Reads the sender's queue and keeps the facts; null when the sender can't be reached (the cache is kept). */
+export async function refreshFollowUpFacts(now = new Date()): Promise<FollowUpFacts | null> {
+  const r = await senderCall("listQueue");
+  if (!r.ok) return null;
+  const facts = factsFromQueue(r.data, now);
+  await browser.storage.local.set({ [KEY]: facts });
+  return facts;
+}

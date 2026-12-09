@@ -9,7 +9,8 @@ import { useUnsaved } from "@/hooks/useUnsaved";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useConfirm } from "@/components/Dialog";
-import { Icon } from "@/components/ui";
+import { Chip, Icon } from "@/components/ui";
+import { formatDate } from "@/utils/dates";
 import { draftLabel } from "@/entrypoints/drafts/DraftReview";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { saveFirstName } from "@/utils/contacts";
@@ -293,6 +294,12 @@ export function InboxReview(p: InboxReviewProps) {
             <dt>To</dt>
             <dd>
               {name} &lt;{d.email}&gt;
+              {d.followUp && (
+                <>
+                  {" "}
+                  <Chip tone="blue">Follow-up · first email {formatDate(d.followUp.firstSentAt)}</Chip>
+                </>
+              )}
             </dd>
             <dt>Subject</dt>
             <dd>{d.subject}</dd>

@@ -21,14 +21,17 @@ import { groupCompanies, type GroupableContact, type ResearchCompany, type Websi
 import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
 import { NOT_NOW_DAYS, notNowState } from "./notNow";
+import { formatDate } from "./dates";
+import { followUpVerdict, type FollowUpFacts, type FollowUpReason } from "./followUps";
 
 export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen" | "personal" | "ready";
-export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now";
+export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now" | Exclude<FollowUpReason, "not_now"> | "no_text";
 
 export type Route =
   | { kind: "ai"; staleSince?: string }
   | { kind: "template"; reason: TemplateReason }
-  | { kind: "left_out"; reason: LeftOutReason };
+  /** `from`: too_soon only, when the follow-up may go. */
+  | { kind: "left_out"; reason: LeftOutReason; from?: string };
 
 export const TEMPLATE_REASON_LABELS: Record<TemplateReason, string> = {
   thin: "Template (research thin)",
@@ -48,7 +51,20 @@ export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {
   contacted: "Already contacted (per your Sheet)",
   queued: "Already queued by Striker",
   not_now: "Not now: waiting for the cooldown",
+  not_checked: "Follow-up: couldn't check your sent emails",
+  not_emailed: "Follow-up: first email not sent yet",
+  too_soon: "Follow-up: too soon after the first email",
+  replied: "Replied",
+  opted_out: "Opted out",
+  bounced: "Bounced",
+  followed_up: "Already followed up",
+  no_text: "No follow-up text in the file",
 };
+
+/** The chip text for a left-out contact: "Follow-up from 12 Dec" when it's only too soon. */
+export function leftOutLabel(route: Extract<Route, { kind: "left_out" }>, now = new Date()): string {
+  return route.reason === "too_soon" && route.from ? `Follow-up from ${formatDate(route.from, now)}` : LEFT_OUT_LABELS[route.reason];
+}
 
 export interface RoutedContact {
   listId: string;
@@ -61,6 +77,8 @@ export interface RoutedContact {
   ready?: ReadyEmail;
   /** The file had only a subject or only a body for this row: Striker writes it, and Review says so. */
   readyMissing?: "subject" | "body";
+  /** A follow-up (utils/followUps.ts): when the first email went out. */
+  followUp?: { firstSentAt: string };
 }
 
 export interface RoutedCompany {
@@ -124,14 +142,32 @@ export function routeContacts(input: {
   notNowDays?: number;
   /** Contact id → this browser's latest queue time (for "Not now"). */
   queuedAt?: ReadonlyMap<string, string>;
+  /** The sender's queue facts for follow-up lists (null: not checked). */
+  followUps?: FollowUpFacts | null;
 }): RoutedCompany[] {
   const selected = oncePerAddress(input.contacts.filter(inCampaign));
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
+  const followUpLists = new Set(selected.filter((x) => x.list.followUp).map((x) => x.list.id));
+  // Follow-ups: the file's email as written, only to people whose first email went out 3+ days ago and who haven't answered in any way.
+  const followUpRoute = (listId: string, c: Contact, company: ResearchCompany): RoutedContact => {
+    const routed: RoutedContact = { listId, contactId: c.id, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route: { kind: "template", reason: "ready" } };
+    const verdict = followUpVerdict(input.followUps ?? null, c.email, input.now);
+    if (c.sheet?.excluded) routed.route = { kind: "left_out", reason: "excluded" };
+    else if (!verdict.ok) routed.route = { kind: "left_out", reason: verdict.reason, ...(verdict.from ? { from: verdict.from } : {}) };
+    else if (input.queued.has(c.id)) routed.route = { kind: "left_out", reason: "queued" };
+    else if (!c.ready) routed.route = { kind: "left_out", reason: "no_text" };
+    else {
+      routed.ready = c.ready;
+      routed.followUp = { firstSentAt: verdict.firstSentAt };
+    }
+    return routed;
+  };
   return groupCompanies(selected.map(toGroupable), input.overrides).map((company) => {
     const record = input.records[company.key] ?? null;
     const base = companyRoute(company, record, input.useTemplate, input.now, input.templateUnresearched);
     const contacts = company.contacts.map((ref): RoutedContact => {
       const c = byId.get(ref.contactId)!;
+      if (followUpLists.has(ref.listId)) return followUpRoute(ref.listId, c, company);
       let route = base;
       const queuedAt = input.queuedAt?.get(c.id);
       const notNow = notNowState(c.sheet && { ...c.sheet, ...(queuedAt ? { queuedAt } : {}) }, input.notNowDays ?? NOT_NOW_DAYS.default, input.now);

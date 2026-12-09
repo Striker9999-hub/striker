@@ -683,3 +683,24 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    case on save, on load and when sent (`utils/nameCase.ts`); emails,
    links and abbreviations (QA, AI) stay. The saved signature always beats
    the resume's name, which is only the first default.
+
+### 11.7 Follow-up campaigns from a ready-made CSV (9 Dec 2026)
+
+User's decision: built now, before M8; sent as a **new email** with the
+file's subject; switch to replies in the same thread when M8 is built.
+
+1. **Import.** A ready-made file can be marked "These are follow-ups to
+   people I've already emailed" (`ContactList.followUp`). Its contacts
+   start ticked although already contacted; stored copies in other lists
+   are never changed (their first emails stay as they were).
+2. **Who gets one** (`utils/followUps.ts`, facts from `listQueue`: every
+   row including archived ones, and every outcome; cached, refreshed when
+   older than 5 minutes): a first email sent 3+ days ago, no other email
+   sent or waiting, and no replied / positive / interview, opted out,
+   bounced or Not now; do-not-contact still wins. Others are left out with
+   a reason ("Follow-up from 11 Dec", "Replied", …).
+3. **Sending.** The usual ready-made path: Review (chip "Follow-up · first
+   email …"), approval, cap, gap and window. Right before queueing the
+   facts are read again; anyone who no longer qualifies is left out and
+   reported, and nothing is queued if the sender can't be reached. No
+   sender change.

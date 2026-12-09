@@ -66,6 +66,8 @@ export interface ContactList {
   leftOut?: true;
   /** The file had ready-made emails (Subject and Body columns): how many, and whether their bodies already end with your signature. */
   readyMade?: { count: number; ownSignature?: true };
+  /** Imported as follow-ups to people already emailed (utils/followUps.ts): sent 3+ days after their first email. */
+  followUp?: true;
 }
 
 /** One entry per address (the first in list order): a person in two lists gets one email. */
@@ -128,6 +130,7 @@ function parseList(v: unknown): ContactList | null {
     sheetCheck: isString(sc.at) ? { state, checked: num(sc.checked), at: sc.at } : { state, checked: num(sc.checked) },
     ...(v.leftOut === true ? { leftOut: true as const } : {}),
     ...(isRecord(v.readyMade) && num(v.readyMade.count) > 0 ? { readyMade: { count: num(v.readyMade.count), ...(v.readyMade.ownSignature === true ? { ownSignature: true as const } : {}) } } : {}),
+    ...(v.followUp === true ? { followUp: true as const } : {}),
   };
 }
 
@@ -219,6 +222,8 @@ export interface NewList {
   defaultTimeZone?: string;
   /** Import option: the ready-made bodies already end with your signature (don't add it). */
   ownSignature?: boolean;
+  /** Import option: these ready-made emails are follow-ups to people already emailed. */
+  followUp?: boolean;
 }
 
 /**
@@ -294,10 +299,13 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
     const old = firstCopy.get(c.email);
     const { row, ...given } = c;
     const data: ValidContact = given.ready && input.ownSignature ? { ...given, ready: { ...given.ready, ownSignature: true } } : given;
-    const contact: Contact = { ...withDefaultZone(data, defaultTimeZone), id: crypto.randomUUID(), row, selected: old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior };
+    // Follow-ups are for people already emailed: they start ticked (do-not-contact still wins).
+    const selected = input.followUp ? !sheet?.excluded && !old?.sheet?.excluded : old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior;
+    const contact: Contact = { ...withDefaultZone(data, defaultTimeZone), id: crypto.randomUUID(), row, selected };
     const info = sheet ?? old?.sheet;
     if (info) contact.sheet = { ...info };
-    if (old) {
+    // A follow-up file never changes the stored copies (their first emails stay as they were).
+    if (old && !input.followUp) {
       updated++;
       fileData.set(c.email, { data, sheet });
     }
@@ -314,6 +322,7 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
   };
   const readyCount = contacts.filter((c) => c.ready).length;
   if (readyCount) list.readyMade = { count: readyCount, ...(input.ownSignature ? { ownSignature: true as const } : {}) };
+  if (input.followUp && readyCount) list.followUp = true;
 
   const items: Record<string, unknown> = { [contactsKey(id)]: contacts };
   const moved: ImportResult["moved"] = [];
@@ -460,7 +469,8 @@ export async function startCampaignWithList(listId: string): Promise<number> {
   const lists = await loadLists();
   const contacts = await loadContacts(listId);
   const anyTicked = contacts.some((c) => c.selected && !c.sheet?.excluded);
-  const next = anyTicked ? contacts : contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && !c.sheet?.prior }));
+  const followUp = !!lists.find((l) => l.id === listId)?.followUp;
+  const next = anyTicked ? contacts : contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && (followUp || !c.sheet?.prior) }));
   const updated = lists.map((l) => {
     const { leftOut: _, ...rest } = l;
     return l.id === listId ? rest : { ...rest, leftOut: true as const };
@@ -479,6 +489,8 @@ export function mergeSheetResults(
   contacts: readonly Contact[],
   checked: ReadonlySet<string>,
   matches: ReadonlyMap<string, SheetInfo>,
+  /** A follow-up list: being emailed before is the point, so only do-not-contact unticks. */
+  followUp = false,
 ): Contact[] {
   return contacts.map((c) => {
     if (!checked.has(c.email)) return c;
@@ -488,7 +500,7 @@ export function mergeSheetResults(
     else delete next.sheet;
     const wasFlagged = Boolean(c.sheet?.excluded || c.sheet?.prior);
     if (next.sheet?.excluded) next.selected = false;
-    else if (next.sheet?.prior && !wasFlagged) next.selected = false;
+    else if (next.sheet?.prior && !wasFlagged && !followUp) next.selected = false;
     return next;
   });
 }
@@ -503,7 +515,7 @@ export async function saveSheetCheck(
   const lists = await loadLists();
   const list = lists.find((l) => l.id === listId);
   if (!list) return null;
-  const contacts = mergeSheetResults(await loadContacts(listId), checked, matches);
+  const contacts = mergeSheetResults(await loadContacts(listId), checked, matches, !!list.followUp);
   const updated = { ...list, sheetCheck };
   await write({ [contactsKey(listId)]: contacts, [LISTS_KEY]: lists.map((l) => (l.id === listId ? updated : l)) });
   return { list: updated, contacts };
@@ -592,7 +604,7 @@ export async function applySheetResults(
       const info = found.get(norm(c.email));
       if (info) local.set(c.email, info);
     }
-    const next = mergeSheetResults(contacts, new Set(mine.map((c) => c.email)), local);
+    const next = mergeSheetResults(contacts, new Set(mine.map((c) => c.email)), local, !!list.followUp);
     const changed = next.filter((c, i) => JSON.stringify(c) !== JSON.stringify(contacts[i])).length;
     if (changed) {
       count += changed;
