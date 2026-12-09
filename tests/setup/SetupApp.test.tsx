@@ -33,7 +33,7 @@ describe("welcome page (M11)", () => {
   it("says what setup creates and where, then starts the wizard", async () => {
     const user = userEvent.setup();
     render(<WelcomeScreen />);
-    expect(screen.getByText(/Striker has no server/)).toBeTruthy();
+    expect(await screen.findByText(/Striker has no server/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy policy" }).getAttribute("href")).toMatch(/github\.io\/striker\/privacy\.html$/);
     await click(user, "Start setup");
     expect(await openTabs()).toContain(appUrl("/setup"));
@@ -238,5 +238,79 @@ describe("SetupApp (M11 wizard)", () => {
     render(<SetupApp />);
     await screen.findByRole("button", { name: "I already received a test email today" });
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+  });
+});
+
+describe("naming the Sheet and an existing setup (M11, sender 1.16.0)", () => {
+  it("saves the name from step 1, and names the copy once connected", async () => {
+    const user = userEvent.setup();
+    render(<SetupApp />);
+    const field = await screen.findByLabelText("Sheet name");
+    expect((field as HTMLInputElement).value).toBe("Striker");
+    await user.clear(field);
+    await user.type(field, "Striker – Sales");
+    await click(user, "I already have my copy");
+    expect(await loadSetupProgress()).toMatchObject({ step: "api", sheetName: "Striker – Sales" });
+    cleanup();
+
+    await setupProgressItem.setValue({ step: "connect", completed: ["copy", "api"], sheetName: "Striker – Sales" });
+    const t = fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    const url = "https://docs.google.com/spreadsheets/d/1x/edit";
+    fakeTransport([
+      { ok: true, data: status({ version: "1.16.0", sheetName: "Copy of Striker", sheetUrl: url }) },
+      { ok: true, data: { renamed: true, name: "Striker – Sales", url } },
+    ]);
+    render(<SetupApp />);
+    expect((await screen.findAllByText(/“Striker – Sales”/)).length).toBeGreaterThan(0);
+    const link = await screen.findByRole("link", { name: "Striker – Sales" });
+    expect(link.getAttribute("href")).toBe(url);
+    expect(await loadSetupProgress()).toMatchObject({ sheet: { name: "Striker – Sales", url } });
+    void t;
+  });
+
+  it("keeps a name the user already chose, and doesn't rename with an older sender", async () => {
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    await setupProgressItem.setValue({ step: "connect", completed: ["copy", "api"], sheetName: "Striker" });
+    const url = "https://docs.google.com/spreadsheets/d/1y/edit";
+    const t = fakeTransport([
+      { ok: true, data: status({ version: "1.16.0", sheetName: "My job search", sheetUrl: url }) },
+      { ok: true, data: { renamed: false, name: "My job search", url } },
+    ]);
+    render(<SetupApp />);
+    await screen.findByRole("link", { name: "My job search" });
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "renameSheet"]);
+    cleanup();
+
+    await setupProgressItem.setValue({ step: "connect", completed: ["copy", "api"] });
+    const old = fakeTransport([{ ok: true, data: status({ version: "1.15.1" }) }]);
+    render(<SetupApp />);
+    await screen.findByText(/Connected to your sender/);
+    expect(old.calls.map((c) => c.body!.action)).toEqual(["getStatus"]);
+  });
+
+  it("when already connected and set up, says so instead of starting the wizard", async () => {
+    const user = userEvent.setup();
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    await setupProgressItem.setValue({ step: "done", completed: ["done"], completedAt: "2026-12-01T00:00:00.000Z" });
+    const t = fakeTransport([{ ok: true, data: status({ version: "1.16.0", sheetName: "Copy of Striker", sheetUrl: "https://docs.google.com/spreadsheets/d/1z/edit" }) }]);
+    render(<SetupApp />);
+    expect(await screen.findByRole("heading", { name: "You're already set up" })).toBeTruthy();
+    await screen.findByRole("link", { name: "Copy of Striker" });
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus"]); // an existing setup is never renamed
+    await click(user, "Set up another sender");
+    await screen.findByText("Step 1 of 7: Copy the Striker Sheet");
+    expect(await loadSetupProgress()).toMatchObject({ step: "copy", another: true, completedAt: "2026-12-01T00:00:00.000Z" });
+    expect(await loadSender()).not.toBeNull();
+  });
+
+  it("the welcome page says so too", async () => {
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    render(<WelcomeScreen />);
+    expect(await screen.findByRole("heading", { name: "You're already set up" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Set up another sender" })).toBeTruthy();
   });
 });

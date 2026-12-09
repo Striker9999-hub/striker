@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
+import { type SenderError, callSender } from "@/utils/sender";
+import { MAX_SHEET_NAME, cleanSheetName } from "@/utils/setup";
 import { Section } from "@/components/Section";
 import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
@@ -59,6 +61,14 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
         </p>
       )}
       <dl className="facts">
+        {status?.sheetName && status.sheetUrl && (
+          <>
+            <dt>Sheet</dt>
+            <dd>
+              <SheetName conn={conn} name={status.sheetName} url={status.sheetUrl} />
+            </dd>
+          </>
+        )}
         <dt>Deployment</dt>
         <dd>{maskDeploymentId(sender.url)}</dd>
         <dt>Secret</dt>
@@ -140,5 +150,78 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
       </button>
       {confirmDialog}
     </Section>
+  );
+}
+
+/**
+ * 1.16.0: the Sheet's name, a link to open it and Rename. The name comes from
+ * each status check, so a rename done in Google Sheets (File → Rename) shows
+ * up on the next one.
+ */
+function SheetName({ conn, name, url }: { conn: SenderConnection; name: string; url: string }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  const [problem, setProblem] = useState("");
+  const [error, setError] = useState<SenderError | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const clean = cleanSheetName(value);
+    setError(null);
+    if (!value.trim()) return setProblem("Enter a name.");
+    if (value.replace(/\s+/g, " ").trim().length > MAX_SHEET_NAME) return setProblem(`Keep it under ${MAX_SHEET_NAME} characters.`);
+    setProblem("");
+    if (!conn.sender) return;
+    setBusy(true);
+    try {
+      const r = await callSender(conn.sender, "renameSheet", { name: clean, always: true });
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
+      setEditing(false);
+      await conn.check();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <>
+        {name}{" "}
+        <a href={url} target="_blank" rel="noreferrer">
+          Open
+        </a>{" "}
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            setValue(name);
+            setEditing(true);
+          }}
+        >
+          Rename
+        </button>
+      </>
+    );
+  }
+  return (
+    <form onSubmit={(e) => void save(e)} aria-label="Rename your Sheet">
+      <input aria-label="Sheet name" value={value} maxLength={MAX_SHEET_NAME + 20} onChange={(e) => setValue(e.target.value)} autoFocus />{" "}
+      <button type="submit" className="sm primary" disabled={busy}>
+        {busy ? "Renaming…" : "Save"}
+      </button>{" "}
+      <button type="button" className="sm" onClick={() => setEditing(false)} disabled={busy}>
+        Cancel
+      </button>
+      {problem && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      )}
+      {error && <SenderErrorMessage error={error} />}
+    </form>
   );
 }

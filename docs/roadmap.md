@@ -559,7 +559,15 @@ published so far: index, quick start, setup, privacy, stopping.
 - **Template Sheet:** `19kHTCaqQFpVA2o70Br7hXo5xWlKl5l-k08OujYycPT0` (bound
   script `1QRC5Wn0frtLRpb235AHBnGhNPCv3_eOiynRWp1i-PZrkPooH58TgsRaU`, holds
   1.15.1). Push each new sender into it too.
-- **Pending:** deploy 1.15.1; share the template; the run on a fresh Google
+- **Sender 1.16.0 (10 Dec 2026):** getStatus reports the Sheet's name and
+  link; `renameSheet` names it. Wizard step 1 asks for the name (default
+  "Striker"); once connected, a Sheet still called "Copy of Striker" gets
+  it (a name the user chose is kept). Settings → Your sender shows "Sheet:
+  <name>" with Open and Rename (any name, trimmed, 1–100 characters). A
+  rename in Google Sheets shows up on the next check. Already connected:
+  install opens nothing; the welcome page and wizard say "You're already set
+  up" with "Set up another sender".
+- **Pending:** deploy 1.15.1, then update to 1.16.0 with the one-click Update; share the template; the run on a fresh Google
   account (real screenshots replace the sketches); then v1.1.0.
 
 ## Planned: v1.1 and later

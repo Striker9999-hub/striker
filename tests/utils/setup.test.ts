@@ -71,6 +71,15 @@ describe("onInstalled", () => {
     expect(await openTabs()).toEqual([appUrl("/welcome")]);
   });
 
+  it("opens nothing on install when a sender is already connected", async () => {
+    const { connectSender } = await import("@/utils/connection");
+    const { CODE, fakeTransport, status } = await import("./fakeSender");
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    await onInstalled({ reason: "install" });
+    expect(await openTabs()).toEqual([]);
+  });
+
   it("doesn't reopen it when setup was already completed", async () => {
     await markSetupComplete(await loadSetupProgress());
     await onInstalled({ reason: "install" });

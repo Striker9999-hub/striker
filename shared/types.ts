@@ -84,7 +84,9 @@ export type ApiAction =
   | "undoSendNow"
   // Sender 1.15.0 (M11): one-click update and its undo
   | "updateSender"
-  | "undoSenderUpdate";
+  | "undoSenderUpdate"
+  // Sender 1.16.0: the wizard names the user's copy of the Sheet
+  | "renameSheet";
 
 export interface ApiRequest {
   secret: string;
@@ -164,6 +166,9 @@ export interface SenderStatus {
   lastRunAt?: string | null;
   /** 1.15.0: the sender version "Undo update" goes back to; null when there's nothing to undo. */
   undoVersion?: string | null;
+  /** 1.16.0: the Sheet's name and link (Settings → Your sender, the wizard). */
+  sheetName?: string;
+  sheetUrl?: string;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */
@@ -386,4 +391,12 @@ export interface UpdateSenderResult {
 export interface UndoSenderUpdateResult {
   /** The sender version now running again. */
   restored: string;
+}
+
+/** 1.16.0 renameSheet: renamed only while the Sheet was still "Copy of Striker". */
+export interface RenameSheetResult {
+  renamed: boolean;
+  /** The Sheet's name now (the chosen one, or the one the user already gave it). */
+  name: string;
+  url: string;
 }

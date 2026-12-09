@@ -14,7 +14,9 @@ import {
   type UndoSendNowResult,
   type UndoSenderUpdateResult,
   type UpdateSenderResult,
+  type RenameSheetResult,
 } from "../../shared/types";
+import { cleanSheetName, isUnrenamedCopy } from "./logic/sheetName";
 import { bundleDigestInput, compareVersions } from "../../shared/setupHandoff";
 import { installBundle, restoreVersion } from "./deploy";
 import { bundleVersion } from "./logic/deploy";
@@ -97,6 +99,7 @@ const ACTIONS: readonly ApiAction[] = [
   "undoSendNow",
   "updateSender",
   "undoSenderUpdate",
+  "renameSheet",
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
@@ -213,6 +216,8 @@ export function handleRequest(body: string): ApiResponse {
         return updateSender(request.payload);
       case "undoSenderUpdate":
         return undoSenderUpdate();
+      case "renameSheet":
+        return renameSheet(request.payload);
       default:
         return { ok: false, error: "unknown_action" };
     }
@@ -602,7 +607,34 @@ export function getStatus(now: Date): SenderStatus {
     googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),
     lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),
     undoVersion: state.getUndo()?.senderVersion ?? null,
+    ...sheetFields(),
   };
+}
+
+/** 1.16.0: the Sheet's name and link; left out if Google won't say. */
+function sheetFields(): { sheetName?: string; sheetUrl?: string } {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    return { sheetName: ss.getName(), sheetUrl: ss.getUrl() };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 1.16.0: names the Sheet. From the setup wizard ({name}) only while it's
+ * still "Copy of Striker", never a name the user already chose; from
+ * Settings → Rename ({name, always: true}) whatever it's called now.
+ */
+function renameSheet(payload: unknown): ApiResponse<RenameSheetResult> {
+  const p = isRecord(payload) ? payload : {};
+  const name = cleanSheetName(p.name);
+  if (name === null) return { ok: false, error: "invalid_sheet_name" };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const current = ss.getName();
+  const renamed = (p.always === true || isUnrenamedCopy(current)) && current !== name;
+  if (renamed) ss.rename(name);
+  return { ok: true, data: { renamed, name: renamed ? name : current, url: ss.getUrl() } };
 }
 
 /**

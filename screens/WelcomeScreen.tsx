@@ -2,11 +2,39 @@
  * M11: the first page after installing. Says what setup creates and where,
  * then opens the wizard. Opened once by runtime.onInstalled.
  */
+import { useEffect, useState } from "react";
 import { Card, PageHeader } from "@/components/ui";
 import { openApp, ROUTES } from "@/utils/appNav";
-import { PRIVACY_URL } from "@/utils/setup";
+import { loadSender } from "@/utils/connection";
+import { PRIVACY_URL, loadSetupProgress, startAnotherSender } from "@/utils/setup";
 
 export function WelcomeScreen() {
+  const [connected, setConnected] = useState<boolean | null>(null);
+  useEffect(() => {
+    void loadSender().then((s) => setConnected(Boolean(s)));
+  }, []);
+  if (connected === null) return <main aria-busy="true">Loading…</main>;
+  if (connected) {
+    return (
+      <main className="wizard">
+        <PageHeader title="You're already set up" hint="Striker is connected to your sender." />
+        <Card>
+          <button type="button" className="primary" onClick={() => void openApp(ROUTES.home)}>
+            Open Home
+          </button>{" "}
+          <button
+            type="button"
+            onClick={async () => {
+              await startAnotherSender(await loadSetupProgress());
+              await openApp(ROUTES.setup);
+            }}
+          >
+            Set up another sender
+          </button>
+        </Card>
+      </main>
+    );
+  }
   return (
     <main className="wizard">
       <PageHeader title="Welcome to Striker" hint="Personal job-search emails, reviewed by you and sent at a safe pace from your own Gmail." />

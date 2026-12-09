@@ -16,14 +16,19 @@ import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
 import { AUTHORIZATION_HELP, formatClock, isSameDayIn } from "@/shared/statusText";
 import type { TestEmailResult } from "@/shared/types";
 import { openApp, ROUTES } from "@/utils/appNav";
-import { isSenderVersionSupported, loadSender } from "@/utils/connection";
+import { SHEET_NAME_SENDER, isSenderVersionSupported, loadSender } from "@/utils/connection";
 import { type PendingConnection, WIZARD_PING, clearPendingConnection, loadPendingConnection, pendingConnectionItem } from "@/utils/handoff";
 import { type PreferencesForm, toForm, validatePreferences } from "@/utils/preferences";
 import { loadPreferences, savePreferences } from "@/utils/profileStore";
 import { type SenderError, callSender } from "@/utils/sender";
 import {
   APPS_SCRIPT_API_SETTING_URL,
+  DEFAULT_SHEET_NAME,
+  MAX_SHEET_NAME,
   STEP_IDS,
+  cleanSheetName,
+  saveSetupProgress,
+  startAnotherSender,
   type SetupProgress,
   type StepId,
   isSetupComplete,
@@ -87,11 +92,40 @@ export function SetupApp() {
   const [progress, setProgress] = useState<SetupProgress | null>(null);
   const [pending, clearPending] = usePendingConnection();
 
+  /** Opened on a finished setup (not finished just now): "You're already set up". */
+  const [openedDone, setOpenedDone] = useState(false);
   useEffect(() => {
-    void loadSetupProgress().then(setProgress);
+    void loadSetupProgress().then((p) => {
+      setOpenedDone(isSetupComplete(p) && !p.another);
+      setProgress(p);
+    });
   }, []);
 
+  // 1.16.0: once connected, name the copy as chosen in step 1 (only while it's still "Copy of Striker").
+  const status = conn.status;
+  useEffect(() => {
+    if (!progress || !status || !conn.sender || progress.sheet) return;
+    // Only while the wizard runs: an existing setup's Sheet is never renamed from here.
+    if (isSetupComplete(progress) && !progress.another) return;
+    if (!isSenderVersionSupported(status.version, SHEET_NAME_SENDER) || !status.sheetName || !status.sheetUrl) return;
+    let cancelled = false;
+    void (async () => {
+      const wanted = progress.sheetName ?? DEFAULT_SHEET_NAME;
+      const r = await callSender(conn.sender!, "renameSheet", { name: wanted });
+      const sheet = r.ok ? { name: r.data.name, url: r.data.url } : { name: status.sheetName!, url: status.sheetUrl! };
+      if (!cancelled) setProgress(await saveSetupProgress({ ...(await loadSetupProgress()), sheet }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [progress, status, conn.sender]);
+
   if (!progress) return <main aria-busy="true">Loading…</main>;
+
+  // Already connected and set up: never start the wizard by itself.
+  if (openedDone && conn.sender && isSetupComplete(progress) && !progress.another && !pending) {
+    return <AlreadySetUp conn={conn} onAnother={async () => setProgress(await startAnotherSender(progress))} />;
+  }
 
   const index = STEP_IDS.indexOf(progress.step);
   const go = async (to: StepId, done: StepId | null, from = progress) => setProgress(await saveSetupStep(from, done, to));
@@ -111,7 +145,9 @@ export function SetupApp() {
     if (STEP_IDS.indexOf(progress.step) > STEP_IDS.indexOf("connect")) return;
     let p = progress;
     for (const id of ["copy", "api", "connect"] as const) p = await saveSetupStep(p, id, "ai");
-    setProgress(p);
+    // A new sender: name its Sheet again (the effect above).
+    const { sheet: _old, ...rest } = p;
+    setProgress(await saveSetupProgress(rest));
   };
 
   const props: StepProps = { conn, progress, next };
@@ -138,15 +174,48 @@ export function SetupApp() {
       />
       {pending && <ConfirmConnection pending={pending} conn={conn} onConnected={connected} onDecline={clearPending} />}
       <ProgressBar value={index + 1} max={STEP_IDS.length} label="Setup progress" />
+      {progress.sheet && <SheetLine sheet={progress.sheet} />}
       <Card title={`Step ${index + 1} of ${STEP_IDS.length}: ${TITLES[progress.step]}`}>
         {body[progress.step]}
-        {index > 0 && !isSetupComplete(progress) && (
+        {index > 0 && progress.step !== "done" && (
           <p>
             <button type="button" onClick={back}>
               Back
             </button>
           </p>
         )}
+      </Card>
+    </main>
+  );
+}
+
+/** "Your Sheet: Striker – Sales", with a link to open it. */
+function SheetLine({ sheet }: { sheet: { name: string; url: string } }) {
+  return (
+    <p className="muted">
+      Your Sheet:{" "}
+      <a href={sheet.url} target="_blank" rel="noreferrer">
+        {sheet.name}
+      </a>{" "}
+      (find it in Google Drive under this name).
+    </p>
+  );
+}
+
+function AlreadySetUp({ conn, onAnother }: { conn: SenderConnection; onAnother(): Promise<void> }) {
+  const sheetName = conn.status?.sheetName;
+  return (
+    <main className="wizard">
+      <PageHeader title="You're already set up" hint="Striker is connected to your sender." />
+      <Card>
+        {sheetName && conn.status?.sheetUrl && <SheetLine sheet={{ name: sheetName, url: conn.status.sheetUrl }} />}
+        <button type="button" className="primary" onClick={() => void openApp(ROUTES.home)}>
+          Open Home
+        </button>{" "}
+        <button type="button" onClick={() => void onAnother()}>
+          Set up another sender
+        </button>
+        <p className="muted">Another sender means a new copy of the Sheet, for example in another Google account. Striker uses one sender at a time.</p>
       </Card>
     </main>
   );
@@ -188,6 +257,7 @@ function ConfirmConnection({
   return (
     <Card className="setup-confirm" title={`Connect to the sender in “${pending.sheetName}”?`}>
       <p>Your Sheet just sent its connection code. Connect only if you ran Striker → Set up in your own copy a moment ago.</p>
+      {conn.sender && <p>Striker then uses this sender instead of the one it's connected to now. The old Sheet keeps what it already queued.</p>}
       {error && <SenderErrorMessage error={error} />}
       <button type="button" className="primary" onClick={() => void confirm()} disabled={busy}>
         {busy ? "Connecting…" : "Connect"}
@@ -201,15 +271,18 @@ function ConfirmConnection({
 
 const COPY_PICTURE: PictureLine[] = [
   { kind: "text", text: "Copy document" },
-  { kind: "text", text: "Name: Copy of Striker" },
+  { kind: "text", text: "Name: Striker" },
   { kind: "text", text: "The attached Apps Script file will also be copied.", muted: true },
   { kind: "button", text: "Cancel" },
   { kind: "button", text: "Make a copy", primary: true, mark: 1 },
 ];
 
-function CopySheet({ next }: StepProps) {
+function CopySheet({ progress, next }: StepProps) {
   const url = templateCopyUrl();
   const [opened, setOpened] = useState(false);
+  const [name, setName] = useState(progress.sheetName ?? DEFAULT_SHEET_NAME);
+  /** Saves the name with the step, so step 3 can use it. */
+  const go = async () => next(await saveSetupProgress({ ...progress, sheetName: cleanSheetName(name) || DEFAULT_SHEET_NAME }));
   if (!url) {
     return (
       <>
@@ -226,6 +299,9 @@ function CopySheet({ next }: StepProps) {
       <p>
         Make your own copy of the Striker Sheet. The sender script comes with it. Both stay in <strong>your</strong> Google Drive; Striker has no server.
       </p>
+      <Field label="Sheet name" hint="Type the same name in Google's Copy dialog, in the Name box. If you leave it as “Copy of Striker”, Striker renames it in step 3.">
+        <input value={name} maxLength={MAX_SHEET_NAME} onChange={(e) => setName(e.target.value)} placeholder={DEFAULT_SHEET_NAME} />
+      </Field>
       <button
         type="button"
         className={opened ? undefined : "primary"}
@@ -238,9 +314,9 @@ function CopySheet({ next }: StepProps) {
       </button>
       <SetupPicture title="docs.google.com" lines={COPY_PICTURE} alt="Google's Copy document window: click Make a copy." />
       <p className="muted">Your copy opens in a new tab. Keep it open: you'll need it in step 3.</p>
-      <NextButton next={() => next()} label="I've made my copy" disabled={!opened} />{" "}
+      <NextButton next={() => void go()} label="I've made my copy" disabled={!opened} />{" "}
       {!opened && (
-        <button type="button" className="link" onClick={() => next()}>
+        <button type="button" className="link" onClick={() => void go()}>
           I already have my copy
         </button>
       )}
@@ -339,7 +415,8 @@ function SetUpInSheet({ conn, progress, next }: StepProps) {
           Click <strong>Striker → Set up / repair</strong> once more. {progress.manual ? "The dialog shows how to deploy by hand." : "It deploys your sender."}
         </li>
         <li>
-          In the dialog, click <strong>Connect Striker</strong>. Striker asks you to confirm here.
+          In the dialog, click <strong>Connect Striker</strong>. Striker asks you to confirm here, then names your Sheet{" "}
+          <strong>“{progress.sheetName ?? DEFAULT_SHEET_NAME}”</strong> if it's still called “Copy of Striker”.
           <SetupPicture title="Striker connection code" lines={DIALOG_PICTURE} alt="The Set up dialog: click Connect Striker." />
         </li>
       </ol>

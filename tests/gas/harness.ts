@@ -261,6 +261,8 @@ export class GasRuntime {
   alerts: unknown[][] = [];
   /** Modal dialogs shown (HtmlService, since 1.15.0). */
   dialogs: { title: string; html: string }[] = [];
+  /** The Spreadsheet's name (getName / rename). */
+  sheetName = "My Striker Sheet";
   /** The fake Apps Script API (script.googleapis.com) behind UrlFetchApp. */
   scriptApi = new FakeScriptApi();
   menus: unknown[] = [];
@@ -447,7 +449,9 @@ export class GasRuntime {
         return s;
       },
       getSpreadsheetTimeZone: () => host.timeZone,
-      getName: () => "My Striker Sheet",
+      getName: () => host.sheetName,
+      rename: (name: string) => void (host.sheetName = name),
+      getUrl: () => "https://docs.google.com/spreadsheets/d/1TestSheetId0123456789abcdefghijklmnop/edit",
     };
     return {
       console: { log: (...a: unknown[]) => void host.logs.push(a.map(String).join(" ")) },

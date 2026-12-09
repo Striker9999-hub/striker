@@ -358,11 +358,39 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }]);
     render(<OptionsApp />);
     const note = await screen.findByRole("note", { name: "Sender update" });
-    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes and one-click sender updates.");
+    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes, one-click sender updates and naming your Sheet in the setup wizard.");
     // 1.8.0 can't update itself: the steps by hand, no Update button.
     expect(within(note).getByText("Update by hand")).toBeTruthy();
-    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.15.1/);
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.16.0/);
     expect(within(note).queryByRole("button", { name: "Update sender" })).toBeNull();
+  });
+
+  it("shows the Sheet's name with Open and Rename, renames through the sender, and picks up a rename done in Sheets (1.16.0)", async () => {
+    const user = userEvent.setup();
+    const url = "https://docs.google.com/spreadsheets/d/1abc/edit";
+    await connected(status({ version: "1.16.0", sheetName: "Copy of Striker", sheetUrl: url }));
+    const t = fakeTransport([
+      { ok: true, data: status({ version: "1.16.0", sheetName: "Copy of Striker", sheetUrl: url }) },
+      { ok: true, data: { renamed: true, name: "Striker – Sales", url } },
+      { ok: true, data: status({ version: "1.16.0", sheetName: "Striker – Sales", sheetUrl: url }) },
+      { ok: true, data: status({ version: "1.16.0", sheetName: "Renamed in Sheets", sheetUrl: url }) },
+    ]);
+    render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    await openSection("Your sender");
+    expect((await screen.findByRole("link", { name: "Open" })).getAttribute("href")).toBe(url);
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const form = screen.getByRole("form", { name: "Rename your Sheet" });
+    const input = within(form).getByLabelText("Sheet name");
+    await user.clear(input);
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(within(form).getByRole("alert").textContent).toBe("Enter a name.");
+    await user.type(input, "  Striker –  Sales ");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Striker – Sales")).toBeTruthy();
+    expect(t.calls[1]!.body).toMatchObject({ action: "renameSheet", payload: { name: "Striker – Sales", always: true } });
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Renamed in Sheets")).toBeTruthy();
   });
 
   it("offers Undo update after a one-click update, after a confirm (M11)", async () => {

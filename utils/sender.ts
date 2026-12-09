@@ -30,6 +30,7 @@ import type {
   UndoSendNowResult,
   UndoSenderUpdateResult,
   UpdateSenderResult,
+  RenameSheetResult,
 } from "@/shared/types";
 
 export interface ActionData {
@@ -61,6 +62,8 @@ export interface ActionData {
   // Sender 1.15.0 (M11).
   updateSender: UpdateSenderResult;
   undoSenderUpdate: UndoSenderUpdateResult;
+  // Sender 1.16.0.
+  renameSheet: RenameSheetResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -135,6 +138,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   // Several Apps Script API calls (code, version, deployment).
   updateSender: 120_000,
   undoSenderUpdate: 120_000,
+  renameSheet: 20_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -179,6 +183,8 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   // Never repeated: the user checks the version and clicks again.
   updateSender: [],
   undoSenderUpdate: [],
+  // Repeats safely: a second rename finds the Sheet already named.
+  renameSheet: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -245,6 +251,7 @@ const CONTENT_ERRORS: Record<string, string> = {
   missing_opt_out: "Keep the opt-out line at the end of the email, or update your sender to save it without one.",
   invalid_opt_out_line: "Your sender needs updating to send emails without the opt-out line. Update it, or turn the line back on in Settings → Your email.",
   invalid_window: "Your sender doesn't know this sending window. Update it in Settings → Sender.",
+  invalid_sheet_name: "Use a Sheet name of 1 to 100 characters.",
 };
 
 const API_ERRORS: Record<string, SenderErrorKind> = {

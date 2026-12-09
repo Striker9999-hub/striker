@@ -15,6 +15,10 @@
  * Script API (path A) or walks through deploying by hand (path B) in a
  * dialog that hands the code to the extension; updateSender and
  * undoSenderUpdate. Behaviour tests: "1.15.0: easy setup and updates".
+ * Sender 1.16.0: getStatus reports the Sheet's name and link; renameSheet
+ * renames a Sheet still called "Copy of Striker" (the wizard), or any Sheet
+ * with always: true (Settings → Rename). Behaviour tests:
+ * "1.16.0: naming the Sheet".
  * Generated from the bundle diff; replace the reference and empty this list
  * once the newest version is deployed.
  */
@@ -178,5 +182,35 @@ export const INTENDED_FIXES: readonly { name: string; from: string; to: string }
     "name": "1.15.1 (apps-script/src/main.ts): function strikerSaveWebAppUrl(e) { return Striker.strikerSaveWebAppUrl(e); }",
     "from": "function strikerNewSecret(e) { return Striker.strikerNewSecret(e); }\nfunction strikerPause(e) { return Striker.strikerPause(e); }\nfunction strikerResume(e) { return Striker.strikerResume(e); }\n",
     "to": "function strikerNewSecret(e) { return Striker.strikerNewSecret(e); }\nfunction strikerPause(e) { return Striker.strikerPause(e); }\nfunction strikerResume(e) { return Striker.strikerResume(e); }\nfunction strikerSaveWebAppUrl(e) { return Striker.strikerSaveWebAppUrl(e); }\n"
+  },
+  {
+    "name": "1.16.0 (shared/setupHandoff.ts): // apps-script/src/logic/sheetName.ts",
+    "from": "    }\n  }\n\n  // shared/setupHandoff.ts\n  var EXTENSION_IDS = [\"iecakieblnmcemfmpaklblnbmgmpnaij\"];\n  var HANDOFF_TYPE = \"striker-connect\";\n",
+    "to": "    }\n  }\n\n  // apps-script/src/logic/sheetName.ts\n  var TEMPLATE_SHEET_NAME = \"Striker\";\n  var UNRENAMED_COPY_NAME = `Copy of ${TEMPLATE_SHEET_NAME}`;\n  var MAX_SHEET_NAME = 100;\n  function cleanSheetName(raw) {\n    if (typeof raw !== \"string\") return null;\n    if (/[\\u0000-\\u001f\\u007f]/.test(raw.replace(/[\\t\\n\\r]/g, \" \"))) return null;\n    const name = raw.replace(/\\s+/g, \" \").trim();\n    return name && name.length <= MAX_SHEET_NAME ? name : null;\n  }\n  function isUnrenamedCopy(current) {\n    return current.trim() === UNRENAMED_COPY_NAME;\n  }\n\n  // shared/setupHandoff.ts\n  var EXTENSION_IDS = [\"iecakieblnmcemfmpaklblnbmgmpnaij\"];\n  var HANDOFF_TYPE = \"striker-connect\";\n"
+  },
+  {
+    "name": "1.16.0 (apps-script/src/version.ts): var SENDER_VERSION = \"1.16.0\";",
+    "from": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.15.1\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n",
+    "to": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.16.0\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n"
+  },
+  {
+    "name": "1.16.0 (apps-script/src/webapp.ts): \"undoSenderUpdate\",",
+    "from": "    \"sendNow\",\n    \"undoSendNow\",\n    \"updateSender\",\n    \"undoSenderUpdate\"\n  ];\n  var SEND_KEYS = [\"dailySends\", \"dailySendsMin\", \"gapRangeMinutes\", \"sendWindow\"];\n  var READ_ONLY = {\n",
+    "to": "    \"sendNow\",\n    \"undoSendNow\",\n    \"updateSender\",\n    \"undoSenderUpdate\",\n    \"renameSheet\"\n  ];\n  var SEND_KEYS = [\"dailySends\", \"dailySendsMin\", \"gapRangeMinutes\", \"sendWindow\"];\n  var READ_ONLY = {\n"
+  },
+  {
+    "name": "1.16.0 (apps-script/src/webapp.ts): case \"renameSheet\":",
+    "from": "          return updateSender(request.payload);\n        case \"undoSenderUpdate\":\n          return undoSenderUpdate();\n        default:\n          return { ok: false, error: \"unknown_action\" };\n      }\n",
+    "to": "          return updateSender(request.payload);\n        case \"undoSenderUpdate\":\n          return undoSenderUpdate();\n        case \"renameSheet\":\n          return renameSheet(request.payload);\n        default:\n          return { ok: false, error: \"unknown_action\" };\n      }\n"
+  },
+  {
+    "name": "1.16.0 (apps-script/src/webapp.ts): undoVersion: getUndo()?.senderVersion ?? null,",
+    "from": "      capFreesAt: capFrees === null ? null : new Date(capFrees).toISOString(),\n      googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),\n      lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),\n      undoVersion: getUndo()?.senderVersion ?? null\n    };\n  }\n  function updateSender(payload) {\n",
+    "to": "      capFreesAt: capFrees === null ? null : new Date(capFrees).toISOString(),\n      googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),\n      lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),\n      undoVersion: getUndo()?.senderVersion ?? null,\n      ...sheetFields()\n    };\n  }\n  function updateSender(payload) {\n"
+  },
+  {
+    "name": "1.16.0 (apps-script/src/webapp.ts): }",
+    "from": "      undoVersion: getUndo()?.senderVersion ?? null,\n      ...sheetFields()\n    };\n  }\n  function updateSender(payload) {\n    if (!isRecord3(payload)) return { ok: false, error: \"invalid_bundle\" };\n",
+    "to": "      undoVersion: getUndo()?.senderVersion ?? null,\n      ...sheetFields()\n    };\n  }\n  function sheetFields() {\n    try {\n      const ss = SpreadsheetApp.getActiveSpreadsheet();\n      return { sheetName: ss.getName(), sheetUrl: ss.getUrl() };\n    } catch {\n      return {};\n    }\n  }\n  function renameSheet(payload) {\n    const p = isRecord3(payload) ? payload : {};\n    const name = cleanSheetName(p.name);\n    if (name === null) return { ok: false, error: \"invalid_sheet_name\" };\n    const ss = SpreadsheetApp.getActiveSpreadsheet();\n    const current = ss.getName();\n    const renamed = (p.always === true || isUnrenamedCopy(current)) && current !== name;\n    if (renamed) ss.rename(name);\n    return { ok: true, data: { renamed, name: renamed ? name : current, url: ss.getUrl() } };\n  }\n  function updateSender(payload) {\n    if (!isRecord3(payload)) return { ok: false, error: \"invalid_bundle\" };\n"
   }
 ];

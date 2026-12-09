@@ -4,6 +4,7 @@
  * chrome.storage.local and is cleared by delete-all.
  */
 import { openApp, ROUTES } from "./appNav";
+import { loadSender } from "./connection";
 import { storage } from "wxt/utils/storage";
 
 /**
@@ -38,6 +39,12 @@ export interface SetupProgress {
   completed: StepId[];
   /** Path B: the user skipped the Apps Script API setting and deploys by hand. */
   manual?: true;
+  /** Step 1: the name the user wants for their copy (Set up renames "Copy of Striker" to it). */
+  sheetName?: string;
+  /** The Sheet the wizard connected to, as the sender reported it (1.16.0). */
+  sheet?: { name: string; url: string };
+  /** "Set up another sender" from a finished setup: the wizard runs again, setup stays done. */
+  another?: true;
   /** Set when the user finishes the last step. */
   completedAt?: string;
 }
@@ -65,7 +72,35 @@ export async function loadSetupProgress(): Promise<SetupProgress> {
   const completedAt = typeof p?.completedAt === "string" ? { completedAt: p.completedAt } : {};
   if (!p || !isStep(p.step)) return { step: completedAt.completedAt ? "done" : STEP_IDS[0], completed: completedAt.completedAt ? ["done"] : [], ...completedAt };
   const completed = Array.isArray(p.completed) ? [...new Set(p.completed.filter(isStep))] : [];
-  return { step: p.step, completed, ...(p.manual === true ? { manual: true as const } : {}), ...completedAt };
+  const sheet = p.sheet && typeof p.sheet.name === "string" && typeof p.sheet.url === "string" ? { sheet: { name: p.sheet.name, url: p.sheet.url } } : {};
+  return {
+    step: p.step,
+    completed,
+    ...(p.manual === true ? { manual: true as const } : {}),
+    ...(typeof p.sheetName === "string" ? { sheetName: p.sheetName } : {}),
+    ...sheet,
+    ...(p.another === true ? { another: true as const } : {}),
+    ...completedAt,
+  };
+}
+
+/** Step 1's default and the limit Google allows for the name used here. */
+export const DEFAULT_SHEET_NAME = "Striker";
+export const MAX_SHEET_NAME = 100;
+
+export function cleanSheetName(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_SHEET_NAME);
+}
+
+export async function saveSetupProgress(progress: SetupProgress): Promise<SetupProgress> {
+  await setupProgressItem.setValue(progress);
+  return progress;
+}
+
+/** "Set up another sender": the wizard from step 1; setup itself stays done, the current sender stays connected. */
+export async function startAnotherSender(progress: SetupProgress): Promise<SetupProgress> {
+  const { completedAt } = progress;
+  return saveSetupProgress({ step: STEP_IDS[0], completed: [], another: true, ...(completedAt ? { completedAt } : {}) });
 }
 
 export async function setManualDeploy(progress: SetupProgress, manual: boolean): Promise<SetupProgress> {
@@ -85,7 +120,8 @@ export async function saveSetupStep(progress: SetupProgress, done: StepId | null
 
 export async function markSetupComplete(progress: SetupProgress, now = new Date()): Promise<SetupProgress> {
   const completed = progress.completed.includes("done") ? progress.completed : [...progress.completed, "done" as const];
-  const updated: SetupProgress = { ...progress, step: "done", completed, completedAt: now.toISOString() };
+  const { another: _another, ...rest } = progress;
+  const updated: SetupProgress = { ...rest, step: "done", completed, completedAt: now.toISOString() };
   await setupProgressItem.setValue(updated);
   return updated;
 }
@@ -128,6 +164,8 @@ export async function openSetupPage(): Promise<void> {
 export async function onInstalled(details: { reason: string }): Promise<void> {
   if (details.reason !== "install") return;
   if (isSetupComplete(await setupProgressItem.getValue())) return;
+  // Already connected (storage kept): no wizard; the welcome page would say "You're already set up".
+  if (await loadSender()) return;
   await openApp(ROUTES.welcome);
 }
 
