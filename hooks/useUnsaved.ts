@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { useSectionReport, useSectionSaved } from "@/components/Section";
 import { setUnsaved } from "@/utils/unsaved";
 
-/** Registers this editor as unsaved while `dirty` is true (and never after it unmounts). */
+/** Registers this editor as unsaved while `dirty` is true (and never after it unmounts), on the page and in its section. */
 export function useUnsaved(dirty: boolean): void {
   const key = useRef(Symbol("unsaved"));
+  const report = useSectionReport();
   useEffect(() => {
     const k = key.current;
     setUnsaved(k, dirty);
-    return () => setUnsaved(k, false);
-  }, [dirty]);
+    report?.(k, dirty);
+    return () => {
+      setUnsaved(k, false);
+      report?.(k, false);
+    };
+  }, [dirty, report]);
 }
 
 /**
@@ -24,5 +30,10 @@ export function useDirty(value: unknown, ready = true): [boolean, () => void] {
   }, [ready, base, json]);
   const dirty = base !== null && json !== base;
   useUnsaved(dirty);
-  return [dirty, () => setBase(null)];
+  // A save (markSaved) also collapses the enclosing finished section.
+  const saved = useSectionSaved();
+  return [dirty, () => {
+    setBase(null);
+    saved();
+  }];
 }

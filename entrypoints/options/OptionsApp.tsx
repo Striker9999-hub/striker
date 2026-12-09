@@ -1,7 +1,7 @@
 import { localWindowText } from "@/utils/timeZones";
 import { useUnsaved } from "@/hooks/useUnsaved";
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
-import { Section } from "@/components/Section";
+import { Section, SectionScope, useSectionSaved } from "@/components/Section";
 import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
@@ -75,25 +75,47 @@ export function OptionsApp() {
       <h2 className="group-h" id="your-email">Your email</h2>
       <YourEmailSections />
       <h2 className="group-h">Sender</h2>
-      <ConnectionSection conn={conn} />
-      <SendingSection conn={conn} />
+      <SectionScope>
+        <ConnectionSection conn={conn} />
+      </SectionScope>
+      <SectionScope>
+        <SendingSection conn={conn} />
+      </SectionScope>
       <h2 className="group-h">AI</h2>
-      <GeminiKeySection />
+      <SectionScope>
+        <GeminiKeySection />
+      </SectionScope>
       <h2 className="group-h">Appearance</h2>
-      <AppearanceSection />
+      <SectionScope>
+        <AppearanceSection />
+      </SectionScope>
       <h2 className="group-h">Your data</h2>
-      <DeleteSection />
+      <SectionScope>
+        <DeleteSection />
+      </SectionScope>
       <details className="advanced" id="advanced">
         <summary>
           <h2 className="group-h">Advanced</h2>
         </summary>
         <p className="muted">Safe defaults are already set. Change these only if you need to.</p>
-        <PauseAlertSection conn={conn} />
-        <NotNowSection />
-        <GeminiBudgetSection />
-        <AiProvidersSection />
-        <FindWebsiteSection />
-        <DraftingSection />
+        <SectionScope>
+          <PauseAlertSection conn={conn} />
+        </SectionScope>
+        <SectionScope>
+          <NotNowSection />
+        </SectionScope>
+        <SectionScope>
+          <GeminiBudgetSection />
+        </SectionScope>
+        <SectionScope>
+          <AiProvidersSection />
+        </SectionScope>
+        <SectionScope>
+          <FindWebsiteSection />
+        </SectionScope>
+        <SectionScope>
+          <DraftingSection />
+        </SectionScope>
       </details>
     </main>
   );
@@ -358,6 +380,8 @@ export function GeminiKeySection() {
       setSavedKey(k);
     });
   }, []);
+  useUnsaved(savedKey !== null && key !== savedKey);
+  const sectionSaved = useSectionSaved();
 
   async function onTest() {
     setTesting(true);
@@ -375,6 +399,9 @@ export function GeminiKeySection() {
     e.preventDefault();
     await saveGeminiKey(key);
     setStatus(key.trim() === "" ? "Key removed." : "Key saved.");
+    setSavedKey(await loadGeminiKey());
+    setKey(await loadGeminiKey());
+    sectionSaved();
   }
 
   if (savedKey === null) return null;
@@ -515,6 +542,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
     });
   }, []);
   useUnsaved(!!form && !!stored && JSON.stringify(form) !== JSON.stringify(toForm(stored)));
+  const sectionSaved = useSectionSaved();
 
   if (!form || !stored) return <section aria-busy="true">Loading…</section>;
 
@@ -533,6 +561,7 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
   async function saveAndPush(input: unknown, formForNotes: SendForm): Promise<void> {
     let saved = await saveSendSettings(input);
     setPushError(null);
+    let ok = true;
     if (!connected) {
       setStatus("Saved in this browser. Not yet sent to your sender: connect it above.");
     } else {
@@ -543,11 +572,15 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
       } else {
         setStatus("Saved in this browser, but not sent to your sender.");
         setPushError(r.error);
+        ok = false;
       }
     }
     setStored(saved);
-    setNotes(adjustments(formForNotes, saved));
+    const changed = adjustments(formForNotes, saved);
+    setNotes(changed);
     setForm(toForm(saved));
+    // Fully saved and nothing adjusted: back to the one-line summary. Otherwise it stays open to show why.
+    if (ok && changed.length === 0) sectionSaved();
   }
 
   async function applySheetValues() {

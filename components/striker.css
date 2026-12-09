@@ -437,6 +437,14 @@ button.section-toggle {
 }
 button.section-toggle:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius-sm); }
 .section-toggle .chevron { display: inline-block; width: 1em; color: var(--muted); font-size: .9em; flex: none; }
+/* A finished section's one line: the whole row opens it (the toggle is stretched over the row). */
+.section-row { position: relative; cursor: pointer; border-radius: var(--radius-sm); margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
+.section-row:hover { background: var(--secondary); }
+.section-row button.section-toggle::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.section-row button.section-toggle:focus-visible { box-shadow: none; }
+.section-row:has(button.section-toggle:focus-visible) { box-shadow: var(--focus); }
+.section-row .section-summary { pointer-events: none; }
+.section-cancel { margin: var(--space-3) 0 0; }
 .section-body { margin-top: var(--space-2); }
 .section-body[hidden] { display: none; }
 

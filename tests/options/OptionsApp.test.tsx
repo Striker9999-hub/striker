@@ -31,10 +31,10 @@ async function renderApp() {
   return daily;
 }
 
-/** Finished sections are one line with Edit (collapse rules): open one to work in it. */
+/** Finished sections are one clickable line (collapse rules): open one to work in it. */
 async function openSection(title: string) {
-  const edit = screen.queryByRole("button", { name: `Edit ${title}` });
-  if (edit) await userEvent.click(edit);
+  const row = screen.queryByRole("button", { name: title, expanded: false });
+  if (row) await userEvent.click(row);
 }
 
 describe("OptionsApp", () => {
@@ -54,6 +54,9 @@ describe("OptionsApp", () => {
     await user.click(screen.getByRole("button", { name: "Save key" }));
     await screen.findByText("Key saved.");
     expect(await loadGeminiKey()).toBe("not-a-key");
+    // Saved: the section is back to its one line; it opens again from the row.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Gemini API key" }).getAttribute("aria-expanded")).toBe("false"));
+    await openSection("Gemini API key");
     await user.click(screen.getByRole("button", { name: "Show key" }));
     expect(input).toHaveProperty("type", "text");
   });
@@ -122,8 +125,11 @@ describe("OptionsApp", () => {
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser/);
     expect(await loadSendSettings()).toMatchObject({ dailySends: 70, dailySendsMin: 40 });
+    // Saved with nothing adjusted: back to its one-line summary.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sending limits" }).getAttribute("aria-expanded")).toBe("false"));
+    await openSection("Sending limits");
     expect(within(screen.getByRole("button", { name: "Save sending settings" }).closest("section")!).queryByRole("listitem")).toBeNull();
-    // A min above the max is moved down to the max, and said so when it isn't a fixed number.
+    // A min above the max is moved down to the max, and said so when it isn't a fixed number; the section stays open to say so.
     await user.clear(min);
     await user.type(min, "75");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
@@ -184,7 +190,8 @@ describe("OptionsApp", () => {
     await user.type(screen.getByLabelText("Fallback time zone"), "America/Chicago");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
-    expect(within(screen.getByRole("button", { name: "Save sending settings" }).closest("section")!).queryByRole("listitem")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sending limits" }).getAttribute("aria-expanded")).toBe("false"));
+    expect(screen.getByRole("button", { name: "Sending limits" }).closest(".section-head")!.textContent).toContain("15");
     const stored = await loadSendSettings();
     expect(stored).toMatchObject({ dailySends: 15, sendWindow: { start: "10:00", fallbackTimeZone: "America/Chicago" } });
   });

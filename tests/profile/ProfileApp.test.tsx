@@ -113,6 +113,9 @@ describe("resume → confirmed profile", () => {
     expect(screen.getAllByText("your own")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Confirm profile" }));
     await screen.findByText(/Edits below are saved straight away/);
+    // Confirmed: the section is back to its one line; open it again from the row.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume" }).getAttribute("aria-expanded")).toBe("false"));
+    await user.click(screen.getByRole("button", { name: "Resume" }));
 
     const headline = screen.getByLabelText("Headline");
     await user.clear(headline);
@@ -129,6 +132,9 @@ describe("resume → confirmed profile", () => {
     await user.click(await screen.findByRole("button", { name: "Remove Kubernetes" }));
     await user.click(screen.getByRole("button", { name: "Confirm profile" }));
     await screen.findByText(/Edits below are saved straight away/);
+    // Confirmed: the section is back to its one line; open it again from the row.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume" }).getAttribute("aria-expanded")).toBe("false"));
+    await user.click(screen.getByRole("button", { name: "Resume" }));
 
     await user.click(screen.getByRole("button", { name: "Read a new resume" }));
     await user.click(screen.getByLabelText("Or paste your resume text"));

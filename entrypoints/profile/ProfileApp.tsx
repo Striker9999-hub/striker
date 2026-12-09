@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Section } from "@/components/Section";
+import { Section, SectionScope, useSectionSaved } from "@/components/Section";
 import { formatDateTime, formatFullDate } from "@/utils/dates";
 import { DEFAULT_OPT_OUT_LINE, optOutLineWarning } from "@/shared/optout";
 import { openApp, ROUTES } from "@/utils/appNav";
@@ -103,13 +103,25 @@ export function YourEmailSections() {
   if (state === null || about === undefined) return <p aria-busy="true">Loading…</p>;
   return (
     <>
-      <AboutYouSection saved={about} resume={state.confirmed} onSaved={setAbout} />
-      <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
-      <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
-      <FirstEmailLinks />
+      <SectionScope>
+        <AboutYouSection saved={about} resume={state.confirmed} onSaved={setAbout} />
+      </SectionScope>
+      <SectionScope>
+        <TemplateSection done={hasTemplate} knownTerms={(state.confirmed?.skills ?? []).map((k) => k.name)} onSaved={() => setHasTemplate(true)} />
+      </SectionScope>
+      <SectionScope>
+        <PreferencesSection done={hasPrefs} defaultName={state.confirmed?.name ?? state.draft?.name ?? ""} onSaved={() => setHasPrefs(true)} />
+      </SectionScope>
+      <SectionScope>
+        <FirstEmailLinks />
+      </SectionScope>
       <h3 className="group-sub">Better personal lines (optional)</h3>
-      <ResumeSection state={state} onState={setState} />
-      <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
+      <SectionScope>
+        <ResumeSection state={state} onState={setState} />
+      </SectionScope>
+      <SectionScope>
+        <SampleSection done={hasSample} onSaved={() => setHasSample(true)} />
+      </SectionScope>
     </>
   );
 }
@@ -379,6 +391,7 @@ function ResumeSection({ state, onState }: { state: ProfileState; onState: (s: P
 }
 
 function DraftEditor({ state, dropped, onState }: { state: ProfileState; dropped: string[]; onState: (s: ProfileState) => void }) {
+  const resumeSaved = useSectionSaved();
   const draft = state.draft!;
   const [profile, setProfile] = useState<Profile>(draft);
   const flagged = flaggedCount(profile);
@@ -408,6 +421,7 @@ function DraftEditor({ state, dropped, onState }: { state: ProfileState; dropped
         onClick={async () => {
           const confirmed = await confirmProfile(profile);
           onState({ confirmed, draft: null });
+          resumeSaved();
         }}
       >
         Confirm profile
