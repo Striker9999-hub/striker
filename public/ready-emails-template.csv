@@ -1,0 +1,15 @@
+Email,First name,Last name,Company,Location,Subject,Body
+ann.lee@acme.example,Ann,Lee,Acme Robotics,"Berlin, Germany",Your calibration talk at RoboConf,"Hi Ann,
+
+I watched your RoboConf talk on calibrating robot arms. The part about drift over long shifts matched a problem I solved in my last project.
+
+Would you be open to a 15-minute call next week?
+
+Best regards,"
+bo.ray@beta.example,Bo,Ray,Beta Logistics,"Austin, TX",Question about the routing team at Beta,"Hello Bo,
+
+I read that {company} is moving its route planning in-house. I have built routing software for two delivery companies and would love to hear how your team works.
+
+Could we talk for a few minutes this month?
+
+Thanks,"

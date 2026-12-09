@@ -645,3 +645,8 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    the body is kept. The original is kept (`ready.unformatted`): the
    preview says so and Review offers "Undo formatting" per email. No AI is
    used (code was enough for the break choice).
+6. **Templates.** The drop zone offers "Download template: Contacts only ·
+   Ready-made emails" (`public/contacts-template.csv`,
+   `public/ready-emails-template.csv`: Email, First name, Last name,
+   Company, Location, Subject, Body; 2 rows with their own subjects and
+   quoted multi-line bodies, one using the optional {company}).

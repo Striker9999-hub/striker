@@ -231,9 +231,13 @@ function ImportSteps({ at }: { at: number }) {
 
 const TEMPLATE_HINT = (
   <>
-    CSV, up to {CSV_LIMITS.maxBytes / (1024 * 1024)} MB ·{" "}
+    CSV, up to {CSV_LIMITS.maxBytes / (1024 * 1024)} MB · Download template:{" "}
     <a href="/contacts-template.csv" download="striker-contacts-template.csv">
-      Download template
+      Contacts only
+    </a>{" "}
+    ·{" "}
+    <a href="/ready-emails-template.csv" download="striker-ready-emails-template.csv">
+      Ready-made emails
     </a>
   </>
 );

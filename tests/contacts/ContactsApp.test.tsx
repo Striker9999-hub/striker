@@ -162,6 +162,13 @@ describe("contacts page", () => {
     expect((await loadContacts(list!.id))[0]).toMatchObject({ extra: [["Phone", "555"]], ready: { subject: "Hello there" } });
   });
 
+  it("offers both download templates on the drop zone", async () => {
+    render(<ContactsApp />);
+    const contacts = await screen.findByRole("link", { name: "Contacts only" });
+    expect(contacts.getAttribute("href")).toBe("/contacts-template.csv");
+    expect(screen.getByRole("link", { name: "Ready-made emails" }).getAttribute("href")).toBe("/ready-emails-template.csv");
+  });
+
   it("offers the rejected rows as a CSV download", async () => {
     const user = userEvent.setup();
     const created: Blob[] = [];
