@@ -193,6 +193,7 @@ export function ReviewStep() {
           {message}
         </p>
       )}
+      <ReadyFallbacks drafts={drafts} />
         {reviewable === 0 ? (
           <div className="notice" role="note" aria-label="Why there is nothing to approve">
             <p>
@@ -295,5 +296,25 @@ export function ReviewStep() {
         }}
       />
     </>
+  );
+}
+
+/** Rows of a ready-made file with only a subject or only a body: Striker wrote those emails instead. */
+function ReadyFallbacks({ drafts }: { drafts: readonly Draft[] }) {
+  const half = drafts.filter((d) => d.readyMissing);
+  if (half.length === 0) return null;
+  const who = (d: Draft) => [d.fields.firstName, d.fields.lastName].filter(Boolean).join(" ") || d.email;
+  return (
+    <div className="notice" role="note" aria-label="Written by Striker">
+      <strong>{plural(half.length, "email")} written by Striker:</strong> your file had only a subject or only a body for {half.length === 1 ? "this contact" : "these contacts"}.
+      <ul>
+        {half.slice(0, 5).map((d) => (
+          <li key={d.id}>
+            {who(d)}: no {d.readyMissing} in the file
+          </li>
+        ))}
+      </ul>
+      {half.length > 5 && <p className="muted">and {half.length - 5} more.</p>}
+    </div>
   );
 }

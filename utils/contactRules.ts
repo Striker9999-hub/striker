@@ -12,7 +12,7 @@ import { type ZoneResult, resolveTimeZone, zoneProblemMessage } from "./timeZone
 
 export const CONTACT_FIELDS = [
   "email", "firstName", "lastName", "fullName", "company", "title", "website", "profileUrl",
-  "location", "city", "region", "country", "timeZone",
+  "location", "city", "region", "country", "timeZone", "subject", "body",
 ] as const;
 export type ContactField = (typeof CONTACT_FIELDS)[number];
 
@@ -58,6 +58,10 @@ export interface ValidContact {
   profileUrl?: string;
   /** The location as written (Location, or City, State, Country joined). */
   location?: string;
+  /** A ready-made email from the file's Subject and Body columns (10 Dec 2026): used as written, placeholders filled. */
+  ready?: ReadyEmail;
+  /** The file had a Subject or a Body for this row, but not both: Striker writes this email. */
+  readyMissing?: "subject" | "body";
   /** IANA zone from the contact's own columns (§3.1); else the list default applies. */
   timeZone?: string;
   timeZoneSource?: TimeZoneSource;
@@ -187,6 +191,35 @@ function sameOrSubdomain(a: string, b: string): boolean {
   return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 }
 
+export interface ReadyEmail {
+  subject: string;
+  /** Line endings normalised to \n, trailing spaces and extra blank lines removed; the words as written. */
+  body: string;
+  /** Import option: the body already ends with your signature, so Striker doesn't add it. */
+  ownSignature?: true;
+}
+
+/** CRLF/CR → LF, no trailing spaces on a line, at most one blank line in a row, no blank lines at the ends. */
+export function normalizeBody(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/[ \t\u00a0]+$/g, "").replace(/(?<=\S)[ \t]{2,}/g, " "))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Subject and Body cells → the ready-made email, or which half is missing. */
+export function readyEmailOf(input: ContactInput): { ready?: ReadyEmail; missing?: "subject" | "body" } {
+  const subject = (input.subject ?? "").replace(/\s+/g, " ").trim();
+  const body = normalizeBody(input.body ?? "");
+  if (subject && body) return { ready: { subject, body } };
+  if (subject) return { missing: "body" };
+  if (body) return { missing: "subject" };
+  return {};
+}
+
 /** Validates one row's values (no duplicate check; see validateRows). */
 export function validateContact(input: ContactInput): RowVerdict {
   const cell = readEmailCell(input.email);
@@ -239,6 +272,10 @@ export function validateContact(input: ContactInput): RowVerdict {
     contact.timeZoneIssue = zone;
     warn("location_unclear");
   }
+
+  const r = readyEmailOf(input);
+  if (r.ready) contact.ready = r.ready;
+  if (r.missing) contact.readyMissing = r.missing;
 
   const texts = [contact.firstName, contact.lastName, contact.fullName, contact.company, contact.title, contact.location];
   if (texts.some((t) => t !== undefined && FORMULA_START.test(t))) warn("formula_start");

@@ -1,7 +1,7 @@
-/** Everything the campaign steps read, in one load (M9 §4). Read-only: no logic of its own. */
+/** Everything the campaign steps read, in one load (M9 §4), plus starting a batch of ready-made emails. */
 import { inCampaign, loadAllContacts, oncePerAddress, type Contact, type ContactList } from "@/utils/contacts";
 import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
-import { loadCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
+import { loadCurrentBatch, newBatch, saveBatch, setCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
 import { loadNotNowDays } from "@/utils/notNow";
 import { loadBudget, loadUsage, type Usage } from "@/utils/geminiUsage";
 import { loadReadiness, loadTemplate, type Readiness } from "@/utils/profileStore";
@@ -78,3 +78,23 @@ export const routedContacts = (d: CampaignData) => d.routed.flatMap((rc) => rc.c
 export const included = (d: CampaignData) => routedContacts(d).filter((c): c is Included => c.route.kind !== "left_out");
 /** Left out for good in this campaign (do-not-contact, contacted, queued); "not researched" isn't: Prepare researches it. */
 export const leftOut = (d: CampaignData) => routedContacts(d).filter((c) => c.route.kind === "left_out" && c.route.reason !== "not_researched");
+
+/** Every contact picked has a ready-made email from its file. */
+export const allReady = (d: CampaignData) => {
+  const inc = included(d);
+  return inc.length > 0 && inc.every((c) => c.route.kind === "template" && c.route.reason === "ready");
+};
+
+/**
+ * Ready-made emails (11 Dec 2026): when every picked contact has one, the
+ * campaign skips Write: the batch is made from the file's subjects and bodies
+ * and Review opens. Returns false (nothing changed) otherwise, or while a
+ * campaign is already in preparation.
+ */
+export async function startReadyBatch(now = new Date()): Promise<boolean> {
+  const d = await loadCampaignData(now);
+  if (d.batch || !allReady(d)) return false;
+  const b = await saveBatch(newBatch(included(d).slice(0, d.limit), d.template, now));
+  await setCurrentBatch(b.id);
+  return true;
+}

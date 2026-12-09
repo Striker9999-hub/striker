@@ -13,7 +13,7 @@ import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
 import { fromNameOfSignature } from "@/shared/fromName";
-import { isApproved, loadBatch, saveBatch, setCurrentBatch, type DraftBatch } from "./draftStore";
+import { isApproved, loadBatch, saveBatch, setCurrentBatch, signatureFor, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
 import type { QueueItemInput } from "@/shared/types";
 
@@ -111,7 +111,7 @@ export async function approveAndQueue(
       campaignId: batch.campaignId,
       to: d.email,
       subject: d.subject,
-      body: finalBody(d.text, signature, optOutLine),
+      body: finalBody(d.text, signatureFor(d, signature), optOutLine),
       optOutLine,
       ...(zone ? { recipientTimeZone: zone } : {}),
       ...(fromName ? { fromName } : {}),

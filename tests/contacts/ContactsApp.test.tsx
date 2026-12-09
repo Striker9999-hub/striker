@@ -7,7 +7,7 @@ import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { connectSender } from "@/utils/connection";
 import { loadContacts, loadLists, saveNewList } from "@/utils/contacts";
 import { appUrl, ROUTES } from "@/utils/appNav";
-import { newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
+import { loadCurrentBatch, newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
 import { CODE, fakeTransport } from "../utils/fakeSender";
 
 beforeEach(() => {
@@ -117,6 +117,28 @@ describe("contacts page", () => {
     await user.click(await screen.findByRole("button", { name: /^Berlin/ }));
     expect(await screen.findByRole("button", { name: "Open the campaign in preparation" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a campaign with this list" })).toBeNull();
+  });
+
+  it("finds ready-made emails, keeps the signature option, and starts the campaign on Review", async () => {
+    const open = vi.spyOn(browser.tabs, "create");
+    const user = userEvent.setup();
+    const text = ["Email,First name,Company,Subject,Body", 'ann@acme.com,Ann,Acme,Hi from me,"Hi {first_name},', "", "Short note.", "", 'Best,"', "bo@beta.io,Bo,Beta,Hello Beta,\"Hi Bo,\n\nAnother.\n\nThanks,\""].join("\n");
+    await choose(user, csvFile(text, "ready.csv"));
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    const note = await screen.findByRole("note", { name: "Ready-made emails" });
+    expect(within(note).getByText("2 ready-made emails found")).toBeTruthy();
+    await user.click(within(note).getByLabelText("My bodies already include my signature"));
+    await user.click(screen.getByRole("button", { name: /^Next: Import 2/ }));
+    const card = (await screen.findByRole("heading", { name: "Done" })).closest("section")!;
+    await user.click(within(card).getByRole("button", { name: "Start a campaign with this list" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith({ url: appUrl(ROUTES.current("review")) }));
+    const [list] = await loadLists();
+    expect(list!.readyMade).toEqual({ count: 2, ownSignature: true });
+    const batch = await loadCurrentBatch();
+    expect(batch!.drafts.map((d) => [d.subject, d.text, d.templateReason])).toEqual([
+      ["Hi from me", "Hi Ann,\n\nShort note.\n\nBest,", "ready"],
+      ["Hello Beta", "Hi Bo,\n\nAnother.\n\nThanks,", "ready"],
+    ]);
   });
 
   it("offers the rejected rows as a CSV download", async () => {

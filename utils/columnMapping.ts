@@ -22,6 +22,8 @@ export const FIELD_LABELS: Readonly<Record<ContactField, string>> = {
   region: "State / province",
   country: "Country",
   timeZone: "Time zone",
+  subject: "Subject",
+  body: "Body",
 };
 
 /** Header names per field, already normalised, best match first. */
@@ -39,6 +41,8 @@ const SYNONYMS: Readonly<Record<ContactField, readonly string[]>> = {
   region: ["state", "province", "stateprovince", "stateorprovince", "region", "personstate", "contactstate"],
   country: ["country", "personcountry", "contactcountry", "countryname"],
   timeZone: ["timezone", "tz", "ianatimezone", "timezonename", "persontimezone"],
+  subject: ["subject", "subjectline", "emailsubject"],
+  body: ["body", "emailbody", "text", "emailtext"],
 };
 
 /** Second pass: a header that contains one of these words. */

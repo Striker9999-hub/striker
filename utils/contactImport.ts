@@ -56,6 +56,9 @@ export function mergeContact(old: ValidContact, input: ContactInput): ValidConta
     if (filled(input[f])) merged[f] = input[f];
     else if (old[f]) merged[f] = old[f];
   }
+  // A ready-made email comes only from this file: an older file's email doesn't carry over.
+  if (input.subject !== undefined) merged.subject = input.subject;
+  if (input.body !== undefined) merged.body = input.body;
   const newPlace = LOCATION_INPUTS.some((f) => filled(input[f]));
   if (newPlace) for (const f of LOCATION_INPUTS) if (filled(input[f])) merged[f] = input[f];
   const v = validateContact(merged);

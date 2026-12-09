@@ -24,6 +24,7 @@ import {
   useHello,
   type Draft,
   type DraftBatch,
+  signatureFor,
 } from "@/utils/draftStore";
 import { FACT_KIND_LABELS } from "@/utils/researchSummary";
 import { TEMPLATE_FIELD_LABELS, type EmailTemplate } from "@/utils/template";
@@ -192,7 +193,7 @@ export function DraftReview(props: {
           </pre>
           <details>
             <summary>Full email as it will be sent</summary>
-            <pre className="preview">{finalBody(d.text, props.signature, props.optOutLine)}</pre>
+            <pre className="preview">{finalBody(d.text, signatureFor(d, props.signature), props.optOutLine)}</pre>
           </details>
         </>
       )}

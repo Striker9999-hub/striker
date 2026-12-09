@@ -64,6 +64,8 @@ export interface ContactList {
    * its list isn't left out (`inCampaign`).
    */
   leftOut?: true;
+  /** The file had ready-made emails (Subject and Body columns): how many, and whether their bodies already end with your signature. */
+  readyMade?: { count: number; ownSignature?: true };
 }
 
 /** One entry per address (the first in list order): a person in two lists gets one email. */
@@ -125,6 +127,7 @@ function parseList(v: unknown): ContactList | null {
     counts: { imported: num(counts.imported), warned: num(counts.warned), rejected: num(counts.rejected) },
     sheetCheck: isString(sc.at) ? { state, checked: num(sc.checked), at: sc.at } : { state, checked: num(sc.checked) },
     ...(v.leftOut === true ? { leftOut: true as const } : {}),
+    ...(isRecord(v.readyMade) && num(v.readyMade.count) > 0 ? { readyMade: { count: num(v.readyMade.count), ...(v.readyMade.ownSignature === true ? { ownSignature: true as const } : {}) } } : {}),
   };
 }
 
@@ -168,6 +171,8 @@ function parseContact(v: unknown): Contact | null {
     if (isString(v.sheet.latestAt)) s.latestAt = v.sheet.latestAt;
     c.sheet = s;
   }
+  if (isRecord(v.ready) && isString(v.ready.subject) && isString(v.ready.body) && v.ready.subject && v.ready.body) c.ready = { subject: v.ready.subject, body: v.ready.body, ...(v.ready.ownSignature === true ? { ownSignature: true as const } : {}) };
+  else if (v.readyMissing === "subject" || v.readyMissing === "body") c.readyMissing = v.readyMissing;
   if (c.sheet?.excluded) c.selected = false;
   return c;
 }
@@ -203,6 +208,8 @@ export interface NewList {
   sheetCheck?: ContactList["sheetCheck"];
   /** Applied to contacts whose own columns gave no zone (§3.2). */
   defaultTimeZone?: string;
+  /** Import option: the ready-made bodies already end with your signature (don't add it). */
+  ownSignature?: boolean;
 }
 
 /**
@@ -276,7 +283,8 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
   const contacts: Contact[] = input.contacts.map((c) => {
     const sheet = input.sheet?.get(c.email);
     const old = firstCopy.get(c.email);
-    const { row, ...data } = c;
+    const { row, ...given } = c;
+    const data: ValidContact = given.ready && input.ownSignature ? { ...given, ready: { ...given.ready, ownSignature: true } } : given;
     const contact: Contact = { ...withDefaultZone(data, defaultTimeZone), id: crypto.randomUUID(), row, selected: old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior };
     const info = sheet ?? old?.sheet;
     if (info) contact.sheet = { ...info };
@@ -295,6 +303,8 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
     counts: { imported: contacts.length, warned: contacts.filter((c) => c.warnings.length > 0).length, rejected: input.rejected },
     sheetCheck: input.sheetCheck ?? { state: "never", checked: 0 },
   };
+  const readyCount = contacts.filter((c) => c.ready).length;
+  if (readyCount) list.readyMade = { count: readyCount, ...(input.ownSignature ? { ownSignature: true as const } : {}) };
 
   const items: Record<string, unknown> = { [contactsKey(id)]: contacts };
   const moved: ImportResult["moved"] = [];

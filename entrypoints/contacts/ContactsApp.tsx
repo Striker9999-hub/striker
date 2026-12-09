@@ -4,6 +4,7 @@ import { RowMenu } from "@/components/RowMenu";
 import { Avatar } from "@/components/Avatar";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
+import { startReadyBatch } from "@/screens/campaign/campaignData";
 import { campaignStep } from "@/utils/campaignPlan";
 import { followContacts, loadCurrentBatch, saveBatch, type DraftBatch } from "@/utils/draftStore";
 import { loadTemplate } from "@/utils/profileStore";
@@ -144,7 +145,7 @@ export function ContactsApp() {
             const draft = { ...stage.draft, ...fixed };
             setStage({ kind: "preview", draft, preview: buildPreview(draft.table, draft.mapping, await loadAllContacts()) });
           }}
-          onImport={async (preview, outcome) => {
+          onImport={async (preview, outcome, ownSignature) => {
             setError(null);
             const { draft } = stage;
             try {
@@ -153,6 +154,7 @@ export function ContactsApp() {
                 fileName: draft.fileName,
                 contacts: contactsToImport(preview),
                 rejected: preview.counts.rejected,
+                ...(ownSignature ? { ownSignature: true } : {}),
                 ...(ianaZone(draft.defaultTimeZone) ? { defaultTimeZone: ianaZone(draft.defaultTimeZone)! } : {}),
                 ...(outcome && {
                   sheet: outcome.matches,
@@ -472,9 +474,10 @@ function PreviewStep({
   preview: Preview;
   onBack: () => void;
   onFix: (row: number, field: RowFix["field"], value: string) => Promise<void>;
-  onImport: (preview: Preview, outcome: SheetCheckOutcome | null) => Promise<void>;
+  onImport: (preview: Preview, outcome: SheetCheckOutcome | null, ownSignature: boolean) => Promise<void>;
 }) {
   const [shown, setShown] = useState(PAGE);
+  const [ownSignature, setOwnSignature] = useState(false);
   const [busy, setBusy] = useState(false);
   const emails = useMemo(() => contactsToImport(base).map((c) => c.email), [base]);
   const { check, run } = useSheetCheck(emails);
@@ -491,6 +494,9 @@ function PreviewStep({
   const checking = check?.kind === "checking";
   const ctx = useZoneContext();
   const into = draft.name.trim() || "Contacts";
+  const valid = preview.rows.flatMap((r) => (r.verdict.ok ? [r.verdict.contact] : []));
+  const readyCount = valid.filter((v) => v.ready).length;
+  const halfReady = valid.filter((v) => v.readyMissing).length;
   return (
     <section aria-labelledby="preview-h">
       <h2 id="preview-h">Check</h2>
@@ -507,7 +513,7 @@ function PreviewStep({
           <strong>
             {c.updated} {c.updated === 1 ? "contact" : "contacts"} will be updated
           </strong>{" "}
-          with the data in this file{c.unchanged ? `; ${c.unchanged} already saved with nothing new` : ""}. They move to this list and keep their ticks.
+          with the data in this file{c.unchanged ? `; ${c.unchanged} already saved with nothing new` : ""}. They're added to this list too and keep their ticks.
           <ul>
             {updates.slice(0, 5).map((r) => (
               <li key={r.row}>
@@ -517,6 +523,26 @@ function PreviewStep({
             ))}
           </ul>
           {updates.length > 5 && <p className="muted">and {updates.length - 5} more (see Details).</p>}
+        </div>
+      )}
+      {(readyCount > 0 || halfReady > 0) && (
+        <div className="notice" role="note" aria-label="Ready-made emails">
+          {readyCount > 0 && (
+            <strong>
+              {readyCount} ready-made {readyCount === 1 ? "email" : "emails"} found
+            </strong>
+          )}
+          {readyCount > 0 && <span> (Subject and Body columns). A campaign with this list skips Write and opens Review with them; {"{first_name}"} and other placeholders are still filled in.</span>}
+          {halfReady > 0 && (
+            <p className="muted">
+              {halfReady} {halfReady === 1 ? "row has" : "rows have"} only a subject or only a body: Striker writes {halfReady === 1 ? "that email" : "those emails"}, and Review says which.
+            </p>
+          )}
+          {readyCount > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={ownSignature} onChange={(e) => setOwnSignature(e.target.checked)} /> My bodies already include my signature
+            </label>
+          )}
         </div>
       )}
       <SheetCheckStatus check={check} onRetry={() => void run()} />
@@ -546,7 +572,7 @@ function PreviewStep({
           onClick: async () => {
             setBusy(true);
             try {
-              await onImport(preview, outcome);
+              await onImport(preview, outcome, ownSignature && readyCount > 0);
             } finally {
               setBusy(false);
             }
@@ -619,7 +645,8 @@ function downloadCsv(rows: string[][], fileName: string) {
 
 /**
  * The next step after importing or opening a list: a new campaign with only
- * this list ticked, opened on step 2 (Write). While another campaign is in
+ * this list ticked, opened on step 2 (Write), or on Review when everyone
+ * picked has a ready-made email from the file. While another campaign is in
  * preparation, it opens that one instead, since only one is prepared at a time.
  */
 export function StartCampaignButton({ listId }: { listId: string }) {
@@ -651,7 +678,8 @@ export function StartCampaignButton({ listId }: { listId: string }) {
           try {
             const picked = await startCampaignWithList(listId);
             if (picked === 0) setNote("Nobody in this list can get an email yet: they're on your do-not-contact list or already contacted. Open the list to pick contacts.");
-            else await openApp(ROUTES.current("write"));
+            // Ready-made emails for everyone picked: straight to Review with them.
+            else await openApp(ROUTES.current((await startReadyBatch()) ? "review" : "write"));
           } finally {
             setBusy(false);
           }

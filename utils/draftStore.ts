@@ -18,6 +18,7 @@ import { contactFields, type Route, type RoutedContact, type TemplateReason } fr
 import type { Contact } from "./contacts";
 import type { FactKind, FactLabel } from "./researchSummary";
 import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate, type ListField } from "./template";
+import type { ReadyEmail } from "./contactRules";
 import { NO_NAME_GREETING } from "./emailAssembly";
 
 
@@ -108,6 +109,10 @@ export interface Draft {
   missing?: ListField;
   /** The user chose "Use 'Hello,' instead" for this email: the template's greeting line becomes "Hello,". */
   hello?: true;
+  /** From the imported file (template reason "ready"): this subject and body are used instead of your template. */
+  ready?: ReadyEmail;
+  /** The file had only a subject or only a body for this contact, so Striker wrote the email (Review says which). */
+  readyMissing?: "subject" | "body";
   ai?: AiDetails;
 }
 
@@ -186,6 +191,8 @@ function restoreDraft(raw: unknown): Draft | null {
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
   if (raw.hello === true) d.hello = true;
+  if (isRecord(raw.ready) && str(raw.ready.subject, 500) && str(raw.ready.body)) d.ready = { subject: str(raw.ready.subject, 500), body: str(raw.ready.body), ...(raw.ready.ownSignature === true ? { ownSignature: true as const } : {}) };
+  if (raw.readyMissing === "subject" || raw.readyMissing === "body") d.readyMissing = raw.readyMissing;
   if (isRecord(raw.ai)) d.ai = raw.ai as unknown as AiDetails;
   return d;
 }
@@ -332,6 +339,8 @@ export function helloTemplate<T extends Pick<EmailTemplate, "body">>(t: T): T | 
 export function templateDraft(base: Omit<Draft, "mode" | "state" | "subject" | "text" | "edited">, template: EmailTemplate | null, reason: TemplateReason): Draft {
   const { missing: _m, ...rest } = base;
   const d: Draft = { ...rest, mode: "template", templateReason: reason, state: "needs_template", subject: "", text: "", edited: false };
+  // A ready-made email from the file stands in for your template (its {placeholders} still use your fallbacks).
+  if (reason === "ready" && base.ready) template = { subject: base.ready.subject, subjects: [], body: base.ready.body, fallbacks: template?.fallbacks ?? {}, savedAt: "" };
   if (!template) return { ...d, note: "Save an email template on the Profile page first." };
   const subjects = templateSubjects(template);
   const picked = { ...template, subject: subjects[(base.subjectPick ?? 0) % subjects.length]! };
@@ -418,7 +427,17 @@ export function newBatch(
     if (!companyIndex.has(c.company.key)) companyIndex.set(c.company.key, companyIndex.size);
     const k = seen.get(c.company.key) ?? 0;
     seen.set(c.company.key, k + 1);
-    const base = { id: crypto.randomUUID(), listId: c.listId, contactId: c.contactId, email: c.email, fields: c.fields, company: c.company, ...(rotate ? { subjectPick: companyIndex.get(c.company.key)! + k } : {}) };
+    const base = {
+      id: crypto.randomUUID(),
+      listId: c.listId,
+      contactId: c.contactId,
+      email: c.email,
+      fields: c.fields,
+      company: c.company,
+      ...(rotate ? { subjectPick: companyIndex.get(c.company.key)! + k } : {}),
+      ...(c.readyMissing ? { readyMissing: c.readyMissing } : {}),
+    };
+    if (c.ready && c.route.kind === "template" && c.route.reason === "ready") return templateDraft({ ...base, ready: c.ready }, template, "ready");
     // Thin research still has a checked fact, which is all one personal line needs.
     if (c.route.kind === "template" && !(opts.personalLines && template && c.route.reason === "thin")) return templateDraft(base, template, c.route.reason);
     if (opts.personalLines && template) return templateDraft(base, template, "personal");
@@ -521,4 +540,9 @@ export function includeAgain(d: Draft, template: EmailTemplate | null): Draft {
   const back: Draft = { ...d, state: d.text ? "drafted" : "pending" };
   delete back.note;
   return back;
+}
+
+/** The signature added to this email: none when its ready-made body already ends with yours (import option). */
+export function signatureFor(d: Pick<Draft, "ready">, signature: string): string {
+  return d.ready?.ownSignature ? "" : signature;
 }

@@ -613,3 +613,13 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    in its old list; no list is removed. A campaign picks each address once
    (`oncePerAddress`). The table has First name / Last name, status chips
    and a one-line time zone ("New York, Mon–Fri 9–17").
+2. **Ready-made emails.** Subject and Body columns (multi-line quoted
+   bodies) are stored per contact (`ready`); Check shows "N ready-made
+   emails found" and "My bodies already include my signature" (off: the
+   signature is added; `signatureFor`). Routing gives them template reason
+   `ready` (no research; do-not-contact and already contacted still win),
+   and placeholders are still filled. When everyone picked has one, Start a
+   campaign builds the batch and opens Review (`startReadyBatch`); otherwise
+   Write runs for the rest and Review lists the rows with only a subject or
+   a body. All checks apply; stock phrases are a non-blocking warning.
+   Approval is still required, and the opt-out line is always added.

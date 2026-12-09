@@ -26,6 +26,7 @@ import {
   useHello,
   type Draft,
   type DraftBatch,
+  signatureFor,
 } from "@/utils/draftStore";
 import { sendDraftTest, type DraftTestResult } from "@/utils/draftTest";
 import { finalBody, NO_NAME_GREETING, type EmailFlag } from "@/utils/emailAssembly";
@@ -105,7 +106,7 @@ export function InboxReview(p: InboxReviewProps) {
 
   const blocked = p.flags.some((f) => f.severity === "block");
   const showsEmail = (d.state === "drafted" || d.state === "failed") && !!d.text && !editing;
-  const placed = showsEmail ? placeFlags(finalBody(d.text, p.signature, p.optOutLine), p.flags) : null;
+  const placed = showsEmail ? placeFlags(finalBody(d.text, signatureFor(d, p.signature), p.optOutLine), p.flags) : null;
   const out = d.state === "skipped" || d.state === "research_later";
 
   /** One warning, at its spot, with its one-click fix. */
@@ -319,7 +320,7 @@ export function InboxReview(p: InboxReviewProps) {
             disabled={test === "sending"}
             onClick={() => {
               setTest("sending");
-              void sendDraftTest(d.subject, finalBody(d.text, p.signature, p.optOutLine), p.optOutLine).then(setTest);
+              void sendDraftTest(d.subject, finalBody(d.text, signatureFor(d, p.signature), p.optOutLine), p.optOutLine).then(setTest);
             }}
           >
             {test === "sending" ? "Sending a test…" : "Send a test to myself"}

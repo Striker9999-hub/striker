@@ -65,7 +65,9 @@ export function PrepareStep() {
   const today = new Date();
   /** Companies the user sent to the template (or the setting did): not researched (D4). */
   const templated = new Set(data.routed.filter((rc) => rc.contacts.some((c) => c.route.kind === "template" && c.route.reason === "not_researched")).map((rc) => rc.company.key));
-  const toResearch = data.batch ? [] : data.companies.filter((c) => !templated.has(c.key) && canTick(c, currentRecord(c, data.records[c.key])) && wantsResearch(c, currentRecord(c, data.records[c.key]), data.finds[c.key], today));
+  /** Companies whose emails all come ready-made from the file need no research. */
+  const readyOnly = new Set(data.routed.filter((rc) => rc.contacts.length > 0 && rc.contacts.every((c) => c.route.kind === "template" && c.route.reason === "ready")).map((rc) => rc.company.key));
+  const toResearch = data.batch ? [] : data.companies.filter((c) => !templated.has(c.key) && !readyOnly.has(c.key) && canTick(c, currentRecord(c, data.records[c.key])) && wantsResearch(c, currentRecord(c, data.records[c.key]), data.finds[c.key], today));
   const research = data.key ? toResearch.filter((c) => !!c.domain) : [];
   const find = toResearch.filter((c) => !c.domain);
   const possible = routedContacts(data).filter((c) => c.route.kind !== "left_out" || c.route.reason === "not_researched").length;

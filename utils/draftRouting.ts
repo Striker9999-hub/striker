@@ -16,12 +16,13 @@
  *   was queued or sent to them since (utils/notNow.ts).
  */
 import { inCampaign, oncePerAddress, type Contact, type ContactList } from "./contacts";
+import type { ReadyEmail } from "./contactRules";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "./researchDomains";
 import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
 import { NOT_NOW_DAYS, notNowState } from "./notNow";
 
-export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen" | "personal";
+export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen" | "personal" | "ready";
 export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now";
 
 export type Route =
@@ -38,6 +39,7 @@ export const TEMPLATE_REASON_LABELS: Record<TemplateReason, string> = {
   not_researched: "Template (not researched)",
   chosen: "Template (your choice)",
   personal: "Your template with a personal line",
+  ready: "Your ready-made email",
 };
 
 export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {
@@ -55,6 +57,10 @@ export interface RoutedContact {
   fields: ContactFields;
   company: { key: string; name: string; domain: string | null };
   route: Route;
+  /** The subject and body from the imported file: used as written (placeholders still filled). */
+  ready?: ReadyEmail;
+  /** The file had only a subject or only a body for this row: Striker writes it, and Review says so. */
+  readyMissing?: "subject" | "body";
 }
 
 export interface RoutedCompany {
@@ -134,7 +140,12 @@ export function routeContacts(input: {
       else if (notNow?.state === "available") route = base;
       else if (c.sheet?.prior) route = { kind: "left_out", reason: "contacted" };
       else if (input.queued.has(c.id)) route = { kind: "left_out", reason: "queued" };
-      return { listId: ref.listId, contactId: ref.contactId, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route };
+      // A ready-made email needs no research (left-out reasons still win).
+      if (c.ready && (route.kind !== "left_out" || route.reason === "not_researched")) route = { kind: "template", reason: "ready" };
+      const routed: RoutedContact = { listId: ref.listId, contactId: ref.contactId, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route };
+      if (c.ready) routed.ready = c.ready;
+      else if (c.readyMissing) routed.readyMissing = c.readyMissing;
+      return routed;
     });
     return { company, record, contacts };
   });
