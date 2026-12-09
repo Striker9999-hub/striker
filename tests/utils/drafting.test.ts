@@ -219,6 +219,7 @@ describe("personal lines (D9)", () => {
       }),
       geminiReply({
         lines: [
+          { contact_id: ds[0]!.id, line: "Your telemetry runs on Kafka, and I built a RAG platform on Kafka at Luxoft.", fact_id: "C1f2", profile_id: "a1" },
           { contact_id: ds[1]!.id, line: "Your telemetry runs on Kafka; I built a RAG platform serving 40 teams on Kafka at Luxoft.", fact_id: "C1f2", profile_id: "a1" },
           { contact_id: ds[2]!.id, line: "Your robots matter to me because I spent 10 years on them.", fact_id: "C1f1", profile_id: "y" },
         ],
@@ -233,17 +234,28 @@ describe("personal lines (D9)", () => {
       },
     });
     expect(out).toEqual([
-      [ds[0]!.id, "Your warehouse robots are exactly the kind of system I like to work on."],
+      [ds[0]!.id, "Your telemetry runs on Kafka, and I built a RAG platform on Kafka at Luxoft."],
       [ds[1]!.id, "Your telemetry runs on Kafka; I built a RAG platform serving 40 teams on Kafka at Luxoft."],
       [ds[2]!.id, "Dropped after one rewrite: It mentioned 10, which neither the fact nor About you says."],
     ]);
-    expect(about).toEqual([undefined, "Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft"]);
+    expect(about).toEqual(["Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft", "Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft"]);
     // The line writer gets About you, the style and the banned phrases; the rewrite says what failed.
     expect(g.systems[0]).toContain("links exactly one checked company fact to exactly one fact about the sender");
     expect(g.systems[0]).toContain("'reach out'");
     expect(g.prompts[0]).toContain("[a1] Achievement: Built a RAG platform serving 40 teams on Kafka at Luxoft");
     expect(g.prompts[1]).toMatch(/REWRITE: these lines failed the check/);
     expect(g.prompts[1]).toContain("It mentioned Kubernetes");
+    // A line about the company alone doesn't link to you (draft quality fixes).
+    expect(g.prompts[1]).toContain("It didn't link the company fact to anything about you.");
+  });
+
+  it("tells the line writer to link to you and gives it the sentences around the line", async () => {
+    const ds = [draft("acme.example", { mode: "template" })];
+    const g = useFakeGemini([geminiReply({ lines: [{ contact_id: ds[0]!.id, line: "Your telemetry runs on Kafka; I built a RAG platform on Kafka at Luxoft.", fact_id: "C1f2", profile_id: "a1" }] })]);
+    await draftPersonalLines(KEY, ds, CTX, { onResult: () => {}, around: new Map([[ds[0]!.id, { before: "I'm a backend engineer.", after: "I've attached nothing." }]]) });
+    expect(g.systems[0]).toContain("A line about the company alone is not allowed.");
+    expect(g.systems[0]).toContain("continue naturally from the sentence before it");
+    expect(g.prompts[0]).toContain(`AROUND THE LINE (contact id: the sentence before | the sentence after)\n${ds[0]!.id}: before: "I'm a backend engineer." | after: "I've attached nothing."`);
   });
 
   it("keeps a checked AI subject per contact, even when the line is dropped, and refuses a bad one", async () => {
@@ -296,6 +308,10 @@ describe("personal lines (D9)", () => {
     expect(checkLine("I've been following your Kafka telemetry work.", fact, "Acme", items, "none")).toMatch(/familiarity/);
     expect(checkLine("Your telemetry runs on Kafka; I built it.", fact, "Acme", items, "a9")).toMatch(/isn't in About you/);
     expect(checkLine(`Your telemetry runs on Kafka ${"and more ".repeat(20)}.`, fact, "Acme", items, "none")).toMatch(/longer than 35 words/);
+    // Draft quality fixes: the line must link the fact to you.
+    expect(checkLine("Your telemetry runs on Kafka.", fact, "Acme", items, "none")).toBe("It didn't link the company fact to anything about you.");
+    expect(checkLine("Your telemetry runs on Kafka.", fact, "Acme", items)).toBe("It didn't link the company fact to anything about you.");
+    expect(checkLine("Your telemetry runs on Kafka, like the RAG platform at Luxoft.", fact, "Acme", items, "a1")).toMatch(/no “I” or “my”/);
   });
 
   it("refuses a hiring claim without a confirmed opening", () => {

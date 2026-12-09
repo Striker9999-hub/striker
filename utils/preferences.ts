@@ -6,6 +6,7 @@
  */
 
 import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, OPT_OUT_OFF, optOutLineProblem } from "@/shared/optout";
+import { fixAllCaps } from "./nameCase";
 
 export const SENIORITIES = [
   ["entry", "Entry level"],
@@ -239,7 +240,9 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   const errors: Partial<Record<keyof PreferencesForm, string>> = {};
   const notes: string[] = [];
 
-  const yourName = form.yourName.replace(/\s+/g, " ").trim();
+  // ALL CAPS (often copied from a resume header) becomes normal case.
+  const typedName = form.yourName.replace(/\s+/g, " ").trim();
+  const yourName = fixAllCaps(typedName);
   if (!yourName) errors.yourName = "Enter your name as recipients should see it.";
   else if (yourName.length > L.nameChars) errors.yourName = `Keep your name under ${L.nameChars} characters.`;
 
@@ -286,7 +289,9 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   const portfolioUrl = link("portfolioUrl", "Portfolio link");
   const resumeUrl = link("resumeUrl", "Resume link");
 
-  const signature = form.signature.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{2,}/g, "\n").trim();
+  const typedSignature = form.signature.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{2,}/g, "\n").trim();
+  const signature = fixAllCaps(typedSignature);
+  if (signature !== typedSignature || yourName !== typedName) notes.push("Changed capitals to normal case in your name and signature.");
   const sigProblems = signatureProblems(signature, yourName);
   if (sigProblems.length) errors.signature = sigProblems.join(" ");
 
@@ -317,8 +322,10 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
 
 /** Preferences → the form's fields. */
 export function toForm(p: Preferences | null, defaults: { yourName?: string } = {}): PreferencesForm {
+  // Your saved name and signature always win; the resume's name is only the first default.
+  const fromResume = defaults.yourName ? fixAllCaps(defaults.yourName.replace(/\s+/g, " ").trim()) : "";
   return {
-    yourName: p?.yourName ?? defaults.yourName ?? "",
+    yourName: p?.yourName ?? fromResume,
     targetRoles: p?.targetRoles.join("\n") ?? "",
     seniority: p?.seniority ?? "",
     opportunityType: p?.opportunityType ?? "both",
@@ -330,7 +337,7 @@ export function toForm(p: Preferences | null, defaults: { yourName?: string } = 
     noticeWeeks: p?.availability.kind === "notice" ? String(p.availability.weeks) : "",
     portfolioUrl: p?.portfolioUrl ?? "",
     resumeUrl: p?.resumeUrl ?? "",
-    signature: p?.signature ?? (defaults.yourName ? defaults.yourName : ""),
+    signature: p?.signature ?? fromResume,
     // Preferences saved before 1.7.0 have none: they get the default line.
     optOutLine: p?.optOutLine || DEFAULT_OPT_OUT_LINE,
     optOutOn: p?.optOutOff !== true,

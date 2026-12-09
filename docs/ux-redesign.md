@@ -663,3 +663,23 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    moves twice. Playwright checks real input events (CDP back/forward
    buttons, one step each, also between campaign steps) and the fallback
    alone (DOM events).
+
+### 11.6 Draft quality fixes (9 Dec 2026)
+
+1. **Personal line links to you.** A line must name one About you item
+   and speak in the first person; a line about the company alone fails
+   the check (rewritten once, else dropped).
+2. **Order and joins.** Emails follow greeting → who you are → personal
+   line → proof → ask → closing (AI full drafts are told so). The line
+   writer gets the template sentences before and after `{personal_line}`
+   (`lineSurroundings`) and must continue from them. Review warns
+   (`utils/emailFlow.ts`) when the ask isn't last or the line sits after
+   it; the template check warns when `{personal_line}` comes first or
+   after the ask.
+3. **Company looks like a city.** `looksLikePlace` (known countries,
+   regions, cities, zone cities): warning `company_place` at import and
+   in Review.
+4. **Signature capitals.** ALL CAPS name and signature lines become normal
+   case on save, on load and when sent (`utils/nameCase.ts`); emails,
+   links and abbreviations (QA, AI) stay. The saved signature always beats
+   the resume's name, which is only the first default.

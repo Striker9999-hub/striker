@@ -8,6 +8,7 @@
 import { bodyProblem } from "@/shared/textSafety";
 import { linksInText } from "./preferences";
 import { hasOwnOptOut, looksLikeClosing, looksLikeGreeting } from "./sampleEmail";
+import { flowFlags, isAsk, middleParagraphs } from "./emailFlow";
 import { checkSubject } from "./subjectChecks";
 
 export const TEMPLATE_FIELDS = ["first_name", "last_name", "company", "job_title", "personal_line"] as const;
@@ -157,6 +158,15 @@ export function checkTemplate(input: { subject: string; subjects?: readonly stri
     if (lines.length && !looksLikeGreeting(lines[0]!)) warnings.push("The first line doesn't look like a greeting (for example “Hi {first_name},”).");
     if (lines.length > 1 && !looksLikeClosing(lines.at(-1)!)) warnings.push(noClosingWarning(lines.at(-1)!));
     if (inBody.fields.includes("personal_line") && !/^[ \t]*\{personal_line\}[ \t]*$/m.test(body)) warnings.push("Put {personal_line} on its own line, so the email still reads well when a contact has none.");
+    if (inBody.fields.includes("personal_line")) {
+      // Order (draft quality fixes, 9 Dec 2026): who you are, then the personal line, then proof and the ask.
+      const mid = middleParagraphs(body);
+      const at = mid.findIndex((p) => p.includes("{personal_line}"));
+      if (at === 0 && mid[0]!.trim().startsWith("{personal_line}"))
+        warnings.push("Start with a sentence about who you are before {personal_line}, so the personal line follows on from it.");
+      if (at > mid.findIndex(isAsk) && mid.some(isAsk)) warnings.push("{personal_line} comes after your ask. Move it before the ask, after the sentence about who you are.");
+    }
+    for (const f of flowFlags(body)) if (f.code === "flow_ask") warnings.push(f.message.replace("The ask isn't last", "Your ask isn't last"));
   }
 
   if (subject && !inSubject.unknown.length) {
@@ -197,4 +207,26 @@ export function restoreTemplate(raw: unknown): EmailTemplate | null {
   const r = checkTemplate({ subject: v.subject, subjects: Array.isArray(v.subjects) ? v.subjects.filter((x): x is string => typeof x === "string") : [], body: v.body, fallbacks });
   if (!r.ok) return null;
   return { ...r.template, savedAt: typeof v.savedAt === "string" ? v.savedAt : "" };
+}
+
+const LINE_MARK = "⁣LINE⁣";
+
+/**
+ * The sentence just before and just after {personal_line} in this
+ * contact's filled template (draft quality fixes, 9 Dec 2026), so the AI
+ * can write a line that continues naturally. The greeting counts as
+ * "before" only when nothing else comes first. Null without {personal_line}.
+ */
+export function lineSurroundings(t: Pick<EmailTemplate, "subject" | "body" | "fallbacks">, contact: ContactFields): { before: string; after: string } | null {
+  const filled = fillTemplate(t, contact, LINE_MARK);
+  if (!filled.ok || !filled.body.includes(LINE_MARK)) return null;
+  const [head = "", tail = ""] = filled.body.split(LINE_MARK);
+  const sentences = (s: string) =>
+    s
+      .split(/(?<=[.!?…:])\s+|\n+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const before = sentences(head).at(-1) ?? "";
+  const after = sentences(tail)[0] ?? "";
+  return { before, after };
 }

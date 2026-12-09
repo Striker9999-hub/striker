@@ -10,7 +10,9 @@ import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, OPT_OUT_OFF, optOutSatisfied } f
 import { bodyProblem } from "@/shared/textSafety";
 import { linksInText, PREFERENCE_LIMITS, SHORTENER_IN_TEXT } from "./preferences";
 import { checkSubject, SENDER_MAX_BODY, type SubjectFlag } from "./subjectChecks";
+import { flowFlags } from "./emailFlow";
 import { placeholdersIn, type ContactFields } from "./template";
+import { looksLikePlace } from "./timeZones";
 
 /** D7: the greeting used when the list has no first name. */
 export const NO_NAME_GREETING = "Hello,";
@@ -58,7 +60,7 @@ export function finalBody(text: string, signature: string, optOutLine: string = 
   return present ? withSig : `${withSig}\n\n${line}`;
 }
 
-export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical";
+export type BodyCode = "empty" | "placeholder" | "too_many_links" | "signature_links" | "shortener" | "http_link" | "unsafe_line" | "too_long" | "missing_opt_out" | "wrong_name" | "identical" | "company_place" | "flow_ask" | "flow_line";
 
 /** Flags only AI drafts get (drafting.ts). */
 export type AiCode = "unsupported" | "hiring_claim" | "foreign_link" | "no_connection" | "inferred_fact" | "stale_research" | "familiarity" | "filler" | "self_claim";
@@ -82,6 +84,8 @@ export interface DraftParts {
   companyNames?: readonly (string | null | undefined)[];
   /** The user's opt-out line (Profile); the default when absent. */
   optOutLine?: string;
+  /** The AI personal line in this email, for the order check. */
+  personalLine?: string;
 }
 
 /**
@@ -117,6 +121,9 @@ export function checkDraft(d: DraftParts, knownTerms: readonly string[] = []): E
   if (first && !new RegExp(`(?<![\\p{L}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(greeting)) {
     warn("wrong_name", `The greeting doesn't use ${first}'s name.`);
   }
+  const company = (d.contact.company ?? "").trim();
+  if (company && looksLikePlace(company)) warn("company_place", `“${company}” looks like a city, not a company. Check the Company column in your list; this email may name the wrong company.`);
+  out.push(...flowFlags(text, d.personalLine));
   return out;
 }
 

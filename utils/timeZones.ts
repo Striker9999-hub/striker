@@ -280,3 +280,27 @@ export function zoneLine(window: { days: readonly number[]; start: string; end: 
   const days = localWindowText(window, zone).split(` ${window.start}–`)[0];
   return `${zoneCity(zone)}, ${days} ${shortHour(window.start)}–${shortHour(window.end)}`;
 }
+
+/** Every place name Striker knows: countries, regions (not 2-letter codes), cities, and IANA zone cities. */
+const KNOWN_PLACES: ReadonlySet<string> = (() => {
+  const out = new Set<string>();
+  for (const e of INDEX) {
+    for (const n of e.country.names) if (normalizePlace(n).length > 3) out.add(normalizePlace(n));
+    for (const k of e.regions.keys()) if (k.length > 3) out.add(k);
+    for (const k of e.cities.keys()) out.add(k);
+  }
+  for (const z of ALL_ZONES) if (z.includes("/")) out.add(normalizePlace(zoneCity(z)));
+  for (const a of AMBIGUOUS) out.add(a);
+  return out;
+})();
+
+/**
+ * True when the text is only a place ("London", "Berlin, Germany", "Texas"):
+ * a company cell that looks like a city usually means the columns were
+ * mapped wrong (draft quality fixes, 9 Dec 2026). A name with other words
+ * ("London Stock Exchange", "Berlin Labs") is not a place.
+ */
+export function looksLikePlace(text: string | undefined): boolean {
+  const parts = (text ?? "").split(/[,;|]/).map(normalizePlace).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => KNOWN_PLACES.has(p));
+}

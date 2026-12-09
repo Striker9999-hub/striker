@@ -14,7 +14,7 @@ export const toSend = (b: DraftBatch) => b.drafts.filter((d) => d.state === "dra
 
 export function draftFlags(d: Draft, signature: string, knownTerms: readonly string[] = [], optOutLine?: string): EmailFlag[] {
   const companyNames = companyNamesOf(d);
-  const flags = checkDraft({ subject: d.subject, text: d.text, signature: signatureFor(d, signature), contact: d.fields, companyNames, ...(optOutLine ? { optOutLine } : {}) }, knownTerms);
+  const flags = checkDraft({ subject: d.subject, text: d.text, signature: signatureFor(d, signature), contact: d.fields, companyNames, ...(optOutLine ? { optOutLine } : {}), ...(d.personalLine ? { personalLine: d.personalLine } : {}) }, knownTerms);
   if (d.mode === "ai" && d.ai) flags.push(...aiFlags({ subject: d.subject, text: d.text, ...(d.staleSince ? { staleSince: d.staleSince } : {}), ai: d.ai, companyNames }));
   // Lines from before the About you check: claims about the sender go to review (until the user edits the draft).
   if (d.mode === "template" && d.personalLine && !d.personalLineAbout && !d.edited) {

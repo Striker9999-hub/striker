@@ -14,7 +14,7 @@ import { type Mapping, rememberable, restoreMapping } from "./columnMapping";
 import { type InfoCode, type TimeZoneSource, type ValidContact, type WarningCode } from "./contactRules";
 import { ianaZone } from "./timeZones";
 
-const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start", "location_unclear"];
+const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start", "location_unclear", "company_place"];
 const TEXT_FIELDS = ["firstName", "lastName", "fullName", "company", "title", "website", "profileUrl", "location"] as const;
 const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "country_main", "list_default"];
 const ISSUE_REASONS = ["several_zones", "ambiguous", "unrecognized", "invalid_time_zone"] as const;

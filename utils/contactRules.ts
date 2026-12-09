@@ -10,7 +10,7 @@
 import { formatBody, normalizeBody } from "./bodyFormat";
 export { normalizeBody };
 import { isValidEmail, normalizeEmail } from "@/shared/email";
-import { type ZoneResult, resolveTimeZone, zoneProblemMessage } from "./timeZones";
+import { type ZoneResult, looksLikePlace, resolveTimeZone, zoneProblemMessage } from "./timeZones";
 
 export const CONTACT_FIELDS = [
   "email", "firstName", "lastName", "fullName", "company", "title", "website", "profileUrl",
@@ -37,7 +37,8 @@ export type WarningCode =
   | "shared_mailbox"
   | "domain_mismatch"
   | "formula_start"
-  | "location_unclear";
+  | "location_unclear"
+  | "company_place";
 
 /** Neutral labels: shown, but not warnings (the row counts as ready). */
 export type InfoCode = "personal_address" | "address_extracted";
@@ -267,6 +268,7 @@ export function validateContact(input: ContactInput): RowVerdict {
 
   if (!contact.firstName && !contact.lastName && !contact.fullName) warn("no_name");
   if (!contact.company && !contact.website) warn("no_company");
+  else if (looksLikePlace(contact.company)) warn("company_place");
   if (SHARED_MAILBOXES.has(localPart(email))) warn("shared_mailbox");
   const domain = emailDomain(email);
   if (isPersonalDomain(domain)) contact.info.push("personal_address");
@@ -351,6 +353,8 @@ export function warningMessage(code: WarningCode): string {
       return "A cell starts with = + - or @; it's kept as plain text.";
     case "location_unclear":
       return "The location doesn't settle a time zone, so the list default applies.";
+    case "company_place":
+      return "The company looks like a city or country. Check that the Company column holds company names.";
   }
 }
 

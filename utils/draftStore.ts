@@ -17,6 +17,7 @@ import type { EmailFlag } from "./emailAssembly";
 import { contactFields, type Route, type RoutedContact, type TemplateReason } from "./draftRouting";
 import type { Contact } from "./contacts";
 import type { FactKind, FactLabel } from "./researchSummary";
+import { fixAllCaps } from "./nameCase";
 import { fillTemplate, TEMPLATE_FIELD_LABELS, type ContactFields, type EmailTemplate, type ListField } from "./template";
 import type { ReadyEmail } from "./contactRules";
 import { NO_NAME_GREETING } from "./emailAssembly";
@@ -556,5 +557,5 @@ export function includeAgain(d: Draft, template: EmailTemplate | null): Draft {
 
 /** The signature added to this email: none when its ready-made body already ends with yours (import option). */
 export function signatureFor(d: Pick<Draft, "ready">, signature: string): string {
-  return d.ready?.ownSignature ? "" : signature;
+  return d.ready?.ownSignature ? "" : fixAllCaps(signature);
 }

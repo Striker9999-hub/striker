@@ -10,6 +10,7 @@ import { loadAboutForWriter, loadPreferences, loadSample, loadTemplate } from ".
 import { loadResearch, type CompanyResearch } from "./researchStore";
 import type { RequestCounts, RequestTiming, StopReason } from "./researchSummary";
 import { analyzeSample } from "./sampleEmail";
+import { lineSurroundings } from "./template";
 
 export interface DraftRunResult {
   done: number;
@@ -89,8 +90,14 @@ export async function runPersonalLines(
   const eligible = batch.drafts.filter((d) => wantsLine(d, ctx.records) && (opts.only?.(d) ?? true));
   const template = await loadTemplate();
   if (eligible.length === 0 || !template) return result;
+  const around = new Map<string, { before: string; after: string }>();
+  for (const d of eligible) {
+    const a = lineSurroundings(d.ready && d.templateReason === "ready" ? { subject: d.ready.subject, body: d.ready.body, fallbacks: template.fallbacks } : template, d.fields);
+    if (a) around.set(d.id, a);
+  }
   const out = await draftPersonalLines(key, eligible, ctx, {
     cancelled: opts.cancelled,
+    around,
     onResult: async (id, outcome) => {
       if (!outcome.ok) {
         result.failed++;
