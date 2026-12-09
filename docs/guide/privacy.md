@@ -1,6 +1,6 @@
 # Privacy and your data
 
-Last updated: 9 December 2026.
+Last updated: 10 December 2026.
 
 Striker is a Chrome extension that helps a job seeker write, review and
 send a small number of personal emails from their own Gmail.
@@ -30,9 +30,20 @@ analytics, no telemetry, no copies of your contacts or emails.
   template only.
 - **Company websites:** Striker reads a company's homepage, About and
   careers pages only after you allow that site.
-- **Your Google account:** the sender script in your Sheet sends the emails
-  you approved through your Gmail. The extension itself asks for no Google
-  permissions.
+- **Your Google account:** the sender script in your copy of the Sheet sends
+  the emails you approved through your Gmail. You grant its permissions on
+  Google's own consent screen. Besides Gmail and the Sheet, it can manage
+  its own code and web app deployment through Google's Apps Script API.
+  It uses that only when you run Set up, or click **Update sender** or
+  **Undo update** in Striker, and only on itself. The extension itself asks
+  for no Google permissions.
+- **Between your Sheet and the extension:** the Set up dialog can hand
+  your connection code straight to the extension. Striker asks you to
+  confirm before it saves it. The code never leaves your computer and your
+  Google account.
+- **Sender updates:** the new sender code ships inside the extension. It is
+  sent only to your own sender, only when you click Update, and checked
+  against a fingerprint first.
 
 ## Limited use
 
