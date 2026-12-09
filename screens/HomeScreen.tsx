@@ -13,6 +13,7 @@ import { groupCampaigns, outcomeMap, percent, stats, type Campaign } from "@/uti
 import { campaignStep } from "@/utils/campaignPlan";
 import { isApproved, loadCurrentBatch, type DraftBatch } from "@/utils/draftStore";
 import { isSetupComplete, loadSetupProgress, STEP_IDS, type SetupProgress } from "@/utils/setup";
+import { type FinishChecklist, finishSetupHiddenItem, isFinished, loadFinishChecklist } from "@/utils/finishSetup";
 import { formatWhen } from "@/entrypoints/campaign/CampaignApp";
 
 const STEP_TITLES = { recipients: "Recipients", write: "Write", review: "Review", send: "Send & track" } as const;
@@ -54,14 +55,18 @@ export function HomeScreen() {
         }
       />
       <NextStepCard step={step} />
+      {setupDone && <FinishSetupCard lastTestEmailAt={status?.lastTestEmailAt ?? null} />}
       {!setupDone && progress ? (
         <section className="card" aria-labelledby="setup-h">
           <h2 id="setup-h">Setup</h2>
-          <p className="muted">Connect Striker to a Google Sheet in your own account. About 10–15 minutes.</p>
+          <p className="muted">Connect Striker to a Google Sheet in your own account. Two steps, about 5 minutes.</p>
           <ProgressBar value={progress.completed.length} max={STEP_IDS.length} label="Setup steps done" />
           <p className="muted">
             {progress.completed.length} of {STEP_IDS.length} steps done.
           </p>
+          <a className="btn primary" href={`#${ROUTES.setup}`}>
+            Continue setup
+          </a>
         </section>
       ) : (
         <div className="grid cols-21">
@@ -140,5 +145,48 @@ export function HomeScreen() {
       </section>
       )}
     </main>
+  );
+}
+
+const FINISH_ITEMS: { key: keyof FinishChecklist; label: string }[] = [
+  { key: "you", label: "Your name and signature" },
+  { key: "test", label: "Send yourself a test email" },
+  { key: "ai", label: "AI key, for research and drafts (optional)" },
+];
+
+/** What the wizard left for later, until it's done or hidden. */
+function FinishSetupCard({ lastTestEmailAt }: { lastTestEmailAt: string | null }) {
+  const [list, setList] = useState<FinishChecklist | null>(null);
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => {
+    void loadFinishChecklist({ lastTestEmailAt }).then(setList);
+    void finishSetupHiddenItem.getValue().then(setHidden);
+  }, [lastTestEmailAt]);
+  if (!list || hidden || isFinished(list)) return null;
+  return (
+    <section className="card" aria-labelledby="finish-h">
+      <h2 id="finish-h">Finish setup</h2>
+      <ul className="checklist">
+        {FINISH_ITEMS.map((i) => (
+          <li key={i.key}>
+            {list[i.key] ? <Icon name="check" /> : <span aria-hidden="true">○</span>} {i.label}
+            {list[i.key] && <span className="sr-only"> (done)</span>}
+          </li>
+        ))}
+      </ul>
+      <a className="btn primary" href={`#${ROUTES.finish}`}>
+        Finish setup
+      </a>{" "}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          setHidden(true);
+          void finishSetupHiddenItem.setValue(true);
+        }}
+      >
+        Hide
+      </button>
+    </section>
   );
 }

@@ -13,6 +13,7 @@ import { ROUTES } from "@/utils/appNav";
 import { OptionsApp } from "@/entrypoints/options/OptionsApp";
 import { ContactsApp } from "@/entrypoints/contacts/ContactsApp";
 import { SetupApp } from "@/entrypoints/setup/SetupApp";
+import { FinishSetupScreen } from "@/entrypoints/setup/FinishSetup";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
 import { CampaignsScreen } from "./CampaignsScreen";
 import { CampaignFlow } from "./CampaignFlow";
@@ -48,6 +49,8 @@ export function screenFor(route: string): ReactNode {
       return <SetupApp />;
     case "welcome":
       return <WelcomeScreen />;
+    case "finish":
+      return <FinishSetupScreen />;
     case "sent":
       return <SentScreen />;
     case "replies":

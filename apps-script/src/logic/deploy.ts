@@ -19,6 +19,16 @@ export function classifyApiError(status: number, text: string): DeployProblem {
   return "failed";
 }
 
+/** The user's Apps Script setting that path A needs. */
+export const APPS_SCRIPT_API_SETTING_URL = "https://script.google.com/home/usersettings";
+
+/** 1.17.0: the Set up dialog's "Try again" when it still doesn't work. */
+export const RETRY_HELP: Record<DeployProblem, string> = {
+  not_enabled: "The setting still looks off. Check it's On, wait a minute, then Try again.",
+  blocked: "Google didn't allow Striker to deploy itself. Use a personal Gmail account, or deploy by hand.",
+  failed: "That didn't work just now. Try again in a minute, or deploy by hand.",
+};
+
 export const DEPLOY_HELP: Record<DeployProblem, string> = {
   not_enabled:
     "The Google Apps Script API setting is off. Turn it on at script.google.com/home/usersettings, then run Striker → Set up again. Or deploy by hand below.",

@@ -8,10 +8,14 @@ import { loadSender } from "./connection";
 import { storage } from "wxt/utils/storage";
 
 /**
- * M11 wizard (docs/m11-polish-design.md §2): one step per screen. The
- * welcome page (ROUTES.welcome) comes before it; "done" is the last screen.
+ * The wizard: copy the Sheet, connect it, done. The welcome page
+ * (ROUTES.welcome) comes before it; the AI key, signature and test email
+ * wait on the Finish setup page (ROUTES.finish).
  */
-export const STEP_IDS = ["copy", "api", "connect", "ai", "you", "test", "done"] as const;
+export const STEP_IDS = ["copy", "connect", "done"] as const;
+
+/** Steps of the earlier 7-step wizard, mapped onto these. */
+const OLD_STEPS: Record<string, StepId> = { api: "connect", ai: "done", you: "done", test: "done" };
 
 /** The written setup guide, the same steps with screenshots (docs/setup-guide.md). */
 export const SETUP_GUIDE_URL = "https://striker9999-hub.github.io/striker/setup.html";
@@ -62,6 +66,7 @@ export const startingCapItem = storage.defineItem<StartingCap | null>("local:sta
 export const SUGGESTED_CAP_NEW_ACCOUNT = 10;
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && (STEP_IDS as readonly string[]).includes(v);
+const asStep = (v: unknown): StepId | null => (isStep(v) ? v : typeof v === "string" ? (OLD_STEPS[v] ?? null) : null);
 
 /**
  * Stored progress, repaired if malformed; starts at "copy". Progress saved by
@@ -70,11 +75,16 @@ const isStep = (v: unknown): v is StepId => typeof v === "string" && (STEP_IDS a
 export async function loadSetupProgress(): Promise<SetupProgress> {
   const p = await setupProgressItem.getValue();
   const completedAt = typeof p?.completedAt === "string" ? { completedAt: p.completedAt } : {};
-  if (!p || !isStep(p.step)) return { step: completedAt.completedAt ? "done" : STEP_IDS[0], completed: completedAt.completedAt ? ["done"] : [], ...completedAt };
-  const completed = Array.isArray(p.completed) ? [...new Set(p.completed.filter(isStep))] : [];
+  const step = asStep(p?.step);
+  if (!p || !step) return { step: completedAt.completedAt ? "done" : STEP_IDS[0], completed: completedAt.completedAt ? ["done"] : [], ...completedAt };
+  // Old completed steps: "api" counts as connect; "ai", "you" and "test" are on the Finish setup page now.
+  const mapped = Array.isArray(p.completed) ? (p.completed as unknown[]).map((c) => (c === "api" ? "connect" : c)).filter(isStep) : [];
+  // On an old "ai", "you" or "test" step the sender was connected already.
+  if (!isStep(p.step) && step === "done") mapped.push("copy", "connect");
+  const completed = [...new Set(mapped)];
   const sheet = p.sheet && typeof p.sheet.name === "string" && typeof p.sheet.url === "string" ? { sheet: { name: p.sheet.name, url: p.sheet.url } } : {};
   return {
-    step: p.step,
+    step,
     completed,
     ...(p.manual === true ? { manual: true as const } : {}),
     ...(typeof p.sheetName === "string" ? { sheetName: p.sheetName } : {}),

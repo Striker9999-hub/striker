@@ -569,6 +569,16 @@ published so far: index, quick start, setup, privacy, stopping.
   rename in Google Sheets shows up on the next check. Already connected:
   install opens nothing; the welcome page and wizard say "You're already set
   up" with "Set up another sender".
+- **Simpler setup + sender 1.17.0 (10 Dec 2026):** the wizard is two
+  steps plus done: copy the Sheet, then Connect, shown one instruction and
+  picture at a time (Set up, Google's warning explained just before it,
+  Connect Striker). A handed-over code connects by itself; it asks only
+  when it would replace a connected sender. No Sheet name field (the copy
+  becomes "Striker"). The AI key, signature and test email moved to the
+  Finish setup page (`/finish`), listed on Home until done or hidden. The
+  Apps Script API setting is asked for only when Set up finds it off:
+  sender 1.17.0's dialog shows Open the setting and Try again
+  (`strikerRetryDeploy`), with deploying by hand one click away.
 - **Pending:** deploy 1.15.1, then update to 1.16.0 with the one-click Update; share the template; the run on a fresh Google
   account (real screenshots replace the sketches); then v1.1.0.
 

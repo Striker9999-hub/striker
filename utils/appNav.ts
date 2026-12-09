@@ -14,6 +14,8 @@ export const ROUTES = {
   setup: "/setup",
   /** First install (M11): what Striker sets up, then the wizard. */
   welcome: "/welcome",
+  /** The setup parts that can wait: AI key, signature, test email. */
+  finish: "/finish",
   /** The campaign being prepared (no batch yet, or the current draft batch). */
   current: (step: CampaignStep = "recipients") => `/campaigns/current/${step}`,
   campaign: (id: string, step: CampaignStep = "send") => `/campaigns/${encodeURIComponent(id)}/${step}`,

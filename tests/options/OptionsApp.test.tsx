@@ -358,10 +358,10 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }]);
     render(<OptionsApp />);
     const note = await screen.findByRole("note", { name: "Sender update" });
-    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes, one-click sender updates and naming your Sheet in the setup wizard.");
+    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes, one-click sender updates, naming your Sheet in the setup wizard and help turning on the Google setting Set up needs.");
     // 1.8.0 can't update itself: the steps by hand, no Update button.
     expect(within(note).getByText("Update by hand")).toBeTruthy();
-    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.16.0/);
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.17.0/);
     expect(within(note).queryByRole("button", { name: "Update sender" })).toBeNull();
   });
 

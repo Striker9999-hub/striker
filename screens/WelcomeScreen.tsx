@@ -38,13 +38,12 @@ export function WelcomeScreen() {
   return (
     <main className="wizard">
       <PageHeader title="Welcome to Striker" hint="Personal job-search emails, reviewed by you and sent at a safe pace from your own Gmail." />
-      <Card title="What setup does (about 8 minutes)">
+      <Card title="Setup: two steps, about 5 minutes">
         <ol>
-          <li>You copy the Striker Sheet into your Google Drive. It holds your queue, send log and settings.</li>
-          <li>Its small script deploys itself and connects to this extension. It sends your emails through your Gmail.</li>
-          <li>Optional: a free Gemini key, for company research and drafts.</li>
-          <li>Your name and signature, then a test email to yourself.</li>
+          <li>Copy the Striker Sheet into your Google Drive. It holds your queue, send log and settings.</li>
+          <li>Run Set up in that Sheet and allow access. Its small script then connects to this extension and sends your emails through your Gmail.</li>
         </ol>
+        <p className="muted">Your AI key, signature and a test email can wait: Home lists them afterwards.</p>
         <p>
           Everything stays in <strong>your</strong> Google account and this browser. Striker has no server, and its developer receives nothing.{" "}
           <a href={PRIVACY_URL} target="_blank" rel="noreferrer">

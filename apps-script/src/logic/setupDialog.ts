@@ -3,11 +3,13 @@
  * - "code": the sender is deployed; "Connect Striker" hands the code to the
  *   extension (externally_connectable), with the code to copy as the fallback;
  * - "url": path B, deploy by hand and paste the /exec URL; saving it turns
- *   the view into "code".
+ *   the view into "code". 1.17.0: when the cause is the Apps Script API
+ *   setting, it first offers "Open the setting" and "Try again" (path A
+ *   again, strikerRetryDeploy); deploying by hand stays one click away.
  * Pure: returns the page as a string. Data goes in as JSON, never as markup.
  */
 import { EXTENSION_IDS, HANDOFF_TYPE } from "../../../shared/setupHandoff";
-import { DEPLOY_HELP, type DeployProblem } from "./deploy";
+import { APPS_SCRIPT_API_SETTING_URL, DEPLOY_HELP, type DeployProblem } from "./deploy";
 
 export type SetupDialog =
   | { kind: "code"; code: string; sheetName: string; deployed: boolean }
@@ -31,6 +33,8 @@ input,textarea{font:12px monospace;width:100%;box-sizing:border-box;padding:6px;
 textarea{height:64px;resize:none}
 .row{display:flex;gap:8px;margin:8px 0}
 .hidden{display:none}
+a.button{display:inline-block;text-decoration:none;color:#202124;padding:7px 14px;border-radius:6px;border:1px solid #dadce0}
+button.link{border:0;background:none;color:#1a73e8;padding:0;text-decoration:underline}
 small{color:#5f6368}
 `;
 
@@ -63,7 +67,7 @@ function connect() {
         if (!done && reply && reply.ok) {
           done = true;
           $("connect-status").className = "ok";
-          $("connect-status").textContent = "Sent. Go back to Striker and confirm. You can close this window.";
+          $("connect-status").textContent = "Done. Go back to Striker: it finishes setup by itself. You can close this window.";
         } else miss();
       });
     } catch (e) { miss(); }
@@ -88,7 +92,23 @@ function saveUrl() {
     .withFailureHandler(function () { $("url-status").className = "err"; $("url-status").textContent = "That didn't work. Try again."; })
     .strikerSaveWebAppUrl(url);
 }
+function byHand() {
+  show("api-view", false);
+  show("url-view", true);
+}
+function retry() {
+  $("retry-status").className = "";
+  $("retry-status").textContent = "Trying again…";
+  google.script.run
+    .withSuccessHandler(function (r) {
+      if (r && r.code) codeView(r.code, true);
+      else { $("retry-status").className = "err"; $("retry-status").textContent = (r && r.error) || "That didn't work. Try again in a minute."; }
+    })
+    .withFailureHandler(function () { $("retry-status").className = "err"; $("retry-status").textContent = "That didn't work. Try again in a minute."; })
+    .strikerRetryDeploy();
+}
 if (DATA.code) codeView(DATA.code, DATA.deployed);
+else if (DATA.api) { show("url-view", false); show("api-view", true); }
 `;
 
 export function setupDialogHtml(view: SetupDialog): string {
@@ -98,17 +118,30 @@ export function setupDialogHtml(view: SetupDialog): string {
     sheet: view.sheetName,
     code: view.kind === "code" ? view.code : "",
     deployed: view.kind === "code" && view.deployed,
+    api: view.kind === "url" && view.problem === "not_enabled",
   };
   const problem = view.kind === "url" && view.problem ? DEPLOY_HELP[view.problem] : "";
   return `<!DOCTYPE html><html><head><base target="_top"><style>${STYLE}</style></head><body>
 <div id="code-view" class="hidden">
 <h2 id="deployed" class="ok"></h2>
-<p>Connect it to the Striker extension. Striker asks you to confirm before it saves anything.</p>
+<p>Click Connect Striker. Striker then finishes setup by itself.</p>
 <div class="row"><button class="primary" onclick="connect()">Connect Striker</button></div>
 <p id="connect-status" role="status"></p>
 <div id="copy-box"><small>Or copy this connection code and paste it into Striker. It works like a password: don't share it.</small>
 <textarea id="code" readonly aria-label="Connection code"></textarea>
 <div class="row"><button onclick="copyCode()">Copy the code</button><span id="copy-status" role="status"></span></div></div>
+</div>
+<div id="api-view" class="hidden">
+<h2>One Google setting is off</h2>
+<p>Striker deploys itself through the Google Apps Script API. Switch it on once:</p>
+<ol>
+<li><a class="button" href="${APPS_SCRIPT_API_SETTING_URL}" target="_blank" rel="noopener">Open the setting</a></li>
+<li>Switch <b>Google Apps Script API</b> to On.</li>
+<li>Come back and click Try again. Google can take a minute to notice.</li>
+</ol>
+<div class="row"><button class="primary" onclick="retry()">Try again</button></div>
+<p id="retry-status" role="status"></p>
+<p><small><button class="link" onclick="byHand()">Deploy by hand instead</button></small></p>
 </div>
 <div id="url-view"${view.kind === "code" ? ' class="hidden"' : ""}>
 <h2>Deploy the sender by hand</h2>

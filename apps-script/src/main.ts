@@ -17,6 +17,7 @@ import { tick } from "./scheduler";
 import { getStatus, handleRequest } from "./webapp";
 import { requireAllScopes } from "./auth";
 import { deployWebApp } from "./deploy";
+import { RETRY_HELP } from "./logic/deploy";
 import { type SetupDialog, setupDialogHtml } from "./logic/setupDialog";
 import { ensureSheets, readSettings, writeSettings } from "./sheet";
 import { generateSecret, getSecret, isPaused, pause, resume, wakeNow } from "./state";
@@ -119,6 +120,31 @@ export function strikerSaveWebAppUrl(raw: unknown): { code: string } | { error: 
   try {
     if (getSecret()) return { error: "Striker is already connected. To connect again, use Striker → Generate new secret." };
     writeSettings({ WEBAPP_URL: url });
+    wakeNow();
+    return { code: formatConnectionCode(url, generateSecret()) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 1.17.0: the Set up dialog's "Try again" after the Apps Script API
+ * setting was off: deploys and creates the secret, never rotates one.
+ */
+export function strikerRetryDeploy(): { code: string } | { error: string } {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30_000);
+  try {
+    if (getSecret()) return { error: "Striker is already connected. To connect again, use Striker → Generate new secret." };
+    let url = (readSettings().WEBAPP_URL ?? "").trim();
+    if (url === "") {
+      const deployed = deployWebApp(`Striker sender ${SENDER_VERSION}`);
+      if (!deployed.ok) return { error: RETRY_HELP[deployed.problem] };
+      url = deployed.data.url;
+      writeSettings({ WEBAPP_URL: url });
+    } else if (webAppUrlProblem(url) !== null) {
+      return { error: "The WEBAPP_URL in the Settings tab isn't a web app URL. Clear it, then run Striker → Set up again." };
+    }
     wakeNow();
     return { code: formatConnectionCode(url, generateSecret()) };
   } finally {

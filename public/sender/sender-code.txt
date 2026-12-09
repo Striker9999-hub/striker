@@ -27,6 +27,7 @@ var Striker = (() => {
     strikerNewSecret: () => strikerNewSecret,
     strikerPause: () => strikerPause,
     strikerResume: () => strikerResume,
+    strikerRetryDeploy: () => strikerRetryDeploy,
     strikerSaveWebAppUrl: () => strikerSaveWebAppUrl,
     strikerSetup: () => strikerSetup,
     strikerShowStatus: () => strikerShowStatus,
@@ -1550,6 +1551,12 @@ ${manifest}`;
     if (status === 403 || status === 401) return "blocked";
     return "failed";
   }
+  var APPS_SCRIPT_API_SETTING_URL = "https://script.google.com/home/usersettings";
+  var RETRY_HELP = {
+    not_enabled: "The setting still looks off. Check it's On, wait a minute, then Try again.",
+    blocked: "Google didn't allow Striker to deploy itself. Use a personal Gmail account, or deploy by hand.",
+    failed: "That didn't work just now. Try again in a minute, or deploy by hand."
+  };
   var DEPLOY_HELP = {
     not_enabled: "The Google Apps Script API setting is off. Turn it on at script.google.com/home/usersettings, then run Striker → Set up again. Or deploy by hand below.",
     blocked: "Google didn't allow Striker to deploy itself. Your organisation's Google admin may block this; use a personal Gmail account, or deploy by hand below.",
@@ -1893,7 +1900,7 @@ ${OPT_OUT_LINE}`
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.16.0";
+  var SENDER_VERSION = "1.17.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -2418,6 +2425,8 @@ input,textarea{font:12px monospace;width:100%;box-sizing:border-box;padding:6px;
 textarea{height:64px;resize:none}
 .row{display:flex;gap:8px;margin:8px 0}
 .hidden{display:none}
+a.button{display:inline-block;text-decoration:none;color:#202124;padding:7px 14px;border-radius:6px;border:1px solid #dadce0}
+button.link{border:0;background:none;color:#1a73e8;padding:0;text-decoration:underline}
 small{color:#5f6368}
 `;
   var SCRIPT = `
@@ -2449,7 +2458,7 @@ function connect() {
         if (!done && reply && reply.ok) {
           done = true;
           $("connect-status").className = "ok";
-          $("connect-status").textContent = "Sent. Go back to Striker and confirm. You can close this window.";
+          $("connect-status").textContent = "Done. Go back to Striker: it finishes setup by itself. You can close this window.";
         } else miss();
       });
     } catch (e) { miss(); }
@@ -2474,7 +2483,23 @@ function saveUrl() {
     .withFailureHandler(function () { $("url-status").className = "err"; $("url-status").textContent = "That didn't work. Try again."; })
     .strikerSaveWebAppUrl(url);
 }
+function byHand() {
+  show("api-view", false);
+  show("url-view", true);
+}
+function retry() {
+  $("retry-status").className = "";
+  $("retry-status").textContent = "Trying again…";
+  google.script.run
+    .withSuccessHandler(function (r) {
+      if (r && r.code) codeView(r.code, true);
+      else { $("retry-status").className = "err"; $("retry-status").textContent = (r && r.error) || "That didn't work. Try again in a minute."; }
+    })
+    .withFailureHandler(function () { $("retry-status").className = "err"; $("retry-status").textContent = "That didn't work. Try again in a minute."; })
+    .strikerRetryDeploy();
+}
 if (DATA.code) codeView(DATA.code, DATA.deployed);
+else if (DATA.api) { show("url-view", false); show("api-view", true); }
 `;
   function setupDialogHtml(view2) {
     const data = {
@@ -2482,18 +2507,31 @@ if (DATA.code) codeView(DATA.code, DATA.deployed);
       type: HANDOFF_TYPE,
       sheet: view2.sheetName,
       code: view2.kind === "code" ? view2.code : "",
-      deployed: view2.kind === "code" && view2.deployed
+      deployed: view2.kind === "code" && view2.deployed,
+      api: view2.kind === "url" && view2.problem === "not_enabled"
     };
     const problem = view2.kind === "url" && view2.problem ? DEPLOY_HELP[view2.problem] : "";
     return `<!DOCTYPE html><html><head><base target="_top"><style>${STYLE}</style></head><body>
 <div id="code-view" class="hidden">
 <h2 id="deployed" class="ok"></h2>
-<p>Connect it to the Striker extension. Striker asks you to confirm before it saves anything.</p>
+<p>Click Connect Striker. Striker then finishes setup by itself.</p>
 <div class="row"><button class="primary" onclick="connect()">Connect Striker</button></div>
 <p id="connect-status" role="status"></p>
 <div id="copy-box"><small>Or copy this connection code and paste it into Striker. It works like a password: don't share it.</small>
 <textarea id="code" readonly aria-label="Connection code"></textarea>
 <div class="row"><button onclick="copyCode()">Copy the code</button><span id="copy-status" role="status"></span></div></div>
+</div>
+<div id="api-view" class="hidden">
+<h2>One Google setting is off</h2>
+<p>Striker deploys itself through the Google Apps Script API. Switch it on once:</p>
+<ol>
+<li><a class="button" href="${APPS_SCRIPT_API_SETTING_URL}" target="_blank" rel="noopener">Open the setting</a></li>
+<li>Switch <b>Google Apps Script API</b> to On.</li>
+<li>Come back and click Try again. Google can take a minute to notice.</li>
+</ol>
+<div class="row"><button class="primary" onclick="retry()">Try again</button></div>
+<p id="retry-status" role="status"></p>
+<p><small><button class="link" onclick="byHand()">Deploy by hand instead</button></small></p>
 </div>
 <div id="url-view"${view2.kind === "code" ? ' class="hidden"' : ""}>
 <h2>Deploy the sender by hand</h2>
@@ -2588,6 +2626,26 @@ ${SCRIPT}</script>
       lock.releaseLock();
     }
   }
+  function strikerRetryDeploy() {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(3e4);
+    try {
+      if (getSecret()) return { error: "Striker is already connected. To connect again, use Striker → Generate new secret." };
+      let url = (readSettings().WEBAPP_URL ?? "").trim();
+      if (url === "") {
+        const deployed = deployWebApp(`Striker sender ${SENDER_VERSION}`);
+        if (!deployed.ok) return { error: RETRY_HELP[deployed.problem] };
+        url = deployed.data.url;
+        writeSettings({ WEBAPP_URL: url });
+      } else if (webAppUrlProblem(url) !== null) {
+        return { error: "The WEBAPP_URL in the Settings tab isn't a web app URL. Clear it, then run Striker → Set up again." };
+      }
+      wakeNow();
+      return { code: formatConnectionCode(url, generateSecret()) };
+    } finally {
+      lock.releaseLock();
+    }
+  }
   function strikerNewSecret() {
     const url = webAppUrlOrExplain();
     if (url === null) return;
@@ -2671,3 +2729,4 @@ function strikerNewSecret(e) { return Striker.strikerNewSecret(e); }
 function strikerPause(e) { return Striker.strikerPause(e); }
 function strikerResume(e) { return Striker.strikerResume(e); }
 function strikerSaveWebAppUrl(e) { return Striker.strikerSaveWebAppUrl(e); }
+function strikerRetryDeploy(e) { return Striker.strikerRetryDeploy(e); }

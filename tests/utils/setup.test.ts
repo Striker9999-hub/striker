@@ -27,19 +27,19 @@ describe("setup progress", () => {
   it("starts at copy, saves each step, and repairs a malformed store", async () => {
     let p = await loadSetupProgress();
     expect(p).toEqual({ step: "copy", completed: [] });
-    p = await saveSetupStep(p, "copy", "api");
-    p = await saveSetupStep(p, "api", "connect");
-    p = await saveSetupStep(p, null, "api"); // back
-    expect(await loadSetupProgress()).toEqual({ step: "api", completed: ["copy", "api"] });
+    p = await saveSetupStep(p, "copy", "connect");
+    p = await saveSetupStep(p, "connect", "done");
+    p = await saveSetupStep(p, null, "connect"); // back
+    expect(await loadSetupProgress()).toEqual({ step: "connect", completed: ["copy", "connect"] });
     p = await setManualDeploy(p, true);
-    expect(await loadSetupProgress()).toEqual({ step: "api", completed: ["copy", "api"], manual: true });
+    expect(await loadSetupProgress()).toEqual({ step: "connect", completed: ["copy", "connect"], manual: true });
     await setManualDeploy(p, false);
     expect(await loadSetupProgress()).not.toHaveProperty("manual");
 
     await setupProgressItem.setValue({ step: "nope", completed: ["x"] } as never);
     expect(await loadSetupProgress()).toEqual({ step: "copy", completed: [] });
     await setupProgressItem.setValue({ step: "you", completed: ["copy", "bogus", "copy"] } as never);
-    expect(await loadSetupProgress()).toEqual({ step: "you", completed: ["copy"] });
+    expect(await loadSetupProgress()).toEqual({ step: "done", completed: ["copy", "connect"] });
     // A finished setup from the older 12-step wizard stays finished.
     await setupProgressItem.setValue({ step: "pace", completed: ["welcome"], completedAt: "2026-12-01T00:00:00.000Z" } as never);
     expect(await loadSetupProgress()).toEqual({ step: "done", completed: ["done"], completedAt: "2026-12-01T00:00:00.000Z" });
