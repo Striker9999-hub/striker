@@ -171,7 +171,12 @@ function parseContact(v: unknown): Contact | null {
     if (isString(v.sheet.latestAt)) s.latestAt = v.sheet.latestAt;
     c.sheet = s;
   }
-  if (isRecord(v.ready) && isString(v.ready.subject) && isString(v.ready.body) && v.ready.subject && v.ready.body) c.ready = { subject: v.ready.subject, body: v.ready.body, ...(v.ready.ownSignature === true ? { ownSignature: true as const } : {}) };
+  if (isRecord(v.ready) && isString(v.ready.subject) && isString(v.ready.body) && v.ready.subject && v.ready.body) c.ready = {
+      subject: v.ready.subject,
+      body: v.ready.body,
+      ...(v.ready.ownSignature === true ? { ownSignature: true as const } : {}),
+      ...(isString(v.ready.unformatted) && v.ready.unformatted ? { unformatted: v.ready.unformatted } : {}),
+    };
   else if (v.readyMissing === "subject" || v.readyMissing === "body") c.readyMissing = v.readyMissing;
   if (Array.isArray(v.extra)) {
     const extra = v.extra.filter((e): e is [string, string] => Array.isArray(e) && e.length === 2 && isString(e[0]) && isString(e[1]) && !!e[0] && !!e[1]).slice(0, 10);

@@ -7,6 +7,8 @@
  * Striker never guesses, completes, splits or repairs an address (FR04). A
  * valid format is not proof the mailbox exists.
  */
+import { formatBody, normalizeBody } from "./bodyFormat";
+export { normalizeBody };
 import { isValidEmail, normalizeEmail } from "@/shared/email";
 import { type ZoneResult, resolveTimeZone, zoneProblemMessage } from "./timeZones";
 
@@ -205,17 +207,8 @@ export interface ReadyEmail {
   body: string;
   /** Import option: the body already ends with your signature, so Striker doesn't add it. */
   ownSignature?: true;
-}
-
-/** CRLF/CR → LF, no trailing spaces on a line, at most one blank line in a row, no blank lines at the ends. */
-export function normalizeBody(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((l) => l.replace(/[ \t\u00a0]+$/g, "").replace(/(?<=\S)[ \t]{2,}/g, " "))
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  /** The body as written, when Striker split a one-block body into paragraphs ("Undo formatting"). */
+  unformatted?: string;
 }
 
 /**
@@ -231,6 +224,8 @@ export function readyEmailOf(input: ContactInput): { ready?: ReadyEmail; missing
     if (!subject) subject = head[1]!.replace(/\s+/g, " ").trim();
     body = normalizeBody(body.slice(head[0].length));
   }
+  const formatted = formatBody(body);
+  if (subject && formatted.changed) return { ready: { subject, body: formatted.body, unformatted: body } };
   if (subject && body) return { ready: { subject, body } };
   if (subject) return { missing: "body" };
   if (body) return { missing: "subject" };

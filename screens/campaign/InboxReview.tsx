@@ -18,6 +18,7 @@ import {
   DRAFT_STATE_LABELS,
   editDraft,
   fillMissing,
+  undoFormatting,
   includeAgain,
   refillTemplate,
   researchLater,
@@ -312,6 +313,14 @@ export function InboxReview(p: InboxReviewProps) {
       )}
 
       {blocked && d.state === "drafted" && !editing && <p className="muted small">Approve is off until the red warning in the email is fixed.</p>}
+      {d.state === "drafted" && !editing && !d.edited && d.ready?.unformatted && (
+        <p className="muted small">
+          Striker split your one-block body into paragraphs; no word changed.{" "}
+          <button type="button" className="link" onClick={() => void change((x) => undoFormatting(x, p.template))}>
+            Undo formatting
+          </button>
+        </p>
+      )}
       {d.state === "drafted" && !editing && (
         <p className="test-send">
           <button

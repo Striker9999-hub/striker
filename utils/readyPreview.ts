@@ -20,6 +20,8 @@ export interface FinishedPreview {
   body: string;
   /** The row's email couldn't be filled (e.g. a {company} with no company and no fallback). */
   problem?: string;
+  /** The body was one block and was split into paragraphs (undo per email in Review). */
+  formatted?: true;
 }
 
 export function firstFinishedEmail(
@@ -37,7 +39,7 @@ export function firstFinishedEmail(
     const template = { subject: "", body: "", fallbacks: opts.template?.fallbacks ?? {}, savedAt: "" };
     const d = templateDraft(base, template, "ready");
     if (d.state !== "drafted") return { row: r.row, to: c.emailRaw, subject: ready.subject, body: ready.body, problem: d.note ?? "This email can't be filled in." };
-    return { row: r.row, to: c.emailRaw, subject: d.subject, body: finalBody(d.text, signatureFor(d, opts.signature), opts.optOutLine) };
+    return { row: r.row, to: c.emailRaw, subject: d.subject, body: finalBody(d.text, signatureFor(d, opts.signature), opts.optOutLine), ...(ready.unformatted ? { formatted: true as const } : {}) };
   }
   return null;
 }

@@ -425,6 +425,7 @@ function MapColumns({
                 {finished.body}
               </pre>
               {finished.problem && <p className="warning">{finished.problem}</p>}
+              {finished.formatted && <p className="muted small">Its body was one block: Striker split it into paragraphs without changing a word. You can undo this per email in Review.</p>}
             </>
           ) : (
             <p className="muted">No row has both a subject and a body with these columns yet: rows without them get an email written by Striker.</p>

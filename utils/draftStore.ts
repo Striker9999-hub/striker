@@ -191,7 +191,12 @@ function restoreDraft(raw: unknown): Draft | null {
   if (str(raw.note, 500)) d.note = str(raw.note, 500);
   if (["first_name", "last_name", "company", "job_title"].includes(raw.missing as string)) d.missing = raw.missing as ListField;
   if (raw.hello === true) d.hello = true;
-  if (isRecord(raw.ready) && str(raw.ready.subject, 500) && str(raw.ready.body)) d.ready = { subject: str(raw.ready.subject, 500), body: str(raw.ready.body), ...(raw.ready.ownSignature === true ? { ownSignature: true as const } : {}) };
+  if (isRecord(raw.ready) && str(raw.ready.subject, 500) && str(raw.ready.body)) d.ready = {
+      subject: str(raw.ready.subject, 500),
+      body: str(raw.ready.body),
+      ...(raw.ready.ownSignature === true ? { ownSignature: true as const } : {}),
+      ...(str(raw.ready.unformatted) ? { unformatted: str(raw.ready.unformatted) } : {}),
+    };
   if (raw.readyMissing === "subject" || raw.readyMissing === "body") d.readyMissing = raw.readyMissing;
   if (isRecord(raw.ai)) d.ai = raw.ai as unknown as AiDetails;
   return d;
@@ -446,6 +451,13 @@ export function newBatch(
     return d;
   });
   return { id, campaignId: id, createdAt: now.toISOString(), updatedAt: now.toISOString(), drafts };
+}
+
+/** Review: "Undo formatting": the ready-made body exactly as the file had it (one block), filled again; approval is undone. */
+export function undoFormatting(d: Draft, template: EmailTemplate | null): Draft {
+  if (!d.ready?.unformatted || d.edited || d.state === "queued") return d;
+  const { unformatted, ...ready } = d.ready;
+  return templateDraft({ ...baseOf(d), ready: { ...ready, body: unformatted } }, template, "ready");
 }
 
 /** Replaces one draft in a batch (by id) and saves. */

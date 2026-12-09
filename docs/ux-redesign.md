@@ -638,3 +638,10 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    suggestion. Match columns always shows the first finished email exactly
    as sent (`utils/readyPreview.ts`) and the signature option; Next
    confirms it, and Review approval is still required.
+5. **Auto-format bodies.** A ready-made body with no blank line is split
+   into paragraphs by code (`utils/bodyFormat.ts`): greeting alone,
+   paragraphs of 2–3 sentences (earlier at a topic change), closing alone;
+   line endings and spaces normalised. The words must stay identical, else
+   the body is kept. The original is kept (`ready.unformatted`): the
+   preview says so and Review offers "Undo formatting" per email. No AI is
+   used (code was enough for the break choice).
