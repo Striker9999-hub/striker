@@ -537,6 +537,31 @@ follow-up campaigns and warm weekend notes. Known limits: manual setup,
 replies marked by hand, no automatic follow-ups yet. User guide pages
 published so far: index, quick start, setup, privacy, stopping.
 
+## M11 easy setup + sender 1.15.1 · built 10 Dec 2026 (for v1.1.0)
+
+- **Sender 1.15.1** (1.15.0 was published with class fields Apps Script
+  can't parse; never deployable): Striker → Set up deploys the web app itself through the
+  Apps Script API (path A; three new scopes: `script.projects`,
+  `script.deployments`, `script.external_request`), or its dialog walks
+  through deploying by hand and takes the pasted URL (path B). The dialog's
+  **Connect Striker** hands the code to the extension (externally_connectable,
+  confirmed in the wizard); the code to copy stays. New actions
+  `updateSender` (newer version only, SHA-256 checked, same deployment,
+  old code put back on failure) and `undoSenderUpdate`. Class fields are
+  lowered in build:gas: Apps Script's parser rejects them.
+- **Extension:** welcome page on first install; a 7-step wizard (copy →
+  API setting → Set up in your Sheet → AI key → name, signature, opt-out
+  line → test email → done) with sketched, annotated screens; one-click
+  Update and Undo update in Settings → Your sender; the sender ships inside
+  the extension (`public/sender/`, hash pinned in `utils/senderBundle.ts`).
+  The manifest `key` pins the id `iecakieblnmcemfmpaklblnbmgmpnaij`
+  (left out with `STRIKER_STORE=1`).
+- **Template Sheet:** `19kHTCaqQFpVA2o70Br7hXo5xWlKl5l-k08OujYycPT0` (bound
+  script `1QRC5Wn0frtLRpb235AHBnGhNPCv3_eOiynRWp1i-PZrkPooH58TgsRaU`, holds
+  1.15.1). Push each new sender into it too.
+- **Pending:** deploy 1.15.1; share the template; the run on a fresh Google
+  account (real screenshots replace the sketches); then v1.1.0.
+
 ## Planned: v1.1 and later
 
 Moved to v1.1+ on 9 Dec 2026: **M8** (reply detection and automatic

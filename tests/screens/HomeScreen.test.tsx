@@ -18,7 +18,7 @@ describe("Home (M9 §3)", () => {
   it("shows the setup card until setup is done", async () => {
     render(<HomeScreen />);
     expect(await screen.findByRole("button", { name: "Start setup" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Setup" }).textContent).toContain("0 of 12 steps done.");
+    expect(screen.getByRole("region", { name: "Setup" }).textContent).toContain("0 of 7 steps done.");
     expect(screen.queryByLabelText("Numbers")).toBeNull();
   });
 

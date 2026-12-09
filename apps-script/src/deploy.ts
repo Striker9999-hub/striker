@@ -20,9 +20,10 @@ import * as state from "./state";
 
 type Result<T> = { ok: true; data: T } | { ok: false; problem: DeployProblem };
 
+/** Thrown by call(); no class fields, which Apps Script's parser rejects. */
 class ApiFailure extends Error {
-  constructor(readonly problem: DeployProblem) {
-    super(problem);
+  get problem(): DeployProblem {
+    return this.message as DeployProblem;
   }
 }
 

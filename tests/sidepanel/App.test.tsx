@@ -30,7 +30,7 @@ describe("side panel (M9 U7)", () => {
     expect(await tabs()).toEqual([appUrl("/setup")]);
     expect(screen.queryByRole("region", { name: /Sending/ })).toBeNull();
     cleanup();
-    await saveSetupStep(await loadSetupProgress(), "welcome", "copy");
+    await saveSetupStep(await loadSetupProgress(), "copy", "api");
     render(<App />);
     expect(await screen.findByRole("button", { name: "Finish setup" })).toBeTruthy();
   });

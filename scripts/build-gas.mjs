@@ -38,6 +38,9 @@ export async function buildGas({ write = false } = {}) {
     format: "iife",
     globalName: "Striker",
     target: "es2022", // Apps Script V8
+    // Apps Script's parser rejects class fields ("problem;" in a class body),
+    // although Node runs them: esbuild rewrites them as constructor assignments.
+    supported: { "class-field": false, "class-static-field": false },
     platform: "neutral",
     charset: "utf8",
     footer: { js: footer },
@@ -56,6 +59,13 @@ export async function buildGas({ write = false } = {}) {
     const { writeFile } = await import("node:fs/promises");
     await writeFile(resolve(dist, "Code.js"), code);
     await copyFile(resolve(root, "apps-script/appsscript.json"), resolve(dist, "appsscript.json"));
+    // M11: the same sender ships inside the extension for one-click updates
+    // (data only, run in the user's Apps Script; its SHA-256 is pinned in
+    // utils/senderBundle.ts and checked by tests/utils/senderBundle.test.ts).
+    const shipped = resolve(root, "public/sender");
+    await mkdir(shipped, { recursive: true });
+    await writeFile(resolve(shipped, "sender-code.txt"), code);
+    await copyFile(resolve(root, "apps-script/appsscript.json"), resolve(shipped, "appsscript.json"));
   }
   return code;
 }

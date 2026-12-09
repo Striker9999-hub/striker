@@ -10,6 +10,7 @@ import {
   setUninstallPage,
   UNINSTALL_URL,
   saveSetupStep,
+  setManualDeploy,
   setupProgressItem,
   startingCapItem,
   templateCopyUrl,
@@ -23,18 +24,25 @@ async function openTabs() {
 }
 
 describe("setup progress", () => {
-  it("starts at welcome, saves each step, and repairs a malformed store", async () => {
+  it("starts at copy, saves each step, and repairs a malformed store", async () => {
     let p = await loadSetupProgress();
-    expect(p).toEqual({ step: "welcome", completed: [] });
-    p = await saveSetupStep(p, "welcome", "copy");
-    p = await saveSetupStep(p, "copy", "deploy");
-    p = await saveSetupStep(p, null, "copy"); // back
-    expect(await loadSetupProgress()).toEqual({ step: "copy", completed: ["welcome", "copy"] });
+    expect(p).toEqual({ step: "copy", completed: [] });
+    p = await saveSetupStep(p, "copy", "api");
+    p = await saveSetupStep(p, "api", "connect");
+    p = await saveSetupStep(p, null, "api"); // back
+    expect(await loadSetupProgress()).toEqual({ step: "api", completed: ["copy", "api"] });
+    p = await setManualDeploy(p, true);
+    expect(await loadSetupProgress()).toEqual({ step: "api", completed: ["copy", "api"], manual: true });
+    await setManualDeploy(p, false);
+    expect(await loadSetupProgress()).not.toHaveProperty("manual");
 
     await setupProgressItem.setValue({ step: "nope", completed: ["x"] } as never);
-    expect(await loadSetupProgress()).toEqual({ step: "welcome", completed: [] });
-    await setupProgressItem.setValue({ step: "pace", completed: ["copy", "bogus", "copy"] } as never);
-    expect(await loadSetupProgress()).toEqual({ step: "pace", completed: ["copy"] });
+    expect(await loadSetupProgress()).toEqual({ step: "copy", completed: [] });
+    await setupProgressItem.setValue({ step: "you", completed: ["copy", "bogus", "copy"] } as never);
+    expect(await loadSetupProgress()).toEqual({ step: "you", completed: ["copy"] });
+    // A finished setup from the older 12-step wizard stays finished.
+    await setupProgressItem.setValue({ step: "pace", completed: ["welcome"], completedAt: "2026-12-01T00:00:00.000Z" } as never);
+    expect(await loadSetupProgress()).toEqual({ step: "done", completed: ["done"], completedAt: "2026-12-01T00:00:00.000Z" });
   });
 
   it("marks completion and records the starting cap (NFR07)", async () => {
@@ -56,11 +64,11 @@ describe("setup progress", () => {
 });
 
 describe("onInstalled", () => {
-  it("opens the wizard on first install only", async () => {
+  it("opens the welcome page on first install only", async () => {
     await onInstalled({ reason: "update" });
     expect(await openTabs()).toEqual([]);
     await onInstalled({ reason: "install" });
-    expect(await openTabs()).toEqual([appUrl("/setup")]);
+    expect(await openTabs()).toEqual([appUrl("/welcome")]);
   });
 
   it("doesn't reopen it when setup was already completed", async () => {

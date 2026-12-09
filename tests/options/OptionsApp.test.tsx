@@ -359,8 +359,29 @@ describe("OptionsApp: connection (M3)", () => {
     render(<OptionsApp />);
     const note = await screen.findByRole("note", { name: "Sender update" });
     expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes and one-click sender updates.");
-    expect(within(note).getByText("How to update")).toBeTruthy();
-    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.15.0/);
+    // 1.8.0 can't update itself: the steps by hand, no Update button.
+    expect(within(note).getByText("Update by hand")).toBeTruthy();
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.15.1/);
+    expect(within(note).queryByRole("button", { name: "Update sender" })).toBeNull();
+  });
+
+  it("offers Undo update after a one-click update, after a confirm (M11)", async () => {
+    const user = userEvent.setup();
+    await connected(status({ version: "1.15.1", undoVersion: "1.14.0" }));
+    const t = fakeTransport([
+      { ok: true, data: status({ version: "1.15.1", undoVersion: "1.14.0" }) },
+      { ok: true, data: { restored: "1.14.0" } },
+      { ok: true, data: status({ version: "1.14.0", undoVersion: null }) },
+    ]);
+    render(<OptionsApp />);
+    await screen.findByText("AKfy…cdef");
+    await openSection("Your sender");
+    await user.click(await screen.findByRole("button", { name: "Undo update (back to 1.14.0)" }));
+    const dialog = screen.getByRole("dialog", { name: "Go back to sender 1.14.0?" });
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus"]);
+    await user.click(within(dialog).getByRole("button", { name: "Undo update (back to 1.14.0)" }));
+    expect(await screen.findByText("Back to sender 1.14.0.")).toBeTruthy();
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "undoSenderUpdate", "getStatus"]);
   });
 
   it("disconnects from this browser only, after confirmation", async () => {

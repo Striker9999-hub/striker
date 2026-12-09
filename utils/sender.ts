@@ -28,6 +28,8 @@ import type {
   SyncBouncesResult,
   TestEmailResult,
   UndoSendNowResult,
+  UndoSenderUpdateResult,
+  UpdateSenderResult,
 } from "@/shared/types";
 
 export interface ActionData {
@@ -56,6 +58,9 @@ export interface ActionData {
   // Sender 1.8.0.
   sendNow: SendNowResult;
   undoSendNow: UndoSendNowResult;
+  // Sender 1.15.0 (M11).
+  updateSender: UpdateSenderResult;
+  undoSenderUpdate: UndoSenderUpdateResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -85,6 +90,7 @@ export type SenderErrorKind =
   | "invalid_content"
   | "sending_now"
   | "paused"
+  | "update_refused"
   | "other";
 
 export interface SenderError {
@@ -126,6 +132,9 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   deleteCampaign: 60_000,
   sendNow: 30_000,
   undoSendNow: 30_000,
+  // Several Apps Script API calls (code, version, deployment).
+  updateSender: 120_000,
+  undoSenderUpdate: 120_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -167,6 +176,9 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   // Both repeat safely: marking again keeps the mark (and counts it once); undoing again changes nothing.
   sendNow: [2_000, 5_000],
   undoSendNow: [2_000, 5_000],
+  // Never repeated: the user checks the version and clicks again.
+  updateSender: [],
+  undoSenderUpdate: [],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -205,6 +217,22 @@ const MESSAGES: Record<Exclude<SenderErrorKind, "other" | "timeout">, string> = 
   invalid_content: "Your sender refused this text.",
   sending_now: "One of this campaign's emails is being sent right now. Try again in a few minutes.",
   paused: "Sending is paused. Resume sending first, then use Send now.",
+  update_refused: "Your sender wasn't updated.",
+};
+
+/** 1.15.0 updateSender and undoSenderUpdate refusals, with the fix. Nothing was changed in any of them. */
+export const UPDATE_ERRORS: Record<string, string> = {
+  not_enabled:
+    "Turn on the Google Apps Script API setting (script.google.com/home/usersettings), then click Update again. Or update by hand with the steps below.",
+  blocked: "Google didn't allow the update. Your organisation's Google admin may block this; update by hand with the steps below.",
+  failed: "Google couldn't finish the update, so nothing was changed. Try again in a minute.",
+  no_deployment: "Your sender couldn't find its web app deployment. Update by hand with the steps below.",
+  not_a_sender: "Your Apps Script project doesn't look like a Striker sender (no Code file). Update by hand with the steps below.",
+  hash_mismatch: "The update didn't pass its safety check, so nothing was changed. Reinstall the Striker extension, then try again.",
+  invalid_bundle: "The update didn't pass its safety check, so nothing was changed. Reinstall the Striker extension, then try again.",
+  downgrade: "Your sender is newer than this extension. Update the extension instead.",
+  same_version: "Your sender is already up to date.",
+  nothing_to_undo: "There's no update to undo.",
 };
 
 /** editQueued: the sender's content checks, in words (the same rules as approval). */
@@ -242,6 +270,7 @@ const API_ERRORS: Record<string, SenderErrorKind> = {
   not_uncertain: "not_uncertain",
   sending_now: "sending_now",
   paused: "paused",
+  ...Object.fromEntries(Object.keys(UPDATE_ERRORS).map((c) => [c, "update_refused" as const])),
 };
 
 /** The timeout message names the wait that actually applied. */
@@ -262,6 +291,7 @@ export function senderError(kind: SenderErrorKind, code?: string): SenderError {
     const [c = "", ...rest] = (code ?? "").split(": ");
     return { kind, message: `${MESSAGES.invalid_content} ${CONTENT_ERRORS[c] ?? rest.join(": ") ?? ""}`.trim() };
   }
+  if (kind === "update_refused") return { kind, message: UPDATE_ERRORS[code ?? ""] ?? MESSAGES.update_refused, detail: code ?? "unknown" };
   if (kind === "other") return { kind, message: "Your sender couldn't do this. Refresh the page and try again; if it keeps happening, update your sender.", detail: code ?? "unknown" };
   if (kind === "internal_error") return { kind, message: MESSAGES.internal_error, detail: code ?? "internal_error" };
   if (kind === "unreadable") return { kind, message: MESSAGES.unreadable, checklist: [...UNREADABLE_CHECKLIST] };

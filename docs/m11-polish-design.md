@@ -1,6 +1,9 @@
 # M11 – Easy setup and polish: design
 
-Status: **decided 8 Dec 2026** (answers in §6). The visual pass and the
+Status: **decided 8 Dec 2026** (answers in §6). **Setup, wizard and
+one-click updates built 10 Dec 2026** (sender 1.15.0; see the roadmap). Path
+A needs a third scope the table below missed: `script.external_request`,
+because every `UrlFetchApp` call needs it. The visual pass and the
 must-fix polish are built now (as the "concise, systematic UI" work, see
 `docs/design-system.md`). The wizard, the sender changes and the store
 material wait until after M8 (§7).

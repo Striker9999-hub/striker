@@ -69,6 +69,12 @@ Run all four before committing.
 - Keep reports short: what changed, what to test, anything the user must do.
 - If a task will take long, say so first and suggest a smaller first step.
 
+Sender changes also reach `public/sender/` (build:gas writes it; the
+one-click update ships it) and the pinned `SENDER_BUNDLE_SHA256` in
+`utils/senderBundle.ts`, and should be pushed into the template Sheet's
+script (id in `utils/setup.ts`). Apps Script's parser rejects class fields:
+build:gas lowers them; don't rely on newer syntax without a live push.
+
 A new sender version also updates `LATEST_SENDER_VERSION` and
 `SENDER_CHANGES` in `utils/connection.ts` (what it adds, in plain words, for
 the update banner); `tests/utils/senderUpdate.test.ts` fails until they

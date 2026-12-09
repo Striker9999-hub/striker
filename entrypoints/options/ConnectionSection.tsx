@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Section } from "@/components/Section";
 import { formatDateTime } from "@/utils/dates";
 import { ConnectForm } from "@/components/ConnectForm";
-import { UPDATE_STEPS, UpdateBanner } from "@/components/UpdateBanner";
+import { UPDATE_STEPS } from "@/components/UpdateBanner";
+import { SenderUpdatePanel } from "@/components/SenderUpdatePanel";
 import { senderUpdateReady } from "@/utils/connection";
 import { useConfirm } from "@/components/Dialog";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
@@ -105,7 +106,7 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
           <strong>Update your sender:</strong> it is older than this extension and some things won't work. {UPDATE_STEPS}
         </div>
       )}
-      {!needsUpdate && status && <UpdateBanner version={status.version} steps />}
+      {!needsUpdate && status && <SenderUpdatePanel conn={conn} />}
       {error && <SenderErrorMessage error={error} />}
       <button
         type="button"

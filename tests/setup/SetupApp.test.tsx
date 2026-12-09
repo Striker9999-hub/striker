@@ -4,10 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { SetupApp } from "@/entrypoints/setup/SetupApp";
-import { clampSendSettings } from "@/shared/limits";
+import { WelcomeScreen } from "@/screens/WelcomeScreen";
 import { connectSender, loadSender } from "@/utils/connection";
-import { loadSendSettings } from "@/utils/settings";
-import { loadSetupProgress, saveSetupStep, setupProgressItem, startingCapItem } from "@/utils/setup";
+import { pendingConnectionItem } from "@/utils/handoff";
+import { loadPreferences } from "@/utils/profileStore";
+import { appUrl } from "@/utils/appNav";
+import { APPS_SCRIPT_API_SETTING_URL, loadSetupProgress, setupProgressItem, startingCapItem, templateCopyUrl } from "@/utils/setup";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
 
 beforeEach(() => {
@@ -18,130 +20,140 @@ afterEach(cleanup);
 
 const click = async (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
   user.click(await screen.findByRole("button", { name }));
-/** The step heading's text without its section chevron (▸/▾, aria-hidden). */
 const heading = () =>
   screen
     .getAllByRole("heading", { level: 2 })
-    .map((h) => (h.textContent ?? "").replace(/^[▸▾]/, ""))
+    .map((h) => h.textContent ?? "")
     .find((t) => t.startsWith("Step "))!;
+const openTabs = async () => (await browser.tabs.query({})).map((t) => t.url);
+const handOver = (sheetName = "My Striker Sheet") =>
+  pendingConnectionItem.setValue({ code: CODE, sheetName, receivedAt: new Date().toISOString() });
 
-describe("SetupApp", () => {
-  it("walks from welcome to a received test email and records everything", async () => {
+describe("welcome page (M11)", () => {
+  it("says what setup creates and where, then starts the wizard", async () => {
     const user = userEvent.setup();
-    const sheet = clampSendSettings({ sendWindow: { start: "10:00" } });
-    const t = fakeTransport([
-      { ok: true, data: status({ settings: sheet }) }, // connect
-      { ok: true, data: { settings: clampSendSettings({ dailySends: 10, sendWindow: { start: "10:00" } }) } }, // pace
-      { ok: true, data: { sentAt: "2026-12-03T08:00:00.000Z", to: "g•••@gmail.com" } }, // test email
-    ]);
+    render(<WelcomeScreen />);
+    expect(screen.getByText(/Striker has no server/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Privacy policy" }).getAttribute("href")).toMatch(/github\.io\/striker\/privacy\.html$/);
+    await click(user, "Start setup");
+    expect(await openTabs()).toContain(appUrl("/setup"));
+  });
+});
+
+describe("SetupApp (M11 wizard)", () => {
+  it("path A: copy, the API setting, the code handed over and confirmed, then you and your signature", async () => {
+    const user = userEvent.setup();
     render(<SetupApp />);
-    await click(user, "Start");
-    expect(heading()).toMatch(/Step 2 of 12: Create your Sheet/);
-    expect(screen.getByRole("link", { name: "sheets.new" })).toBeTruthy();
-    expect(screen.getAllByText("Does the Sheet's name matter?")).toHaveLength(2); // the step and the FAQ
-    await click(user, "Done, my Sheet is open");
-    expect(heading()).toMatch(/Step 3 of 12: Add the sender script/);
-    await click(user, "Script saved");
-    expect(heading()).toMatch(/Step 4 of 12: Create the tabs/);
-    expect(screen.getByText(/Installing the extension doesn't create them; only Set up \/ repair does/)).toBeTruthy();
-    expect(screen.getByText(/Google hasn't verified this app/)).toBeTruthy();
-    await click(user, "Tabs created");
-    expect(heading()).toMatch(/Step 5 of 12: Deploy the web app/);
-    await click(user, "Deployed");
-    expect(screen.getByText(/the address of your own sender and ends in/)).toBeTruthy();
+    await screen.findByText("Step 1 of 7: Copy the Striker Sheet");
+    expect(screen.getByRole("button", { name: "I've made my copy" })).toHaveProperty("disabled", true);
+    await click(user, "Make my copy");
+    expect(await openTabs()).toContain(templateCopyUrl());
+    expect(screen.getByRole("img", { name: /click Make a copy/ })).toBeTruthy();
+    await click(user, "I've made my copy");
 
-    const check = screen.getByLabelText(/Check the URL/);
-    await user.type(check, "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/dev");
-    expect(screen.getByText(/the \/dev test URL/)).toBeTruthy();
-    await user.clear(check);
-    await user.type(check, "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec");
-    expect(screen.getByText(/That's a web app URL/)).toBeTruthy();
-    await click(user, "Pasted");
-    await click(user, "I have the code");
+    await screen.findByText("Step 2 of 7: Turn on one Google setting");
+    await click(user, "Open the setting");
+    expect(await openTabs()).toContain(APPS_SCRIPT_API_SETTING_URL);
+    await click(user, "It's on");
 
-    expect(heading()).toMatch(/Connect/);
+    await screen.findByText("Step 3 of 7: Set up in your Sheet");
+    expect(screen.getByText(/Waiting for your Sheet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    const t = fakeTransport([{ ok: true, data: status() }]);
+    await handOver();
+    const card = await screen.findByRole("region", { name: "Connect to the sender in “My Striker Sheet”?" });
+    expect(await loadSender()).toBeNull(); // nothing saved before the confirmation
+    await user.click(within(card).getByRole("button", { name: "Connect" }));
+    await screen.findByText("Step 4 of 7: Connect AI (optional)");
+    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus"]);
+    expect(await loadSender()).not.toBeNull();
+    expect(await pendingConnectionItem.getValue()).toBeNull();
+    expect(await loadSetupProgress()).toMatchObject({ step: "ai", completed: ["copy", "api", "connect"] });
+    expect(screen.getByRole("link", { name: "open Google AI Studio" }).getAttribute("href")).toBe("https://aistudio.google.com/apikey");
+    await click(user, "Next");
+
+    await screen.findByText("Step 5 of 7: You and your signature");
+    await user.type(await screen.findByLabelText("Your name"), "SAM LEE");
+    await user.type(screen.getByLabelText("Signature"), "Sam Lee");
+    await click(user, "Save and continue");
+    await screen.findByText("Step 6 of 7: Send yourself a test email");
+    expect(await loadPreferences()).toMatchObject({ yourName: "Sam Lee", signature: "Sam Lee", optOutLine: expect.any(String) });
+  });
+
+  it("asks for a name and signature before going on", async () => {
+    const user = userEvent.setup();
+    await setupProgressItem.setValue({ step: "you", completed: [] });
+    render(<SetupApp />);
+    await click(user, "Save and continue");
+    expect(await screen.findByText(/Enter your name as recipients should see it/)).toBeTruthy();
+    expect(heading()).toBe("Step 5 of 7: You and your signature");
+  });
+
+  it("Not mine drops a handed-over code without saving it", async () => {
+    const user = userEvent.setup();
+    await handOver("Someone else's Sheet");
+    render(<SetupApp />);
+    await click(user, "Not mine");
+    expect(await pendingConnectionItem.getValue()).toBeNull();
+    expect(await loadSender()).toBeNull();
+    expect(screen.queryByText(/Connect to the sender in/)).toBeNull();
+  });
+
+  it("ignores a handed-over code older than 30 minutes", async () => {
+    await pendingConnectionItem.setValue({ code: CODE, sheetName: "Old", receivedAt: new Date(Date.now() - 31 * 60_000).toISOString() });
+    render(<SetupApp />);
+    await screen.findByText(/Step 1 of 7/);
+    expect(screen.queryByText(/Connect to the sender in/)).toBeNull();
+    expect(await pendingConnectionItem.getValue()).toBeNull();
+  });
+
+  it("path B: skipping the setting shows how to deploy by hand, and the code can be pasted", async () => {
+    const user = userEvent.setup();
+    await setupProgressItem.setValue({ step: "api", completed: ["copy"] });
+    render(<SetupApp />);
+    await click(user, "Skip: I'll deploy the sender by hand");
+    expect(heading()).toBe("Step 3 of 7: Set up in your Sheet");
+    expect(await loadSetupProgress()).toMatchObject({ manual: true });
+    expect(screen.getByText("Deploying by hand")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Who has access Anyone/ })).toBeTruthy();
+    await click(user, "Paste the connection code instead");
+    fakeTransport([{ ok: true, data: status() }]);
     await user.type(screen.getByLabelText("Connection code"), CODE);
     await click(user, "Connect");
-    await screen.findByText("Connected to your sender.");
-    expect(screen.getByText("Europe/London")).toBeTruthy();
-    expect(screen.getByText("On (1 test address)")).toBeTruthy();
-    await click(user, "Next");
-
-    expect(heading()).toMatch(/Sending pace/);
-    expect(screen.getByRole("group", { name: "Your Sheet's pace" }).textContent).toMatch(/set to 40 emails a day/);
-    await user.click(screen.getByLabelText("Yes"));
-    expect(screen.getByLabelText("Emails per day")).toHaveProperty("value", "10");
-    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
-    await click(user, "Change my Sheet from 40 to 10 a day");
-    await screen.findByText(/Saved\. Your sender now uses: 10\/day/);
-    // Only the cap changed: the Sheet's other settings were kept.
-    expect(t.calls[1]!.body).toMatchObject({ action: "pushSettings", payload: { dailySends: 10, sendWindow: { start: "10:00" } } });
-    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: 10 });
-    expect((await loadSendSettings()).dailySends).toBe(10);
-    await click(user, "Next");
-
-    expect(await screen.findByText(/Free-tier privacy notice/)).toBeTruthy();
-    await click(user, "Next (or skip)");
-
-    await click(user, "Send test email");
-    await screen.findByText(/Sent to g•••@gmail\.com/);
-    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
-    await click(user, "It didn't arrive");
-    expect(screen.getByText(/Your Spam folder/)).toBeTruthy();
-    await click(user, "I got it");
-    await click(user, "Next");
-
-    expect(screen.getByText(/only your test addresses receive email/)).toBeTruthy();
-    await click(user, "Finish setup");
-    await screen.findByText("Setup is complete.");
-    const p = await setupProgressItem.getValue();
-    expect(p?.completedAt).toBeTruthy();
-    expect(p?.completed).toEqual(["welcome", "copy", "script", "tabs", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"]);
-    expect(t.calls.map((c) => c.body!.action)).toEqual(["getStatus", "pushSettings", "sendTestEmail"]);
-  }, 30_000);
-
-  it("keeps the Sheet's pace on a new setup without sending anything to it", async () => {
-    const user = userEvent.setup();
-    const sheet = clampSendSettings({ dailySends: 10, sendWindow: { start: "10:00" } });
-    await connectSender({ code: CODE });
-    await saveSetupStep(await loadSetupProgress(), "connect", "pace");
-    const t = fakeTransport([{ ok: true, data: status({ settings: sheet }) }]);
-    render(<SetupApp />);
-    const group = await screen.findByRole("group", { name: "Your Sheet's pace" });
-    expect(group.textContent).toMatch(/set to 10 emails a day/);
-    // Picking "No" suggests 40, but only an explicit change would be sent.
-    await user.click(screen.getByLabelText(/No, I send email/));
-    expect(screen.getByRole("button", { name: "Change my Sheet from 10 to 40 a day" })).toBeTruthy();
-    await click(user, "Keep 10 a day");
-    await screen.findByText(/Saved\. Your sender now uses: 10\/day/);
-    expect(t.calls.map((c) => c.body!.action)).not.toContain("pushSettings");
-    expect((await loadSendSettings()).dailySends).toBe(10);
-    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: 10 });
+    await screen.findByText(/Connected to your sender \(version/);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", false);
   });
 
-  it("resumes at the saved step, and earlier steps stay reachable", async () => {
-    const user = userEvent.setup();
-    let p = await loadSetupProgress();
-    for (const [done, next] of [["welcome", "copy"], ["copy", "deploy"], ["deploy", "url"]] as const) p = await saveSetupStep(p, done, next);
-    render(<SetupApp />);
-    expect((await screen.findAllByRole("heading", { level: 2 }))[0]!.textContent).toMatch(/Step 6 of 12/);
-    expect(screen.getByRole("button", { name: /^11\. Test email/ })).toHaveProperty("disabled", true);
-    await click(user, /^2\. Create your Sheet/);
-    expect(heading()).toMatch(/Step 2 of 12/);
-  });
-
-  it("won't continue past Connect while a scope is missing or the sender is too old", async () => {
+  it("won't continue past Set up while a permission is missing or the sender is too old", async () => {
     await connectSender({ code: CODE });
     for (const reply of [status({ needsAuthorization: true }), { ...status(), version: "1.0.0" }]) {
       cleanup();
       fakeTransport([{ ok: true, data: reply }]);
-      await setupProgressItem.setValue({ step: "connect", completed: ["welcome", "copy", "deploy", "url", "code"] });
+      await setupProgressItem.setValue({ step: "connect", completed: ["copy", "api"] });
       render(<SetupApp />);
-      await screen.findByText("Connected to your sender.");
+      await screen.findByText(/Waiting for your Sheet/);
       expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
     }
-    expect(screen.getByText(/older than this extension/)).toBeTruthy();
+    expect(screen.getByText(/too old for this extension/)).toBeTruthy();
+  });
+
+  it("finishes with the Sheet's pace as the starting cap and points to contacts", async () => {
+    const user = userEvent.setup();
+    fakeTransport([{ ok: true, data: status() }]);
+    await connectSender({ code: CODE });
+    fakeTransport([{ ok: true, data: status() }]);
+    await setupProgressItem.setValue({ step: "done", completed: ["copy", "api", "connect", "ai", "you", "test"] });
+    render(<SetupApp />);
+    await click(user, "Finish setup");
+    await click(user, "Import your contacts");
+    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: status().settings.dailySends });
+    expect((await loadSetupProgress()).completedAt).toBeTruthy();
+  });
+
+  it("keeps a finished older setup finished", async () => {
+    await setupProgressItem.setValue({ step: "pace" as never, completed: ["welcome" as never], completedAt: "2026-12-01T00:00:00.000Z" });
+    render(<SetupApp />);
+    expect(await screen.findByText("Setup is complete.")).toBeTruthy();
   });
 
   it("never retries a test email whose outcome is unclear, and asks to check the inbox", async () => {
@@ -178,27 +190,8 @@ describe("SetupApp", () => {
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", false);
     expect(screen.queryByText(/may still have gone out/)).toBeNull();
     await click(user, "Next");
-    expect(heading()).toMatch(/Step 12 of 12: Done/);
+    expect(heading()).toMatch(/Step 7 of 7: You're ready/);
     expect((await loadSetupProgress()).completed).toContain("test");
-  });
-
-  it("answers the common questions and links the setup guide", async () => {
-    render(<SetupApp />);
-    const faq = await screen.findByRole("region", { name: "Questions" });
-    expect(within(faq).getByText("Does the Sheet's name matter?")).toBeTruthy();
-    expect(within(faq).getByText(/created when you run Striker → Set up \/ repair in the Sheet/)).toBeTruthy();
-    expect(within(faq).getByRole("link", { name: "setup guide" }).getAttribute("href")).toMatch(/docs\/setup-guide\.md$/);
-    expect(screen.getByRole("link", { name: "Setup guide with pictures" })).toBeTruthy();
-  });
-
-  it("jumps from Welcome straight to Connect for users who already have a code", async () => {
-    const user = userEvent.setup();
-    render(<SetupApp />);
-    await click(user, "I already have a connection code");
-    expect(heading()).toMatch(/Step 8 of 12: Connect/);
-    expect(await loadSetupProgress()).toMatchObject({ step: "connect", completed: ["welcome"] });
-    await click(user, "Back");
-    expect(heading()).toMatch(/Step 7 of 12/);
   });
 
   it("accepts a test email Gmail accepted earlier today when the daily test limit is reached", async () => {

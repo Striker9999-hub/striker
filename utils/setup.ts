@@ -6,10 +6,14 @@
 import { openApp, ROUTES } from "./appNav";
 import { storage } from "wxt/utils/storage";
 
-export const STEP_IDS = ["welcome", "copy", "script", "tabs", "deploy", "url", "code", "connect", "pace", "ai", "test", "done"] as const;
+/**
+ * M11 wizard (docs/m11-polish-design.md §2): one step per screen. The
+ * welcome page (ROUTES.welcome) comes before it; "done" is the last screen.
+ */
+export const STEP_IDS = ["copy", "api", "connect", "ai", "you", "test", "done"] as const;
 
 /** The written setup guide, the same steps with screenshots (docs/setup-guide.md). */
-export const SETUP_GUIDE_URL = "https://github.com/Striker9999-hub/striker/blob/main/docs/setup-guide.md";
+export const SETUP_GUIDE_URL = "https://striker9999-hub.github.io/striker/setup.html";
 
 /**
  * Opened by Chrome right after the extension is removed: removing it does
@@ -32,6 +36,8 @@ export type StepId = (typeof STEP_IDS)[number];
 export interface SetupProgress {
   step: StepId;
   completed: StepId[];
+  /** Path B: the user skipped the Apps Script API setting and deploys by hand. */
+  manual?: true;
   /** Set when the user finishes the last step. */
   completedAt?: string;
 }
@@ -50,12 +56,23 @@ export const SUGGESTED_CAP_NEW_ACCOUNT = 10;
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && (STEP_IDS as readonly string[]).includes(v);
 
-/** Stored progress, repaired if malformed; starts at "welcome". */
+/**
+ * Stored progress, repaired if malformed; starts at "copy". Progress saved by
+ * the older 12-step setup keeps only its finish: done stays done.
+ */
 export async function loadSetupProgress(): Promise<SetupProgress> {
   const p = await setupProgressItem.getValue();
-  if (!p || !isStep(p.step)) return { step: "welcome", completed: [] };
+  const completedAt = typeof p?.completedAt === "string" ? { completedAt: p.completedAt } : {};
+  if (!p || !isStep(p.step)) return { step: completedAt.completedAt ? "done" : STEP_IDS[0], completed: completedAt.completedAt ? ["done"] : [], ...completedAt };
   const completed = Array.isArray(p.completed) ? [...new Set(p.completed.filter(isStep))] : [];
-  return { step: p.step, completed, ...(typeof p.completedAt === "string" ? { completedAt: p.completedAt } : {}) };
+  return { step: p.step, completed, ...(p.manual === true ? { manual: true as const } : {}), ...completedAt };
+}
+
+export async function setManualDeploy(progress: SetupProgress, manual: boolean): Promise<SetupProgress> {
+  const { manual: _old, ...rest } = progress;
+  const updated: SetupProgress = manual ? { ...rest, manual: true } : rest;
+  await setupProgressItem.setValue(updated);
+  return updated;
 }
 
 /** Moves to `next`, recording `done` as completed. */
@@ -68,7 +85,7 @@ export async function saveSetupStep(progress: SetupProgress, done: StepId | null
 
 export async function markSetupComplete(progress: SetupProgress, now = new Date()): Promise<SetupProgress> {
   const completed = progress.completed.includes("done") ? progress.completed : [...progress.completed, "done" as const];
-  const updated: SetupProgress = { step: "done", completed, completedAt: now.toISOString() };
+  const updated: SetupProgress = { ...progress, step: "done", completed, completedAt: now.toISOString() };
   await setupProgressItem.setValue(updated);
   return updated;
 }
@@ -83,8 +100,14 @@ export async function recordStartingCap(dailySends: number, now = new Date()): P
   return cap;
 }
 
-/** The template Sheet (its bound script comes with the copy). Owner and releases: decided at the release stage. */
-export const TEMPLATE_SHEET_ID: string = (import.meta.env?.WXT_TEMPLATE_SHEET_ID as string | undefined) ?? "";
+/**
+ * The template Sheet (its bound script, the sender, comes with every copy).
+ * Shared "anyone with the link can view"; the sender is pushed into it with
+ * clasp (script id 1QRC5Wn0frtLRpb235AHBnGhNPCv3_eOiynRWp1i-PZrkPooH58TgsRaU)
+ * at each sender release. WXT_TEMPLATE_SHEET_ID overrides it for test builds.
+ */
+export const TEMPLATE_SHEET_ID: string =
+  (import.meta.env?.WXT_TEMPLATE_SHEET_ID as string | undefined) ?? "19kHTCaqQFpVA2o70Br7hXo5xWlKl5l-k08OujYycPT0";
 
 export function templateCopyUrl(id = TEMPLATE_SHEET_ID): string | null {
   return /^[A-Za-z0-9_-]{25,}$/.test(id) ? `https://docs.google.com/spreadsheets/d/${id}/copy` : null;
@@ -101,9 +124,15 @@ export async function openSetupPage(): Promise<void> {
   await openApp(ROUTES.setup);
 }
 
-/** runtime.onInstalled: open the wizard on first install only (not on updates). */
+/** runtime.onInstalled: the welcome page on first install only (not on updates); it starts the wizard. */
 export async function onInstalled(details: { reason: string }): Promise<void> {
   if (details.reason !== "install") return;
   if (isSetupComplete(await setupProgressItem.getValue())) return;
-  await openSetupPage();
+  await openApp(ROUTES.welcome);
 }
+
+/** The privacy policy on GitHub Pages (docs/guide/privacy.md). */
+export const PRIVACY_URL = "https://striker9999-hub.github.io/striker/privacy.html";
+
+/** The Google setting path A needs (M11 §1.2). */
+export const APPS_SCRIPT_API_SETTING_URL = "https://script.google.com/home/usersettings";
