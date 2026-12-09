@@ -84,10 +84,39 @@ function useAltArrows() {
   }, []);
 }
 
+/**
+ * Mouse Back/Forward buttons (buttons 3 and 4) as a fallback: Chrome doesn't
+ * always pass them to an extension page as navigation. Handled here on
+ * mouseup and cancelled (with their mousedown), so Chrome never goes twice.
+ */
+export function mouseNavigation(e: Pick<MouseEvent, "button" | "defaultPrevented" | "preventDefault">): "back" | "forward" | null {
+  if (e.button !== 3 && e.button !== 4) return null;
+  e.preventDefault();
+  return e.button === 3 ? "back" : "forward";
+}
+
+function useMouseButtons() {
+  useEffect(() => {
+    const down = (e: MouseEvent) => void mouseNavigation(e);
+    const up = (e: MouseEvent) => {
+      const go = mouseNavigation(e);
+      if (go === "back") history.back();
+      else if (go === "forward") history.forward();
+    };
+    window.addEventListener("mousedown", down, true);
+    window.addEventListener("mouseup", up, true);
+    return () => {
+      window.removeEventListener("mousedown", down, true);
+      window.removeEventListener("mouseup", up, true);
+    };
+  }, []);
+}
+
 export function AppShell() {
   const [ask, leaveDialog] = useConfirm();
   const route = useHashRoute(() => ask(LEAVE_QUESTION));
   useAltArrows();
+  useMouseButtons();
   const active = menuFor(route);
   const conn = useSenderConnection();
   return (

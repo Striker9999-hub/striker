@@ -650,3 +650,12 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    `public/ready-emails-template.csv`: Email, First name, Last name,
    Company, Location, Subject, Body; 2 rows with their own subjects and
    quoted multi-line bodies, one using the optional {company}).
+7. **Settings sections.** See design-system.md, `Section`: the whole
+   collapsed row opens it, Save collapses it, Cancel/Escape ask before
+   discarding.
+8. **Mouse Back/Forward.** Every page and campaign step is a history entry
+   (hash routes, `useHashRoute`). As a fallback, AppShell handles mouse
+   buttons 3 and 4 itself on mouseup and cancels them, so Chrome never
+   moves twice. Playwright checks real input events (CDP back/forward
+   buttons, one step each, also between campaign steps) and the fallback
+   alone (DOM events).

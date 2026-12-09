@@ -61,14 +61,52 @@ test("Alt+← and Alt+→ go back and forward", async ({ page, app }) => {
   await expect(heading(page)).toHaveText("Settings");
 });
 
-test("mouse Back and Forward buttons", async ({ page, app }) => {
+test("mouse Back and Forward buttons (real input events) move exactly one step", async ({ page, app }) => {
   await page.goto(app("/home"));
-  await page.getByRole("navigation", { name: "Striker" }).getByRole("link", { name: "Contacts" }).click();
+  const nav = page.getByRole("navigation", { name: "Striker" });
+  await nav.getByRole("link", { name: "Campaigns" }).click();
+  await expect(heading(page)).toHaveText("Campaigns");
+  await nav.getByRole("link", { name: "Contacts" }).click();
   await expect(heading(page)).toHaveText("Contacts");
+  await mouseButton(page, "back");
+  await expect(heading(page)).toHaveText("Campaigns");
+  await page.waitForTimeout(300);
+  await expect(heading(page)).toHaveText("Campaigns");
   await mouseButton(page, "back");
   await expect(heading(page)).toHaveText("Home");
   await mouseButton(page, "forward");
-  await expect(heading(page)).toHaveText("Contacts");
+  await expect(heading(page)).toHaveText("Campaigns");
+  await page.waitForTimeout(300);
+  await expect(heading(page)).toHaveText("Campaigns");
+});
+
+test("mouse buttons 3 and 4 work through the app's own listener (when Chrome doesn't navigate)", async ({ page, app }) => {
+  await page.goto(app("/home"));
+  await page.getByRole("navigation", { name: "Striker" }).getByRole("link", { name: "Settings" }).click();
+  await expect(heading(page)).toHaveText("Settings");
+  // DOM events only: no browser navigation of its own, so only the fallback can move.
+  const press = (button: number) =>
+    page.evaluate((b) => {
+      const down = new MouseEvent("mousedown", { button: b, bubbles: true, cancelable: true });
+      const up = new MouseEvent("mouseup", { button: b, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(down);
+      document.body.dispatchEvent(up);
+      return [down.defaultPrevented, up.defaultPrevented];
+    }, button);
+  expect(await press(3)).toEqual([true, true]);
+  await expect(heading(page)).toHaveText("Home");
+  expect(await press(4)).toEqual([true, true]);
+  await expect(heading(page)).toHaveText("Settings");
+});
+
+test("campaign steps: mouse Back returns to the previous step", async ({ page, app }) => {
+  await page.goto(app("/campaigns/current/review"));
+  await page.getByRole("list", { name: "Campaign steps" }).getByRole("link", { name: /Write/ }).click();
+  await expect.poll(() => hash(page)).toBe("#/campaigns/current/write");
+  await mouseButton(page, "back");
+  await expect.poll(() => hash(page)).toBe("#/campaigns/current/review");
+  await mouseButton(page, "forward");
+  await expect.poll(() => hash(page)).toBe("#/campaigns/current/write");
 });
 
 test("Backspace never navigates", async ({ page, app }) => {
@@ -112,7 +150,8 @@ test("saved edits leave without asking", async ({ page, app }) => {
   const subject = page.getByLabel("Subject template");
   await subject.fill("Saved subject for {company}");
   await page.getByRole("button", { name: "Save template" }).click();
-  await expect(page.getByText("Template saved.")).toBeVisible();
+  // Saved: the section goes back to its one line.
+  await expect(page.getByRole("button", { name: "Email template", expanded: false })).toBeVisible();
   await page.getByRole("navigation", { name: "Striker" }).getByRole("link", { name: "Home" }).click();
   await expect(heading(page)).toHaveText("Home");
   await expect(page.getByRole("dialog")).toHaveCount(0);
