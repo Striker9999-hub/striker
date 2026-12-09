@@ -3,7 +3,7 @@
  * one section per campaign with its emails, then stats.
  */
 import { formatDateTime } from "@/utils/dates";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { Chip, EmptyState, InfoTip, PageHeader, ProgressBar } from "@/components/ui";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
@@ -464,11 +464,46 @@ function RowActions({ item, busy, onItem }: { item: QueueItemView; busy: boolean
   return (
     <>
       {button(actions[0]!)}
-      <details className="menu">
-        <summary aria-label={`More actions: email to ${item.to}`}>⋯</summary>
-        <div className="menu-list">{actions.slice(1).map(button)}</div>
-      </details>
+      <MoreMenu label={`More actions: email to ${item.to}`}>{actions.slice(1).map(button)}</MoreMenu>
     </>
+  );
+}
+
+/**
+ * The row's "⋯" menu: a <details> kept in step with state, so it also
+ * closes on a click outside, on Escape (focus back on ⋯) and after an
+ * action. Opening another row's menu is a click outside this one, so only
+ * one stays open.
+ */
+export function MoreMenu({ label, children }: { label: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+      ref.current?.querySelector("summary")?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <details className="menu" ref={ref} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary aria-label={label}>⋯</summary>
+      {/* The action runs first (its own onClick), then the menu closes. */}
+      <div className="menu-list" onClick={(e) => (e.target as HTMLElement).closest("button") && setOpen(false)}>
+        {children}
+      </div>
+    </details>
   );
 }
 

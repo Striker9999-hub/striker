@@ -429,6 +429,35 @@ describe("Campaign page (M7)", () => {
       expect(within(r).getByRole("button", { name: "Undo Send now: email to now@x.co" }).closest("details")).toBeNull();
     });
 
+    it("the ⋯ menu closes on a click outside, on Escape, when another opens, and after an action", async () => {
+      const rows = [row({ id: "n", to: "now@x.co", status: "queued", sendNowAt: "2026-12-07T09:00:00.000Z" }), row({ id: "m", to: "more@x.co", status: "queued", sendNowAt: "2026-12-07T09:00:00.000Z" })];
+      fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }, { ok: true, data: { added: [] } }, list(rows), { ok: true, data: { ...rows[1], body: "Hi,\n\nText." } }]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await screen.findByText("now@x.co");
+      const summary = (to: string) => screen.getByLabelText(`More actions: email to ${to}`);
+      const isOpen = (to: string) => (summary(to).closest("details") as HTMLDetailsElement).open;
+
+      await user.click(summary("now@x.co"));
+      expect(isOpen("now@x.co")).toBe(true);
+      await user.click(screen.getByRole("heading", { level: 1 }));
+      expect(isOpen("now@x.co")).toBe(false);
+
+      await user.click(summary("now@x.co"));
+      await user.keyboard("{Escape}");
+      expect(isOpen("now@x.co")).toBe(false);
+      expect(document.activeElement).toBe(summary("now@x.co"));
+
+      await user.click(summary("now@x.co"));
+      await user.click(summary("more@x.co"));
+      expect(isOpen("now@x.co")).toBe(false);
+      expect(isOpen("more@x.co")).toBe(true);
+
+      await user.click(screen.getByRole("button", { name: "Edit: email to more@x.co" }));
+      expect(document.querySelectorAll("details.menu[open]")).toHaveLength(0);
+      expect(await screen.findByRole("group", { name: "Edit the email to more@x.co" })).toBeTruthy();
+    });
+
     it("shows Not now with the date they can be contacted again (sender 1.7.0)", async () => {
       await browser.storage.local.set({ notNowCooldownDays: 30 });
       const at = "2026-12-07T09:00:00.000Z";
