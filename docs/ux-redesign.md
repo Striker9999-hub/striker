@@ -706,3 +706,12 @@ file's subject; switch to replies in the same thread when M8 is built.
    facts are read again; anyone who no longer qualifies is left out and
    reported, and nothing is queued if the sender can't be reached. No
    sender change.
+
+### 11.8 Send now progress in Send & track (9 Dec 2026)
+
+While a Send now run goes out, each waiting email reads "Sending now · #3
+of 9, about 15 min left" (the run's ids are kept locally, so sent ones
+still count; one every 5 minutes from the scheduled one). The page checks
+every 15 seconds while a run or a send is under way (else every minute),
+and reloads the list even when getStatus fails (the sender answers "busy"
+while it sends), so sent emails show "Sent" with their time.

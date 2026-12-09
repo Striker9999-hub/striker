@@ -170,11 +170,38 @@ describe("Campaign page (M7)", () => {
       expect(screen.getByText("Resume sending to use Send now.")).toBeTruthy();
     });
 
+    it("while Send now runs: shows each email's place and time left, and sent ones as Sent with their time", async () => {
+      const at = NOW.toISOString();
+      await fakeBrowser.storage.local.set({ sendNowRun: { ids: ["s1", "s2", "s3"], at } });
+      const rows = [
+        row({ id: "s1", to: "one@x.co", status: "sent", sentAt: new Date(NOW.getTime() - 2 * 60_000).toISOString() }),
+        row({ id: "s2", to: "two@x.co", status: "scheduled", sendNowAt: at, scheduledAt: new Date(NOW.getTime() + 3 * 60_000).toISOString() }),
+        row({ id: "s3", to: "three@x.co", status: "queued", sendNowAt: at }),
+      ];
+      open(rows);
+      const line = async (to: string) => (await screen.findByText(to)).closest("tr")!;
+      expect(within(await line("two@x.co")).getByText("Sending now · #2 of 3, about 3 min left").className).toBe("chip blue");
+      expect(within(await line("three@x.co")).getByText("Sending now · #3 of 3, about 8 min left")).toBeTruthy();
+      const sent = await line("one@x.co");
+      expect(within(sent).getByText("Sent").className).toBe("chip green");
+      expect(within(sent).getByText(/\d\d:\d\d/)).toBeTruthy();
+    });
+
+    it("still reloads the emails when the sender is too busy to report its status", async () => {
+      const sentAt = new Date(NOW.getTime() - 60_000).toISOString();
+      // The sender is mid-send: getStatus answers busy twice (one retry), then the list is read on its own.
+      const t = fakeTransport([{ ok: false, error: "busy" }, { ok: false, error: "busy" }, list([row({ id: "s9", to: "nine@x.co", status: "sent", sentAt })])]);
+      render(<CampaignApp />);
+      const r = (await screen.findByText("nine@x.co")).closest("tr")!;
+      expect(within(r).getByText("Sent")).toBeTruthy();
+      expect(t.calls.map((c) => c.body?.action)).toEqual(["getStatus", "getStatus", "listQueue"]);
+    });
+
     it("shows Sending now with Undo, which puts the email back on its schedule", async () => {
       const marked = [WAITING[0]!, row({ id: "a", to: "ana@x.co", sendNowAt: NOW.toISOString() })];
       const t = open(marked);
       const user = userEvent.setup();
-      expect(await screen.findByText("Sending now")).toBeTruthy();
+      expect(await screen.findByText("Sending now · #1 of 1, about 1 min left")).toBeTruthy();
       t.replies.push({ ok: true, data: { undone: ["a"], notPending: [], items: [] } }, { ok: true, data: S18 }, list([WAITING[0]!, WAITING[1]!]));
       await user.click(screen.getByRole("button", { name: "Undo Send now: email to ana@x.co" }));
       expect(await screen.findByText("The email to ana@x.co is back on its normal schedule.")).toBeTruthy();
@@ -445,7 +472,7 @@ describe("Campaign page (M7)", () => {
       fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }, { ok: true, data: { added: [] } }, list([row({ id: "n", to: "now@x.co", status: "queued", sendNowAt: "2026-12-07T09:00:00.000Z" })])]);
       render(<CampaignApp />);
       const r = (await screen.findByText("now@x.co")).closest("tr")!;
-      expect(within(r).getByText("Sending now").className).toBe("chip blue");
+      expect(within(r).getByText(/^Sending now · #1 of 1, about \d+ min left$/).className).toBe("chip blue");
       const menu = within(r).getByLabelText("More actions: email to now@x.co").closest("details")!;
       expect(within(menu).getByRole("button", { name: "Edit: email to now@x.co" })).toBeTruthy();
       expect(within(menu).getByRole("button", { name: "Remove: email to now@x.co" })).toBeTruthy();

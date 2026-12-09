@@ -19,6 +19,8 @@ export const CAMPAIGN_SENDER_VERSION = "1.4.0";
 export const DELETE_SENDER_VERSION = "1.6.0";
 /** C13: status refresh while a Striker page is visible. */
 export const REFRESH_MS = 60_000;
+/** While a Send now run or a send is under way (9 Dec 2026). */
+export const LIVE_REFRESH_MS = 15_000;
 
 /** Opens Campaigns in the Striker app (M9). */
 export async function openCampaignPage(): Promise<void> {

@@ -18,6 +18,7 @@ import {
   outcomeMap,
   percent,
   stats,
+  LIVE_REFRESH_MS,
   REFRESH_MS,
   canResume,
   deleteCampaign,
@@ -49,7 +50,21 @@ import { NEEDS_LATEST_SENDER } from "@/components/UpdateBanner";
 import { SendingHeading, SendingView, useResumeCheck } from "@/components/HomeCards";
 import { SendNowDialog } from "@/components/SendNowDialog";
 import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
-import { type SendNowEstimate, SEND_NOW_SENDER_VERSION, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
+import {
+  type SendNowEstimate,
+  type SendNowPosition,
+  type SendNowRun,
+  SEND_NOW_SENDER_VERSION,
+  estimateSendNow,
+  isPendingItem,
+  isSendingNow,
+  loadSendNowRun,
+  rememberSendNow,
+  sendNowLabel,
+  sendNowProgress,
+  sentNowMessage,
+  supportsSendNow,
+} from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
 import { OPT_OUT_OFF, optOutSatisfied } from "@/shared/optout";
 import { OPT_OUT_OFF_NOTE } from "@/utils/preferences";
@@ -118,6 +133,11 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   /** Emails ticked for Send now (1.8.0). */
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [sendingNow, setSendingNow] = useState<{ estimate: SendNowEstimate; now: Date } | null>(null);
+  /** The latest Send now run, so "#3 of 9" counts the ones already sent. */
+  const [run, setRun] = useState<SendNowRun | null>(null);
+  useEffect(() => {
+    void loadSendNowRun().then(setRun);
+  }, []);
 
   const showStatus = (s: SenderStatus) => {
     setStatus(s);
@@ -138,6 +158,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       const r = await senderCall("getStatus");
       if (!r.ok) {
         setError(r.error);
+        // The list is its own call: sent emails still show as sent when the status can't be read.
+        await loadList();
         return;
       }
       setError(null);
@@ -153,9 +175,12 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
   useEffect(() => {
     void refresh(true);
   }, [refresh]);
+  // While a Send now run or a send is under way, check every 15 seconds so each email shows "Sent" soon after it goes.
+  const live = !!data?.items.some((i) => isSendingNow(i) || i.status === "sending");
   useVisibleInterval(() => {
     if (!acting) void refresh();
-  }, REFRESH_MS);
+  }, live ? LIVE_REFRESH_MS : REFRESH_MS);
+  const progress = data ? sendNowProgress(data.items, run, new Date()) : new Map<string, SendNowPosition>();
 
   const control = async (action: "pause" | "resume") => {
     if (action === "resume" && !(await resumeOk(status))) return;
@@ -288,6 +313,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       setSendingNow(null);
       if (r.ok) {
         setSelected(new Set());
+        if (data) setRun(await rememberSendNow(r.data.marked, data.items));
         setMessage(sentNowMessage(r.data.marked.length, r.data.overCap.length, r.data.notPending.length));
       }
       return r.ok ? { ok: true } : r;
@@ -390,6 +416,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onItem={onItem}
           onCancel={() => void onCancel(c)}
           notNowLabel={notNowLabel}
+          progress={progress}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
           {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : status ? { sendNowNeedsUpdate: true } : {})}
           renderPanel={renderPanel}
@@ -521,6 +548,8 @@ function CampaignSection(props: {
   onDelete?: () => void;
   /** "Not now — can contact again on …" for an address, or null. */
   notNowLabel: (to: string) => string | null;
+  /** Where each Send now email stands ("#3 of 9, about 15 min left"). */
+  progress: ReadonlyMap<string, SendNowPosition>;
   /** Present when the sender has Send now (1.8.0). */
   sendNow?: {
     selected: ReadonlySet<string>;
@@ -648,7 +677,7 @@ function CampaignSection(props: {
                 <td>{item.subject}</td>
                 <td>
                   <span className="hstack" style={{ gap: 4 }}>
-                    <Chip tone={statusTone(item)}>{statusLabel(item)}</Chip>
+                    <Chip tone={statusTone(item)}>{props.progress.has(item.id) ? sendNowLabel(props.progress.get(item.id)!) : statusLabel(item)}</Chip>
                     {[...(props.outcomes.get(item.to.trim().toLowerCase()) ?? [])].map((o) => (
                       <Chip key={o} tone={o === "opted_out" || o === "bounced" ? "red" : o === "not_now" ? "gray" : "green"}>
                         {(o === "not_now" && props.notNowLabel(item.to)) || OUTCOME_LABELS[o]}

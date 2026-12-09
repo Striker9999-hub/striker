@@ -131,3 +131,67 @@ export function sentNowMessage(marked: number, overCap: number, notPending: numb
   if (notPending) parts.push(`${notPending} ${notPending === 1 ? "wasn't" : "weren't"} waiting any more.`);
   return parts.join(" ");
 }
+
+// ---------------------------------------------------------------------------
+// Progress while a Send now run goes out (9 Dec 2026).
+
+/** The emails of the latest Send now, kept so "#3 of 9" still counts the ones already sent. */
+export interface SendNowRun {
+  ids: string[];
+  at: string;
+}
+
+const runItem = storage.defineItem<SendNowRun | null>("local:sendNowRun", { fallback: null });
+
+export async function loadSendNowRun(): Promise<SendNowRun | null> {
+  const r = await runItem.getValue();
+  return r && Array.isArray(r.ids) && typeof r.at === "string" ? r : null;
+}
+
+/**
+ * Remembers a Send now: the ids just marked, plus the ones of the run still
+ * going (a second Send now during a run extends it). A finished run starts over.
+ */
+export async function rememberSendNow(marked: readonly string[], items: readonly QueueItemView[], now = new Date()): Promise<SendNowRun | null> {
+  if (marked.length === 0) return loadSendNowRun();
+  const old = await loadSendNowRun();
+  const live = old && sendNowProgress(items, old, now).size > 0 ? old.ids : [];
+  const run = { ids: [...new Set([...live, ...marked])], at: now.toISOString() };
+  await runItem.setValue(run);
+  return run;
+}
+
+export interface SendNowPosition {
+  /** This email's place in the run, counting the ones already sent. */
+  position: number;
+  total: number;
+  /** About how many minutes until it goes (at least 1). */
+  minutes: number;
+}
+
+/**
+ * Where each Send now email stands: the one going or scheduled first, then
+ * the others in the Sheet's order, one every 5 minutes. Emails of the run
+ * already sent count towards the place; failed or removed ones don't.
+ */
+export function sendNowProgress(items: readonly QueueItemView[], run: SendNowRun | null, now: Date): Map<string, SendNowPosition> {
+  const inRun = new Set(run?.ids ?? []);
+  const going = items.filter((i) => isSendingNow(i) || (i.status === "sending" && inRun.has(i.id)));
+  const rank = (i: QueueItemView) => (i.status === "sending" ? 0 : i.status === "scheduled" ? 1 : 2);
+  const order = going.map((item, n) => ({ item, n })).sort((a, b) => rank(a.item) - rank(b.item) || a.n - b.n).map((x) => x.item);
+  const sent = items.filter((i) => inRun.has(i.id) && i.status === "sent").length;
+  const total = sent + order.length;
+  const out = new Map<string, SendNowPosition>();
+  const first = order[0];
+  let ms = !first ? 0 : first.status === "sending" ? 0 : first.status === "scheduled" && first.scheduledAt ? Math.max(0, Date.parse(first.scheduledAt) - now.getTime()) : MINUTE_MS;
+  order.forEach((item, i) => {
+    if (i > 0) ms += GAP_MS;
+    out.set(item.id, { position: sent + i + 1, total, minutes: Math.max(1, Math.ceil(ms / MINUTE_MS)) });
+  });
+  return out;
+}
+
+/** "Sending now · #3 of 9, about 15 min left". */
+export function sendNowLabel(p: SendNowPosition): string {
+  return `Sending now · #${p.position} of ${p.total}, about ${p.minutes} min left`;
+}
