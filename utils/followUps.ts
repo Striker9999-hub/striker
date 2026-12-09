@@ -57,6 +57,10 @@ export function addBusinessDays(from: Date, days: number): Date {
 export interface FollowUpFact {
   /** The earliest sent email to this address. */
   firstSentAt?: string;
+  /** The latest sent email to this address (weekend notes wait from it). */
+  lastSentAt?: string;
+  /** Rows still waiting or that may have gone out (queued, scheduled, sending, uncertain). */
+  pending?: number;
   /** Rows that went out or still may (sent, uncertain, queued, scheduled, sending). */
   rows: number;
   outcomes: Outcome[];
@@ -67,7 +71,7 @@ export interface FollowUpFacts {
   byEmail: Record<string, FollowUpFact>;
 }
 
-export type FollowUpReason = "not_checked" | "not_emailed" | "too_soon" | "replied" | "opted_out" | "bounced" | "not_now" | "followed_up";
+export type FollowUpReason = "not_checked" | "not_emailed" | "too_soon" | "replied" | "opted_out" | "bounced" | "not_now" | "followed_up" | "max_emails" | "pending";
 
 export type FollowUpVerdict = { ok: true; firstSentAt: string } | { ok: false; reason: FollowUpReason; from?: string };
 
@@ -81,7 +85,9 @@ export function factsFromQueue(r: ListQueueResult, now: Date): FollowUpFacts {
     if (!LIVE.has(item.status)) continue;
     const f = fact(normalizeEmail(item.to));
     f.rows++;
+    if (item.status !== "sent") f.pending = (f.pending ?? 0) + 1;
     if (item.status === "sent" && item.sentAt && (!f.firstSentAt || item.sentAt < f.firstSentAt)) f.firstSentAt = item.sentAt;
+    if (item.status === "sent" && item.sentAt && (!f.lastSentAt || item.sentAt > f.lastSentAt)) f.lastSentAt = item.sentAt;
   }
   for (const o of r.outcomes) if (o.outcomes.length) fact(normalizeEmail(o.to)).outcomes = [...o.outcomes];
   return { checkedAt: now.toISOString(), byEmail };
@@ -101,6 +107,34 @@ export function followUpVerdict(facts: FollowUpFacts | null, email: string, now:
   const from = addBusinessDays(new Date(f.firstSentAt), clampFollowUpDays(days));
   if (now < from) return { ok: false, reason: "too_soon", from: from.toISOString() };
   return { ok: true, firstSentAt: f.firstSentAt };
+}
+
+/** At most this many emails per person in total (first email, follow-up, weekend note; 9 Dec 2026). */
+export const MAX_EMAILS_PER_PERSON = 3;
+/** Weekend notes wait at least this many business days after the person's last email. */
+export const WEEKEND_NOTE_MIN_BUSINESS_DAYS = 2;
+
+/**
+ * Warm weekend notes (9 Dec 2026, sender 1.14.0): to someone already
+ * emailed, at least 2 business days after their last email, with nothing
+ * else waiting for them, and never a 4th email. The sender sends it only
+ * Sat/Sun 10:00–16:00 in their time zone; a weekend that passes unsent
+ * waits for the next one.
+ */
+export function weekendNoteVerdict(facts: FollowUpFacts | null, email: string, now: Date): { ok: true; lastSentAt: string } | { ok: false; reason: FollowUpReason; from?: string } {
+  if (!facts) return { ok: false, reason: "not_checked" };
+  const f = facts.byEmail[normalizeEmail(email)];
+  const has = (o: Outcome) => !!f?.outcomes.includes(o);
+  if (has("bounced")) return { ok: false, reason: "bounced" };
+  if (has("opted_out")) return { ok: false, reason: "opted_out" };
+  if (has("replied") || has("positive") || has("interview")) return { ok: false, reason: "replied" };
+  if (has("not_now")) return { ok: false, reason: "not_now" };
+  if (!f?.lastSentAt) return { ok: false, reason: "not_emailed" };
+  if (f.rows >= MAX_EMAILS_PER_PERSON) return { ok: false, reason: "max_emails" };
+  if (f.pending) return { ok: false, reason: "pending" };
+  const from = addBusinessDays(new Date(f.lastSentAt), WEEKEND_NOTE_MIN_BUSINESS_DAYS);
+  if (now < from) return { ok: false, reason: "too_soon", from: from.toISOString() };
+  return { ok: true, lastSentAt: f.lastSentAt };
 }
 
 export async function loadFollowUpFacts(): Promise<FollowUpFacts | null> {

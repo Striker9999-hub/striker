@@ -453,7 +453,7 @@ function sendNow(payload: unknown, now: Date): ApiResponse<SendNowResult> {
     items.push(view(row, now, timeZone));
   }
   console.log(`send now: ${plan.mark.length} marked, ${plan.overCap.length} over the cap, ${plan.notPending.length} not waiting`);
-  return { ok: true, data: { marked: plan.mark.map((i) => rows[i].id), overCap: plan.overCap, notPending: plan.notPending, items } };
+  return { ok: true, data: { marked: plan.mark.map((i) => rows[i].id), overCap: plan.overCap, notPending: plan.notPending, weekendOnly: plan.weekendOnly, items } };
 }
 
 /** 1.8.0: Undo for emails not sent yet: back to the normal schedule. */

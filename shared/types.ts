@@ -45,6 +45,8 @@ export interface QueueItemInput {
   fromName?: string;
   /** Since 1.7.0: the user's opt-out line in this body; older senders ignore it (then a built-in line is needed). */
   optOutLine?: string;
+  /** Since 1.14.0: "weekend" = a warm weekend note. Older senders would ignore it, so the extension never sends one to them. */
+  window?: string;
 }
 
 export interface AddToQueuePayload {
@@ -231,6 +233,8 @@ export interface QueueItemView {
    * applies (pending, and marked today in the Sheet's time zone); "" otherwise.
    */
   sendNowAt?: string;
+  /** 1.14.0: "weekend" for a warm weekend note (Sat/Sun 10:00–16:00 only). */
+  window?: string;
 }
 
 /** getQueueItem: one row with its body. */
@@ -342,6 +346,8 @@ export interface SendNowResult {
   overCap: string[];
   /** Ids that aren't waiting any more (sent, skipped, sending) or unknown. */
   notPending: string[];
+  /** 1.14.0: weekend notes, which go only Sat/Sun 10:00–16:00 (older senders omit it). */
+  weekendOnly?: string[];
   /** The changed rows. */
   items: QueueItemView[];
 }

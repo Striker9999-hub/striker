@@ -1,4 +1,4 @@
-import { isValidTimeZone } from "../../../shared/limits";
+import { isValidTimeZone, WEEKEND_NOTE } from "../../../shared/limits";
 import { cleanOptOutLine, OPT_OUT_OFF, optOutLineProblem, optOutSatisfied } from "../../../shared/optout";
 import { cleanFromName } from "../../../shared/fromName";
 import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
@@ -69,6 +69,7 @@ export function buildQueueRows(
     const body = (item as Validated).body;
     const optOutLine = item.optOutLine === OPT_OUT_OFF ? OPT_OUT_OFF : cleanOptOutLine(item.optOutLine);
     const excluded = isExcluded(to, exclusions);
+    const window = item.window === WEEKEND_NOTE ? WEEKEND_NOTE : "";
     rows.push({
       id,
       campaignId: (item as Validated).campaignId,
@@ -84,10 +85,11 @@ export function buildQueueRows(
       scheduledAt: "",
       sentAt: "",
       updatedAt: nowIso,
-      contentHash: contentHash(subject, body, digest, optOutLine),
+      contentHash: contentHash(subject, body, digest, optOutLine, window),
       fromName: cleanFromName((item as Validated).fromName),
       optOutLine,
       sendNowAt: "",
+      window,
     });
     result.added++;
   }
@@ -111,6 +113,7 @@ export interface ItemProblem {
 function itemProblem(item: Record<string, unknown>): ItemProblem | null {
   if (!isId(item.campaignId)) return { code: "invalid_campaign_id" };
   if (!isValidEmail(item.to)) return { code: "invalid_recipient" };
+  if (item.window !== undefined && item.window !== "" && item.window !== WEEKEND_NOTE) return { code: "invalid_window" };
   return contentProblem(item);
 }
 

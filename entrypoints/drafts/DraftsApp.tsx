@@ -256,7 +256,7 @@ function SetupNotices({ data }: { data: Data }) {
 
 function routeText(c: RoutedContact): string {
   if (c.route.kind === "ai") return c.route.staleSince ? "AI draft (research is over 30 days old)" : "AI draft";
-  if (c.route.kind === "template") return c.followUp ? "Your ready-made follow-up" : TEMPLATE_REASON_LABELS[c.route.reason];
+  if (c.route.kind === "template") return c.weekendNote ? "Your ready-made weekend note" : c.followUp ? "Your ready-made follow-up" : TEMPLATE_REASON_LABELS[c.route.reason];
   return leftOutLabel(c.route);
 }
 

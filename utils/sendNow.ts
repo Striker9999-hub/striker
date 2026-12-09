@@ -4,7 +4,7 @@
  * minimum gap, every check); these are the same rules, estimated here so
  * the dialog can say how many go, when, and who gets one at an odd hour.
  */
-import { MIN_GAP_MINUTES, isValidTimeZone } from "@/shared/limits";
+import { MIN_GAP_MINUTES, WEEKEND_NOTE, isValidTimeZone } from "@/shared/limits";
 import type { QueueItemView, SenderStatus } from "@/shared/types";
 import { isSenderVersionSupported } from "./connection";
 
@@ -76,7 +76,8 @@ export function estimateSendNow(
   status: Pick<SenderStatus, "sentToday" | "dailyCap" | "window" | "sheetTimeZone">,
   now: Date,
 ): SendNowEstimate {
-  const chosen = all.filter((i) => selected.has(i.id) && isPendingItem(i));
+  // Weekend notes (sender 1.14.0) never go by Send now.
+  const chosen = all.filter((i) => selected.has(i.id) && isPendingItem(i) && i.window !== WEEKEND_NOTE);
   const markedElsewhere = all.filter((i) => !selected.has(i.id) && isSendingNow(i)).length;
   const room = Math.max(0, status.dailyCap - status.sentToday - markedElsewhere);
   const send = chosen.slice(0, room);
@@ -123,12 +124,13 @@ export function overCapText(overCap: number, sending: number): string | null {
 }
 
 /** What happened, in words. */
-export function sentNowMessage(marked: number, overCap: number, notPending: number): string {
+export function sentNowMessage(marked: number, overCap: number, notPending: number, weekendOnly = 0): string {
   const parts: string[] = [];
   if (marked) parts.push(marked === 1 ? "1 email goes out now." : `${marked} emails go out now, one every ${MIN_GAP_MINUTES} minutes.`);
   else parts.push("No email was moved to Send now.");
   if (overCap) parts.push(`${overCap} stay${overCap === 1 ? "s" : ""} on the normal schedule (today's sending limit).`);
   if (notPending) parts.push(`${notPending} ${notPending === 1 ? "wasn't" : "weren't"} waiting any more.`);
+  if (weekendOnly) parts.push(`${weekendOnly} ${weekendOnly === 1 ? "is a weekend note: it goes" : "are weekend notes: they go"} only Saturday or Sunday, 10:00–16:00 their time.`);
   return parts.join(" ");
 }
 

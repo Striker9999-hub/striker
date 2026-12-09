@@ -44,7 +44,7 @@ export function editRow(row: QueueRow, payload: { subject?: unknown; body?: unkn
   const body = payload.body as string;
   const nowIso = now.toISOString();
   return {
-    row: { ...row, subject, body, optOutLine, contentHash: contentHash(subject, body, digest, optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+    row: { ...row, subject, body, optOutLine, contentHash: contentHash(subject, body, digest, optOutLine, row.window), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
     log: { status: "queued", code: "edited" },
   };
 }

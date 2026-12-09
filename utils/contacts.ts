@@ -68,6 +68,8 @@ export interface ContactList {
   readyMade?: { count: number; ownSignature?: true };
   /** Imported as follow-ups to people already emailed (utils/followUps.ts): sent at least 2 business days (setting) after their first email. */
   followUp?: true;
+  /** Imported as warm weekend notes (sender 1.14.0): sent only Sat/Sun 10:00–16:00 in the recipient's zone. */
+  weekendNote?: true;
 }
 
 /** One entry per address (the first in list order): a person in two lists gets one email. */
@@ -131,6 +133,7 @@ function parseList(v: unknown): ContactList | null {
     ...(v.leftOut === true ? { leftOut: true as const } : {}),
     ...(isRecord(v.readyMade) && num(v.readyMade.count) > 0 ? { readyMade: { count: num(v.readyMade.count), ...(v.readyMade.ownSignature === true ? { ownSignature: true as const } : {}) } } : {}),
     ...(v.followUp === true ? { followUp: true as const } : {}),
+    ...(v.weekendNote === true ? { weekendNote: true as const } : {}),
   };
 }
 
@@ -224,6 +227,8 @@ export interface NewList {
   ownSignature?: boolean;
   /** Import option: these ready-made emails are follow-ups to people already emailed. */
   followUp?: boolean;
+  /** Import option: these ready-made emails are warm weekend notes (handled like follow-ups when importing). */
+  weekendNote?: boolean;
 }
 
 /**
@@ -300,12 +305,13 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
     const { row, ...given } = c;
     const data: ValidContact = given.ready && input.ownSignature ? { ...given, ready: { ...given.ready, ownSignature: true } } : given;
     // Follow-ups are for people already emailed: they start ticked (do-not-contact still wins).
-    const selected = input.followUp ? !sheet?.excluded && !old?.sheet?.excluded : old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior;
+    const secondTouch = !!(input.followUp || input.weekendNote);
+    const selected = secondTouch ? !sheet?.excluded && !old?.sheet?.excluded : old ? old.selected && !sheet?.excluded : !sheet?.excluded && !sheet?.prior;
     const contact: Contact = { ...withDefaultZone(data, defaultTimeZone), id: crypto.randomUUID(), row, selected };
     const info = sheet ?? old?.sheet;
     if (info) contact.sheet = { ...info };
     // A follow-up file never changes the stored copies (their first emails stay as they were).
-    if (old && !input.followUp) {
+    if (old && !secondTouch) {
       updated++;
       fileData.set(c.email, { data, sheet });
     }
@@ -322,7 +328,8 @@ export async function saveImport(input: NewList, now = new Date()): Promise<Impo
   };
   const readyCount = contacts.filter((c) => c.ready).length;
   if (readyCount) list.readyMade = { count: readyCount, ...(input.ownSignature ? { ownSignature: true as const } : {}) };
-  if (input.followUp && readyCount) list.followUp = true;
+  if (input.weekendNote && readyCount) list.weekendNote = true;
+  else if (input.followUp && readyCount) list.followUp = true;
 
   const items: Record<string, unknown> = { [contactsKey(id)]: contacts };
   const moved: ImportResult["moved"] = [];
@@ -469,7 +476,8 @@ export async function startCampaignWithList(listId: string): Promise<number> {
   const lists = await loadLists();
   const contacts = await loadContacts(listId);
   const anyTicked = contacts.some((c) => c.selected && !c.sheet?.excluded);
-  const followUp = !!lists.find((l) => l.id === listId)?.followUp;
+  const target = lists.find((l) => l.id === listId);
+  const followUp = !!(target?.followUp || target?.weekendNote);
   const next = anyTicked ? contacts : contacts.map((c) => ({ ...c, selected: !c.sheet?.excluded && (followUp || !c.sheet?.prior) }));
   const updated = lists.map((l) => {
     const { leftOut: _, ...rest } = l;
@@ -515,7 +523,7 @@ export async function saveSheetCheck(
   const lists = await loadLists();
   const list = lists.find((l) => l.id === listId);
   if (!list) return null;
-  const contacts = mergeSheetResults(await loadContacts(listId), checked, matches, !!list.followUp);
+  const contacts = mergeSheetResults(await loadContacts(listId), checked, matches, !!(list.followUp || list.weekendNote));
   const updated = { ...list, sheetCheck };
   await write({ [contactsKey(listId)]: contacts, [LISTS_KEY]: lists.map((l) => (l.id === listId ? updated : l)) });
   return { list: updated, contacts };
@@ -604,7 +612,7 @@ export async function applySheetResults(
       const info = found.get(norm(c.email));
       if (info) local.set(c.email, info);
     }
-    const next = mergeSheetResults(contacts, new Set(mine.map((c) => c.email)), local, !!list.followUp);
+    const next = mergeSheetResults(contacts, new Set(mine.map((c) => c.email)), local, !!(list.followUp || list.weekendNote));
     const changed = next.filter((c, i) => JSON.stringify(c) !== JSON.stringify(contacts[i])).length;
     if (changed) {
       count += changed;

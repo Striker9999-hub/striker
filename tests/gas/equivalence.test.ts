@@ -905,7 +905,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.13.0",
+        version: "1.14.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1156,7 +1156,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.13.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.14.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1304,7 +1304,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.13.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.14.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -2410,5 +2410,76 @@ describe("1.13.0: an edited email without its opt-out line (deployed 9 Dec 2026,
     expect(call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: "Some other line" }).error).toBe("missing_opt_out");
     call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF });
     expect(rt.queueRows().map((r) => r.optOutLine)).toEqual(["", "'-", ""]);
+  });
+});
+
+describe("1.14.0: warm weekend notes", () => {
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  /** Friday 20 Nov 2026, 10:00 in New York. */
+  const FRIDAY = Date.UTC(2026, 10, 20, 15, 0);
+  const approvedAt = new Date(FRIDAY).toISOString();
+  const ny = { recipientTimeZone: "America/New_York" };
+  const note = (id: string) => item(id, `${id}@ny.example`, { ...ny, window: "weekend" });
+
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: FRIDAY, seed: 71 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    return rt;
+  }
+  function runUntil(rt: GasRuntime, ms: number) {
+    while (rt.now < ms) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+  }
+  const nyParts = (ms: number) => {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(ms);
+    return `${p.find((x) => x.type === "weekday")!.value} ${p.find((x) => x.type === "hour")!.value}`;
+  };
+  const sentAt = (rt: GasRuntime, to: string) => toOthers(rt).find((m) => m.to === to)?.date;
+
+  it("sends a weekend note only Sat/Sun 10:00–16:00 in the recipient's zone; 1.13.0 sent it on a weekday", () => {
+    for (const [code, weekend] of [[rebuilt, true], [REFERENCE_RAW, false]] as const) {
+      const rt = fresh(code);
+      expect(call(rt, "addToQueue", { batchId: "b", approvedAt, items: [note("w1"), item("d1", "d1@ny.example", ny)] }).data).toMatchObject({ added: 2, rejected: [] });
+      runUntil(rt, FRIDAY + 26 * HOUR); // Saturday 12:00
+      expect(nyParts(sentAt(rt, "d1@ny.example")!)).toBe("Fri 10");
+      const w = sentAt(rt, "w1@ny.example");
+      if (weekend) {
+        expect(nyParts(w!)).toMatch(/^Sat 1[0-5]$/);
+        expect(rt.queueRows()[0]).toMatchObject({ status: "sent" });
+      } else expect(nyParts(w!)).toMatch(/^Fri /);
+    }
+  });
+
+  it("waits for the next weekend when one passes unsent, and Send now never applies to it", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [note("w1")] });
+    expect(call(rt, "sendNow", { ids: ["w1"] }).data).toMatchObject({ marked: [], weekendOnly: ["w1"] });
+    call(rt, "pause");
+    runUntil(rt, FRIDAY + 3 * 24 * HOUR); // Monday 10:00
+    call(rt, "resume");
+    runUntil(rt, FRIDAY + 7 * 24 * HOUR); // Friday 10:00 a week later
+    expect(toOthers(rt)).toEqual([]);
+    expect(call(rt, "getStatus").data.idleReason).toBe("outside window");
+    runUntil(rt, FRIDAY + 8 * 24 * HOUR + 2 * HOUR); // Saturday 12:00
+    expect(nyParts(sentAt(rt, "w1@ny.example")!)).toMatch(/^Sat 1[0-1]$/);
+  });
+
+  it("keeps the window in the content hash, and refuses an unknown window", () => {
+    const rt = fresh(rebuilt);
+    const r = call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("d1", "d1@ny.example", ny), item("x1", "x1@ny.example", { window: "always" })] });
+    expect(r.data).toMatchObject({ added: 1, rejected: [{ id: "x1", reason: "invalid_window" }] });
+    // Turning a normal row into a weekend note in the Sheet holds it.
+    rt.setQueueCell(0, "window", "weekend");
+    runUntil(rt, FRIDAY + 26 * HOUR); // Saturday 12:00: inside the weekend window, the changed hash holds it
+    expect(toOthers(rt)).toEqual([]);
+    expect(rt.queueRows()[0]).toMatchObject({ status: "skipped" });
+    // A weekend note's own row lists its window.
+    call(rt, "addToQueue", { batchId: "b2", approvedAt, items: [note("w2")] });
+    expect(call(rt, "listQueue").data.items.find((i: any) => i.id === "w2")).toMatchObject({ window: "weekend" });
   });
 });

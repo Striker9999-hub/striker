@@ -712,7 +712,9 @@ trigger run time).
 - **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
-  - Backlog for M8 · **warm weekend note (FR29)**, not built: one warm,
+  - **Warm weekend notes built 9 Dec 2026** (sender 1.14.0, from a
+    ready-made CSV, `docs/ux-redesign.md` §11.9). Original backlog item
+    (FR29), kept for reference: one warm,
     non-business note per contact whose first email was sent and who hasn't
     bounced, replied (user-marked, FR27), opted out or been excluded; never
     twice. Friday–Sunday daytime in the recipient's time zone (an exception

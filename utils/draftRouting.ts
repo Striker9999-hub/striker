@@ -22,7 +22,7 @@ import { isStale, type CompanyResearch } from "./researchStore";
 import type { ContactFields } from "./template";
 import { NOT_NOW_DAYS, notNowState } from "./notNow";
 import { formatDate } from "./dates";
-import { followUpVerdict, type FollowUpFacts, type FollowUpReason } from "./followUps";
+import { followUpVerdict, weekendNoteVerdict, type FollowUpFacts, type FollowUpReason } from "./followUps";
 
 export type TemplateReason = "thin" | "none" | "failed" | "no_website" | "held" | "not_researched" | "chosen" | "personal" | "ready";
 export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queued" | "not_now" | Exclude<FollowUpReason, "not_now"> | "no_text";
@@ -30,8 +30,8 @@ export type LeftOutReason = "not_researched" | "excluded" | "contacted" | "queue
 export type Route =
   | { kind: "ai"; staleSince?: string }
   | { kind: "template"; reason: TemplateReason }
-  /** `from`: too_soon only, when the follow-up may go. */
-  | { kind: "left_out"; reason: LeftOutReason; from?: string };
+  /** `from`: too_soon only, when the follow-up (or weekend note, `weekend`) may go. */
+  | { kind: "left_out"; reason: LeftOutReason; from?: string; weekend?: true };
 
 export const TEMPLATE_REASON_LABELS: Record<TemplateReason, string> = {
   thin: "Template (research thin)",
@@ -58,12 +58,14 @@ export const LEFT_OUT_LABELS: Record<LeftOutReason, string> = {
   opted_out: "Opted out",
   bounced: "Bounced",
   followed_up: "Already followed up",
-  no_text: "No follow-up text in the file",
+  no_text: "No text for them in the file",
+  max_emails: "Already got 3 emails",
+  pending: "Another email to them is still waiting",
 };
 
 /** The chip text for a left-out contact: "Follow-up from 12 Dec" when it's only too soon. */
 export function leftOutLabel(route: Extract<Route, { kind: "left_out" }>, now = new Date()): string {
-  return route.reason === "too_soon" && route.from ? `Follow-up from ${formatDate(route.from, now)}` : LEFT_OUT_LABELS[route.reason];
+  return route.reason === "too_soon" && route.from ? `${route.weekend ? "Weekend note" : "Follow-up"} from ${formatDate(route.from, now)}` : LEFT_OUT_LABELS[route.reason];
 }
 
 export interface RoutedContact {
@@ -79,6 +81,8 @@ export interface RoutedContact {
   readyMissing?: "subject" | "body";
   /** A follow-up (utils/followUps.ts): when the first email went out. */
   followUp?: { firstSentAt: string };
+  /** A warm weekend note (sender 1.14.0): when their last email went out. */
+  weekendNote?: { lastSentAt: string };
 }
 
 export interface RoutedCompany {
@@ -149,18 +153,21 @@ export function routeContacts(input: {
 }): RoutedCompany[] {
   const selected = oncePerAddress(input.contacts.filter(inCampaign));
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
-  const followUpLists = new Set(selected.filter((x) => x.list.followUp).map((x) => x.list.id));
+  const followUpLists = new Set(selected.filter((x) => x.list.followUp || x.list.weekendNote).map((x) => x.list.id));
+  const weekendLists = new Set(selected.filter((x) => x.list.weekendNote).map((x) => x.list.id));
   // Follow-ups: the file's email as written, only to people whose first email went out at least the set number of business days ago and who haven't answered in any way.
   const followUpRoute = (listId: string, c: Contact, company: ResearchCompany): RoutedContact => {
     const routed: RoutedContact = { listId, contactId: c.id, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route: { kind: "template", reason: "ready" } };
-    const verdict = followUpVerdict(input.followUps ?? null, c.email, input.now, input.followUpDays);
+    const weekend = weekendLists.has(listId);
+    const verdict = weekend ? weekendNoteVerdict(input.followUps ?? null, c.email, input.now) : followUpVerdict(input.followUps ?? null, c.email, input.now, input.followUpDays);
     if (c.sheet?.excluded) routed.route = { kind: "left_out", reason: "excluded" };
-    else if (!verdict.ok) routed.route = { kind: "left_out", reason: verdict.reason, ...(verdict.from ? { from: verdict.from } : {}) };
+    else if (!verdict.ok) routed.route = { kind: "left_out", reason: verdict.reason, ...(verdict.from ? { from: verdict.from } : {}), ...(weekend ? { weekend: true as const } : {}) };
     else if (input.queued.has(c.id)) routed.route = { kind: "left_out", reason: "queued" };
     else if (!c.ready) routed.route = { kind: "left_out", reason: "no_text" };
     else {
       routed.ready = c.ready;
-      routed.followUp = { firstSentAt: verdict.firstSentAt };
+      if ("lastSentAt" in verdict) routed.weekendNote = { lastSentAt: verdict.lastSentAt };
+      else routed.followUp = { firstSentAt: verdict.firstSentAt };
     }
     return routed;
   };

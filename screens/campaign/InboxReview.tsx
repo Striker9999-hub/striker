@@ -300,6 +300,12 @@ export function InboxReview(p: InboxReviewProps) {
                   <Chip tone="blue">Follow-up · first email {formatDate(d.followUp.firstSentAt)}</Chip>
                 </>
               )}
+              {d.weekendNote && (
+                <>
+                  {" "}
+                  <Chip tone="blue">Weekend note · Sat/Sun 10:00–16:00 their time</Chip>
+                </>
+              )}
             </dd>
             <dt>Subject</dt>
             <dd>{d.subject}</dd>

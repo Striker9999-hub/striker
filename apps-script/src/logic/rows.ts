@@ -20,6 +20,7 @@ export const QUEUE_COLUMNS = [
   "fromName", // 1.5.0: From display name (the signature's first line); "" = the account's name
   "optOutLine", // 1.7.0: the user's opt-out line for this email ("" = only the built-in lines; 1.12.0: "-" = turned off); in the content hash
   "sendNowAt", // 1.8.0: when the user chose Send now ("" = the normal schedule); applies on that day only
+  "window", // 1.14.0: "weekend" = a warm weekend note, sent only Sat/Sun 10:00–16:00 in the recipient's zone; "" = the normal window; in the content hash
 ] as const;
 
 export const LOG_COLUMNS = ["timestamp", "queueId", "to", "status", "code"] as const;

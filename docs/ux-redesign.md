@@ -715,3 +715,22 @@ still count; one every 5 minutes from the scheduled one). The page checks
 every 15 seconds while a run or a send is under way (else every minute),
 and reloads the list even when getStatus fails (the sender answers "busy"
 while it sends), so sent emails show "Sent" with their time.
+
+### 11.9 Warm weekend notes (9 Dec 2026, sender 1.14.0)
+
+User's decision: like follow-up campaigns, from a ready-made CSV.
+
+1. **Import.** "These are warm weekend notes" (`ContactList.weekendNote`;
+   one of the two options with follow-ups). Same import rules as
+   follow-ups: already contacted people stay ticked, other lists untouched.
+2. **Who gets one** (`weekendNoteVerdict`): someone already emailed, at
+   least 2 business days after their **last** email, with nothing else
+   waiting for them, and never a 4th email (at most 3 per person). Left
+   out: replied, opted out, bounced, Not now, do-not-contact.
+3. **Sending.** Review ("Weekend note" chip), approval and the daily cap as
+   usual; queued with `window: "weekend"`. Sender 1.14.0 sends such a row
+   only Sat/Sun 10:00–16:00 in the recipient's zone (`WEEKEND_NOTE_WINDOW`
+   in `shared/limits.ts`); a weekend that passes waits for the next one, and
+   the user can remove it. The window is in the content hash, Send now
+   never applies (`weekendOnly`), and older senders are refused before
+   queueing.

@@ -62,7 +62,7 @@ export async function loadCampaignData(now = new Date()): Promise<CampaignData> 
   ]);
   const queued = new Set(queuedAt.keys());
   const selected = oncePerAddress(all.filter(inCampaign));
-  const followUps = selected.some((x) => x.list.followUp) ? await followUpFactsFor(now) : null;
+  const followUps = selected.some((x) => x.list.followUp || x.list.weekendNote) ? await followUpFactsFor(now) : null;
   const followUpDays = await loadFollowUpDays();
   const companies = groupCompanies(selected.map(toGroupable), overrides);
   const records: Record<string, CompanyResearch | null> = {};

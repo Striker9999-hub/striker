@@ -1,4 +1,4 @@
-import { MAX_DAILY_SENDS, MIN_GAP_MINUTES, clampSendSettings } from "../../../shared/limits";
+import { MAX_DAILY_SENDS, MIN_GAP_MINUTES, WEEKEND_NOTE, clampSendSettings } from "../../../shared/limits";
 import { dayKey } from "./cap";
 import { type LogEntry, type QueueRow, isPending } from "./rows";
 
@@ -20,8 +20,9 @@ export const MIN_GAP_MS = MIN_GAP_MINUTES * 60_000;
 /** Log statuses of anything that may have reached Gmail (as the cap counts them). */
 const SEND_STATUSES: ReadonlySet<string> = new Set(["sending", "sent", "uncertain"]);
 
-export function isSendNow(row: Pick<QueueRow, "status" | "sendNowAt">, now: Date, timeZone: string): boolean {
-  if (!isPending(row.status) || !row.sendNowAt) return false;
+export function isSendNow(row: Pick<QueueRow, "status" | "sendNowAt"> & { window?: string }, now: Date, timeZone: string): boolean {
+  // 1.14.0: a weekend note keeps its own window; Send now never applies to it.
+  if (!isPending(row.status) || !row.sendNowAt || row.window === WEEKEND_NOTE) return false;
   const at = new Date(row.sendNowAt);
   return !Number.isNaN(at.getTime()) && dayKey(at, timeZone) === dayKey(now, timeZone);
 }
@@ -57,6 +58,8 @@ export interface SendNowPlan {
   mark: number[];
   overCap: string[];
   notPending: string[];
+  /** 1.14.0: weekend notes, which go only in their own window. */
+  weekendOnly: string[];
 }
 
 /**
@@ -69,12 +72,13 @@ export function planSendNow(rows: readonly QueueRow[], ids: readonly string[], s
   const cap = Math.min(clampSendSettings({ dailySends: dailyCap }).dailySends, MAX_DAILY_SENDS);
   const markedElsewhere = rows.filter((r) => !wanted.has(r.id) && isSendNow(r, now, timeZone)).length;
   let room = Math.max(0, cap - sentToday - markedElsewhere);
-  const plan: SendNowPlan = { mark: [], overCap: [], notPending: [] };
+  const plan: SendNowPlan = { mark: [], overCap: [], notPending: [], weekendOnly: [] };
   const found = new Set<string>();
   rows.forEach((row, i) => {
     if (!wanted.has(row.id)) return;
     found.add(row.id);
     if (!isPending(row.status)) plan.notPending.push(row.id);
+    else if (row.window === WEEKEND_NOTE) plan.weekendOnly.push(row.id);
     else if (room > 0) {
       plan.mark.push(i);
       room--;

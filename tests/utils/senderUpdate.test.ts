@@ -11,10 +11,11 @@ describe("the sender update banner (M11 §4.1 item 3)", () => {
     expect(senderUpdateReady(SENDER_VERSION)).toBe(false);
     expect(senderUpdateReady("1.8.0")).toBe(true);
     expect(senderUpdateReady(undefined)).toBe(false);
-    expect(senderUpdateAdds("1.8.0")).toBe("a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line and saving an edited email without its opt-out line");
-    expect(senderUpdateAdds("1.10.0")).toBe("sending yourself a test of any email in Review, sending without the opt-out line and saving an edited email without its opt-out line");
-    expect(senderUpdateAdds("1.11.0")).toBe("sending without the opt-out line and saving an edited email without its opt-out line");
-    expect(senderUpdateAdds("1.12.0")).toBe("saving an edited email without its opt-out line");
+    expect(senderUpdateAdds("1.8.0")).toBe("a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line and warm weekend notes");
+    expect(senderUpdateAdds("1.10.0")).toBe("sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line and warm weekend notes");
+    expect(senderUpdateAdds("1.11.0")).toBe("sending without the opt-out line, saving an edited email without its opt-out line and warm weekend notes");
+    expect(senderUpdateAdds("1.12.0")).toBe("saving an edited email without its opt-out line and warm weekend notes");
+    expect(senderUpdateAdds("1.13.0")).toBe("warm weekend notes");
     expect(senderUpdateAdds(SENDER_VERSION)).toBe("");
   });
 });

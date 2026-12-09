@@ -18,6 +18,15 @@ export const DEFAULT_SEND_DAYS: readonly number[] = [1, 2, 3, 4, 5];
 export const DEFAULT_WINDOW_START = "09:00";
 export const DEFAULT_WINDOW_END = "17:00";
 
+/**
+ * Sender 1.14.0 (user's decision, 9 Dec 2026): warm weekend notes go only on
+ * Saturday and Sunday, 10:00–16:00 in the recipient's time zone. Fixed: no
+ * setting changes it, and it applies only to rows queued as weekend notes.
+ */
+export const WEEKEND_NOTE_WINDOW = { days: [0, 6] as readonly number[], start: "10:00", end: "16:00" } as const;
+/** The Queue row marker for a warm weekend note (column `window`). */
+export const WEEKEND_NOTE = "weekend";
+
 export interface SendWindow {
   /** Days of week (0 = Sunday). Only Monday–Friday are allowed. */
   days: readonly number[];

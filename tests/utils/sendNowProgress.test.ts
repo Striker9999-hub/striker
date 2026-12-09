@@ -55,3 +55,13 @@ describe("rememberSendNow", () => {
     expect((await loadSendNowRun())?.ids).toEqual(["d"]);
   });
 });
+
+describe("Send now and weekend notes (sender 1.14.0)", () => {
+  it("never counts a weekend note, and says why it stays", async () => {
+    const { estimateSendNow, sentNowMessage } = await import("@/utils/sendNow");
+    const items = [row({ id: "w", status: "queued", window: "weekend" }), row({ id: "n", status: "queued" })];
+    const e = estimateSendNow(new Set(["w", "n"]), items, { sentToday: 0, dailyCap: 40, window: undefined, sheetTimeZone: "UTC" } as never, NOW);
+    expect(e.send.map((i) => i.id)).toEqual(["n"]);
+    expect(sentNowMessage(1, 0, 0, 1)).toBe("1 email goes out now. 1 is a weekend note: it goes only Saturday or Sunday, 10:00–16:00 their time.");
+  });
+});

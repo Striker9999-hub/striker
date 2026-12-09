@@ -314,7 +314,7 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
       if (r.ok) {
         setSelected(new Set());
         if (data) setRun(await rememberSendNow(r.data.marked, data.items));
-        setMessage(sentNowMessage(r.data.marked.length, r.data.overCap.length, r.data.notPending.length));
+        setMessage(sentNowMessage(r.data.marked.length, r.data.overCap.length, r.data.notPending.length, r.data.weekendOnly?.length ?? 0));
       }
       return r.ok ? { ok: true } : r;
     }, "");

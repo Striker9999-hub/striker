@@ -6,7 +6,8 @@ import { type Digest, contentMatches } from "./integrity";
 import { capReached, countSendsLast24h } from "./cap";
 import { isExcluded } from "./exclusions";
 import { sendableIndices } from "./queue";
-import { isInsideWindow, resolveTimeZone } from "./window";
+import { isInsideWeekendWindow, isInsideWindow, resolveTimeZone } from "./window";
+import { WEEKEND_NOTE } from "../../../shared/limits";
 import { gapPassed } from "./gap";
 import { type LogEntry, type QueueRow, isPending } from "./rows";
 import { isSendNow, sendNowReadyAt } from "./sendNow";
@@ -70,12 +71,11 @@ export function planTick(input: PlanInput): TickPlan {
   if (capReached(sendsToday, input.dailyCap ?? input.settings.send.dailySends)) return { ...plan, idle: "cap" };
 
   const { sendWindow } = input.settings.send;
-  const inWindow = (row: QueueRow) =>
-    isInsideWindow(
-      input.now,
-      sendWindow,
-      resolveTimeZone(row.recipientTimeZone, sendWindow.fallbackTimeZone, input.userTimeZone),
-    );
+  const inWindow = (row: QueueRow) => {
+    const zone = resolveTimeZone(row.recipientTimeZone, sendWindow.fallbackTimeZone, input.userTimeZone);
+    // 1.14.0: weekend notes only in their own fixed window; every other row as before.
+    return row.window === WEEKEND_NOTE ? isInsideWeekendWindow(input.now, zone) : isInsideWindow(input.now, sendWindow, zone);
+  };
 
   // 1.8.0: Send now rows first, in Sheet order and whatever their window; then the rest as before.
   const now = (row: QueueRow) => isSendNow(row, input.now, input.userTimeZone);

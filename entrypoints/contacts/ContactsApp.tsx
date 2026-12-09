@@ -88,6 +88,8 @@ interface Draft {
   ownSignature: boolean;
   /** Import option: these ready-made emails are follow-ups to people already emailed (utils/followUps.ts). */
   followUp: boolean;
+  /** Import option: these ready-made emails are warm weekend notes (sender 1.14.0). */
+  weekendNote: boolean;
 }
 
 type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; result: ImportResult; rejected: string[][] } | { kind: "list"; listId: string };
@@ -178,7 +180,7 @@ export function ContactsApp() {
             const draft = { ...stage.draft, ...fixed };
             setStage({ kind: "preview", draft, preview: buildPreview(draft.table, draft.mapping, await loadAllContacts()) });
           }}
-          onImport={async (preview, outcome, ownSignature, followUp) => {
+          onImport={async (preview, outcome, ownSignature, followUp, weekendNote) => {
             setError(null);
             const { draft } = stage;
             try {
@@ -189,6 +191,7 @@ export function ContactsApp() {
                 rejected: preview.counts.rejected,
                 ...(ownSignature ? { ownSignature: true } : {}),
                 ...(followUp ? { followUp: true } : {}),
+                ...(weekendNote ? { weekendNote: true } : {}),
                 ...(ianaZone(draft.defaultTimeZone) ? { defaultTimeZone: ianaZone(draft.defaultTimeZone)! } : {}),
                 ...(outcome && {
                   sheet: outcome.matches,
@@ -197,7 +200,7 @@ export function ContactsApp() {
               });
               await rememberMapping(headerSignature(draft.fileHeaders), draft.mapping, draft.fileHeaders).catch(() => undefined);
               // Follow-ups: read who was emailed when, so the campaign can tell who's due (best effort; checked again before queueing).
-              if (followUp) await refreshFollowUpFacts().catch(() => null);
+              if (followUp || weekendNote) await refreshFollowUpFacts().catch(() => null);
               if (result.moved.length) {
                 // Drafts in preparation follow the updated contacts.
                 const [batch, template] = await Promise.all([loadCurrentBatch(), loadTemplate()]);
@@ -272,6 +275,7 @@ async function readDraft(file: File): Promise<{ ok: true; draft: Draft } | { ok:
       confident: !!remembered || detected.confident,
       ownSignature: false,
       followUp: false,
+      weekendNote: false,
     },
   };
 }
@@ -446,10 +450,16 @@ function MapColumns({
             <input type="checkbox" checked={draft.ownSignature} onChange={(e) => onChange({ ...draft, ownSignature: e.target.checked })} /> My bodies already include my signature
           </label>
           <label className="check">
-            <input type="checkbox" checked={draft.followUp} onChange={(e) => onChange({ ...draft, followUp: e.target.checked })} /> These are follow-ups to people I've already emailed
+            <input type="checkbox" checked={draft.followUp} onChange={(e) => onChange({ ...draft, followUp: e.target.checked, weekendNote: e.target.checked ? false : draft.weekendNote })} /> These are follow-ups to people I've already emailed
           </label>
-          {draft.followUp && (
-            <FollowUpWaitNote />
+          {draft.followUp && <FollowUpWaitNote />}
+          <label className="check">
+            <input type="checkbox" checked={draft.weekendNote} onChange={(e) => onChange({ ...draft, weekendNote: e.target.checked, followUp: e.target.checked ? false : draft.followUp })} /> These are warm weekend notes
+          </label>
+          {draft.weekendNote && (
+            <p className="muted small">
+              For people you've already emailed. Each goes only on Saturday or Sunday, 10:00–16:00 in their time zone, at least 2 business days after their last email; if a weekend passes, it waits for the next one (you can cancel it). Nobody gets more than 3 emails, and people who replied, opted out, bounced or are “Not now” are left out.
+            </p>
           )}
           <p className="muted small">Nothing is sent from here: every email still waits for your approval in Review.</p>
         </section>
@@ -566,7 +576,7 @@ function PreviewStep({
   preview: Preview;
   onBack: () => void;
   onFix: (row: number, field: RowFix["field"], value: string) => Promise<void>;
-  onImport: (preview: Preview, outcome: SheetCheckOutcome | null, ownSignature: boolean, followUp: boolean) => Promise<void>;
+  onImport: (preview: Preview, outcome: SheetCheckOutcome | null, ownSignature: boolean, followUp: boolean, weekendNote: boolean) => Promise<void>;
 }) {
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState(false);
@@ -633,8 +643,8 @@ function PreviewStep({
         </div>
       )}
       <SheetCheckStatus check={check} onRetry={() => void run()} />
-      {draft.followUp && readyCount > 0 ? (
-        <p className="muted">Follow-ups: people you've already emailed stay ticked, and their first emails stay as they were. People on your do-not-contact list can't be selected.</p>
+      {(draft.followUp || draft.weekendNote) && readyCount > 0 ? (
+        <p className="muted">{draft.weekendNote ? "Weekend notes" : "Follow-ups"}: people you've already emailed stay ticked, and their first emails stay as they were. People on your do-not-contact list can't be selected.</p>
       ) : (
         (c.excluded > 0 || c.prior > 0) && <p className="muted">People on your do-not-contact list are imported but can't be selected. People already contacted are imported unselected.</p>
       )}
@@ -658,12 +668,12 @@ function PreviewStep({
       <StepFooter
         back={{ onClick: onBack }}
         next={{
-          label: c.updated + c.unchanged > 0 && !draft.followUp ? `Next: Import ${fresh}, update ${c.updated + c.unchanged}` : `Next: Import ${importable} ${importable === 1 ? "contact" : "contacts"}`,
+          label: c.updated + c.unchanged > 0 && !draft.followUp && !draft.weekendNote ? `Next: Import ${fresh}, update ${c.updated + c.unchanged}` : `Next: Import ${importable} ${importable === 1 ? "contact" : "contacts"}`,
           busy: busy || checking,
           onClick: async () => {
             setBusy(true);
             try {
-              await onImport(preview, outcome, draft.ownSignature && readyCount > 0, draft.followUp && readyCount > 0);
+              await onImport(preview, outcome, draft.ownSignature && readyCount > 0, draft.followUp && readyCount > 0, draft.weekendNote && readyCount > 0);
             } finally {
               setBusy(false);
             }
@@ -772,7 +782,7 @@ export function StartCampaignButton({ listId }: { listId: string }) {
             // Ready-made emails for everyone picked: straight to Review with them.
             else if (await startReadyBatch()) await openApp(ROUTES.current("review"));
             // Follow-ups nobody is due for yet: the Contacts step says who and from when.
-            else await openApp(ROUTES.current((await loadLists()).find((l) => l.id === listId)?.followUp ? "recipients" : "write"));
+            else await openApp(ROUTES.current((await loadLists()).find((l) => l.id === listId && (l.followUp || l.weekendNote)) ? "recipients" : "write"));
           } finally {
             setBusy(false);
           }

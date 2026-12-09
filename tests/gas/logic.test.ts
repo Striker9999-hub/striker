@@ -45,6 +45,7 @@ function row(over: Partial<QueueRow> = {}): QueueRow {
     fromName: "",
     optOutLine: "",
     sendNowAt: "",
+    window: "",
     ...over,
   };
 }

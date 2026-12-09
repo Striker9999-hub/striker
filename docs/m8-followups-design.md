@@ -273,7 +273,8 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 ## 12. One second touch: follow-up or warm weekend note (user, 7 Dec 2026)
 
 > **Changed 9 Dec 2026:** up to two follow-ups (F9) and warm weekend notes
-> imported from a ready-made CSV (`docs/ux-redesign.md` §11.8) are allowed,
+> imported from a ready-made CSV (`docs/ux-redesign.md` §11.9, built
+> 9 Dec 2026, sender 1.14.0) are allowed,
 > with **at most 3 emails per person in total**. Warm notes go out at least
 > 2 business days after the person's last email; a weekend that passes
 > unsent waits for the next weekend (or is cancelled by the user). The

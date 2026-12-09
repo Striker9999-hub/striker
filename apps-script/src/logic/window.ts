@@ -1,4 +1,4 @@
-import { type SendWindow, clampSendWindow, isValidTimeZone, parseTime } from "../../../shared/limits";
+import { type SendWindow, clampSendWindow, isValidTimeZone, parseTime, WEEKEND_NOTE_WINDOW } from "../../../shared/limits";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -22,6 +22,14 @@ export function resolveTimeZone(recipientTimeZone: unknown, fallbackTimeZone: un
   if (isValidTimeZone(recipientTimeZone)) return recipientTimeZone;
   if (isValidTimeZone(fallbackTimeZone)) return fallbackTimeZone;
   return userTimeZone;
+}
+
+/** 1.14.0: a warm weekend note's fixed window (Sat/Sun 10:00–16:00, recipient's zone). */
+export function isInsideWeekendWindow(now: Date, timeZone: string): boolean {
+  const { day, minutes } = localDayAndMinutes(now, timeZone);
+  const start = parseTime(WEEKEND_NOTE_WINDOW.start) as number;
+  const end = parseTime(WEEKEND_NOTE_WINDOW.end) as number;
+  return WEEKEND_NOTE_WINDOW.days.includes(day) && minutes >= start && minutes < end;
 }
 
 export function isInsideWindow(now: Date, window: SendWindow, timeZone: string): boolean {

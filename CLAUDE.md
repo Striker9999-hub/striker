@@ -101,9 +101,13 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
   the email then carries `OPT_OUT_OFF`; since 1.13.0 also one edited
   queued email, after a confirm). Otherwise the sender accepts only
   that row's stored line or a built-in one.
-  The one user-chosen exception is Send now (FR33, sender 1.8.0): emails the
+  The first user-chosen exception is Send now (FR33, sender 1.8.0): emails the
   user picks and confirms skip the window and the random gap, never the
-  cap, the 5-minute minimum gap or any pre-send check.
+  cap, the 5-minute minimum gap or any pre-send check. The second is warm
+  weekend notes (user's decision, 9 Dec 2026, sender 1.14.0): rows queued
+  with `window: "weekend"` go only Sat/Sun 10:00–16:00 in the recipient's
+  zone (`WEEKEND_NOTE_WINDOW`, fixed), under the same cap, gap and checks;
+  never by Send now.
 - Extension permissions stay `storage` + `sidePanel`; site access is requested
   per site at runtime (FR11) through `optional_host_permissions`
   (`utils/siteAccess.ts`), never as `host_permissions`.

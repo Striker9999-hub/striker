@@ -9,13 +9,14 @@ import { optOutLineOf } from "./preferences";
 import { OPT_OUT_OFF } from "@/shared/optout";
 import { loadPreferences } from "./profileStore";
 import type { SendSettings } from "@/shared/limits";
-import { isSenderVersionSupported, loadSender, OPT_OUT_OFF_SENDER } from "./connection";
+import { isSenderVersionSupported, loadSender, OPT_OUT_OFF_SENDER, WEEKEND_NOTE_SENDER } from "./connection";
 import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
 import { fromNameOfSignature } from "@/shared/fromName";
 import { leftOutLabel } from "./draftRouting";
-import { followUpVerdict, loadFollowUpDays, refreshFollowUpFacts } from "./followUps";
+import { followUpVerdict, loadFollowUpDays, refreshFollowUpFacts, weekendNoteVerdict } from "./followUps";
+import { WEEKEND_NOTE } from "@/shared/limits";
 import { fixAllCaps } from "./nameCase";
 import { isApproved, loadBatch, saveBatch, setCurrentBatch, signatureFor, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
@@ -105,23 +106,28 @@ export async function approveAndQueue(
     return { ok: false, error: { kind: "blocked", message: `Update your sender to ${OPT_OUT_OFF_SENDER} to send emails without the opt-out line, or turn the line back on in Settings → Your email.` } };
   }
 
-  // Follow-ups: checked again against the sender's queue right now, so a reply (or bounce, opt-out, Not now) since Review still leaves them out.
+  // Weekend notes need a sender that knows their window (1.14.0); an older one would send them on a weekday.
+  if (sending.some((d) => d.weekendNote) && !(version && isSenderVersionSupported(version, WEEKEND_NOTE_SENDER))) {
+    return { ok: false, error: { kind: "blocked", message: `Update your sender to ${WEEKEND_NOTE_SENDER} to send weekend notes (Settings → Sender).` } };
+  }
+
+  // Follow-ups and weekend notes: checked again against the sender's queue right now, so a reply (or bounce, opt-out, Not now) since Review still leaves them out.
   const rejected: { email: string; message: string }[] = [];
   let toQueue = sending;
-  if (sending.some((d) => d.followUp)) {
+  if (sending.some((d) => d.followUp || d.weekendNote)) {
     const facts = await refreshFollowUpFacts(now);
-    if (!facts) return { ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups weren't queued. Try again." } };
+    if (!facts) return { ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups and weekend notes weren't queued. Try again." } };
     const dropped = new Map<string, string>();
     const days = await loadFollowUpDays();
     for (const d of sending) {
-      if (!d.followUp) continue;
-      const v = followUpVerdict(facts, d.email, now, days);
-      if (!v.ok) dropped.set(d.id, leftOutLabel({ kind: "left_out", reason: v.reason, ...(v.from ? { from: v.from } : {}) }, now));
+      if (!d.followUp && !d.weekendNote) continue;
+      const v = d.weekendNote ? weekendNoteVerdict(facts, d.email, now) : followUpVerdict(facts, d.email, now, days);
+      if (!v.ok) dropped.set(d.id, `${d.weekendNote ? "Weekend note" : "Follow-up"} left out: ${leftOutLabel({ kind: "left_out", reason: v.reason, ...(v.from ? { from: v.from } : {}), ...(d.weekendNote ? { weekend: true as const } : {}) }, now)}`);
     }
     if (dropped.size) {
       toQueue = sending.filter((d) => !dropped.has(d.id));
-      await saveBatch({ ...batch, drafts: batch.drafts.map((d) => (dropped.has(d.id) ? { ...d, state: "skipped" as const, note: `Follow-up left out: ${dropped.get(d.id)}` } : d)) }, now);
-      for (const d of sending) if (dropped.has(d.id)) rejected.push({ email: d.email, message: `Follow-up left out: ${dropped.get(d.id)}` });
+      await saveBatch({ ...batch, drafts: batch.drafts.map((d) => (dropped.has(d.id) ? { ...d, state: "skipped" as const, note: dropped.get(d.id)! } : d)) }, now);
+      for (const d of sending) if (dropped.has(d.id)) rejected.push({ email: d.email, message: dropped.get(d.id)! });
     }
   }
 
@@ -144,6 +150,7 @@ export async function approveAndQueue(
       optOutLine,
       ...(zone ? { recipientTimeZone: zone } : {}),
       ...(fromName ? { fromName } : {}),
+      ...(d.weekendNote ? { window: WEEKEND_NOTE } : {}),
     };
   });
 

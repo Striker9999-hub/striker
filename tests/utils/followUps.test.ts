@@ -8,7 +8,7 @@ import type { ValidContact } from "@/utils/contactRules";
 import { approveAndQueue } from "@/utils/draftQueue";
 import { leftOutLabel, routeContacts } from "@/utils/draftRouting";
 import { loadBatch, newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
-import { addBusinessDays, clampFollowUpDays, factsFromQueue, followUpVerdict, loadFollowUpDays, loadFollowUpFacts, saveFollowUpDays } from "@/utils/followUps";
+import { addBusinessDays, clampFollowUpDays, factsFromQueue, followUpVerdict, loadFollowUpDays, loadFollowUpFacts, saveFollowUpDays, weekendNoteVerdict } from "@/utils/followUps";
 import { CODE, fakeTransport, status } from "./fakeSender";
 
 const NOW = new Date("2026-12-09T10:00:00Z");
@@ -192,9 +192,91 @@ describe("queueing follow-ups", () => {
     const id = await seed();
     const t = fakeTransport([{ ok: false, error: "server_error" }]);
     const r = await approveAndQueue(id, "Jane Doe", [], NOW);
-    expect(r).toMatchObject({ ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups weren't queued. Try again." } });
+    expect(r).toMatchObject({ ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups and weekend notes weren't queued. Try again." } });
     expect(t.calls.every((c) => c.body!.action === "listQueue")).toBe(true);
     expect((await loadBatch(id))!.drafts.every((d) => d.state === "drafted")).toBe(true);
   });
 });
 
+
+describe("warm weekend notes (sender 1.14.0)", () => {
+  const facts = factsFromQueue(
+    {
+      items: [
+        row("due@x.example", "sent", ago(10)),
+        row("due@x.example", "sent", ago(4)),
+        row("recent@x.example", "sent", ago(1)),
+        row("three@x.example", "sent", ago(20)),
+        row("three@x.example", "sent", ago(15)),
+        row("three@x.example", "sent", ago(10)),
+        row("waiting@x.example", "sent", ago(10)),
+        row("waiting@x.example", "queued"),
+      ],
+      outcomes: [outcome("due@x.example"), outcome("recent@x.example")],
+    },
+    NOW,
+  );
+
+  it("needs 2 business days since their last email, nothing waiting, and never a 4th email", () => {
+    expect(weekendNoteVerdict(facts, "due@x.example", NOW)).toEqual({ ok: true, lastSentAt: ago(4) });
+    expect(weekendNoteVerdict(facts, "recent@x.example", NOW)).toEqual({ ok: false, reason: "too_soon", from: addBusinessDays(new Date(ago(1)), 2).toISOString() });
+    expect(weekendNoteVerdict(facts, "three@x.example", NOW)).toEqual({ ok: false, reason: "max_emails" });
+    expect(weekendNoteVerdict(facts, "waiting@x.example", NOW)).toEqual({ ok: false, reason: "pending" });
+    expect(weekendNoteVerdict(facts, "nobody@x.example", NOW)).toEqual({ ok: false, reason: "not_emailed" });
+    const replied = factsFromQueue({ items: [row("r@x.example", "sent", ago(9))], outcomes: [outcome("r@x.example", "replied")] }, NOW);
+    expect(weekendNoteVerdict(replied, "r@x.example", NOW)).toEqual({ ok: false, reason: "replied" });
+    expect(weekendNoteVerdict(null, "due@x.example", NOW)).toEqual({ ok: false, reason: "not_checked" });
+  });
+
+  it("routes a weekend-note list and labels who waits", () => {
+    const list = { id: "W", name: "Weekend", weekendNote: true } as ContactList;
+    const c = (email: string, id: string) => ({ list, contact: { id, email, emailRaw: email, warnings: [], info: [], row: 2, selected: true, company: "X", ready: { subject: "Have a good weekend", body: "Hi,\n\nEnjoy the weekend.\n\nBest," } } as Contact });
+    const routed = routeContacts({ contacts: [c("due@x.example", "a"), c("recent@x.example", "b")], overrides: {}, records: {}, queued: new Set(), useTemplate: new Set(), now: NOW, followUps: facts }).flatMap((r) => r.contacts);
+    expect(routed[0]).toMatchObject({ route: { kind: "template", reason: "ready" }, weekendNote: { lastSentAt: ago(4) } });
+    expect(routed[0]!.followUp).toBeUndefined();
+    const r = routed[1]!.route;
+    expect(r.kind === "left_out" && leftOutLabel(r, NOW)).toBe("Weekend note from 10 Dec");
+  });
+
+  async function seed(version?: string): Promise<string> {
+    await saveNewList({ name: "W", fileName: "w.csv", rejected: 0, contacts: [{ email: "due@x.example", emailRaw: "due@x.example", warnings: [], info: [], row: 2, firstName: "Al", company: "X" }] });
+    const { list, contact } = (await loadAllContacts())[0]!;
+    const b = newBatch(
+      [
+        {
+          listId: list.id,
+          contactId: contact.id,
+          email: contact.email,
+          fields: { firstName: "Al", company: "X" },
+          company: { key: "x", name: "X", domain: null },
+          route: { kind: "template" as const, reason: "ready" as const },
+          ready: { subject: "Have a good weekend", body: "Hi {first_name},\n\nEnjoy the weekend.\n\nBest regards," },
+          weekendNote: { lastSentAt: ago(4) },
+        },
+      ],
+      null,
+      NOW,
+    );
+    await saveBatch(b, NOW);
+    await setCurrentBatch(b.id);
+    fakeTransport([{ ok: true, data: status(version ? { version } : {}) }]);
+    await connectSender({ code: CODE });
+    return b.id;
+  }
+
+  it("queues it with the weekend window after checking again", async () => {
+    const id = await seed("1.14.0");
+    const t = fakeTransport([{ ok: true, data: { items: [row("due@x.example", "sent", ago(4))], outcomes: [] } }, { ok: true, data: { added: 1, duplicates: [], rejected: [] } }]);
+    expect(await approveAndQueue(id, "Jane Doe", [], NOW)).toEqual({ ok: true, added: 1, duplicates: 0, rejected: [] });
+    const items = (t.calls[1]!.body as { payload: { items: { window?: string; subject: string }[] } }).payload.items;
+    expect(items).toMatchObject([{ window: "weekend", subject: "Have a good weekend" }]);
+    expect((await loadBatch(id))!.drafts[0]).toMatchObject({ state: "queued", weekendNote: { lastSentAt: ago(4) } });
+  });
+
+  it("is refused for an older sender, which would send it on a weekday", async () => {
+    const id = await seed("1.13.0");
+    const t = fakeTransport([]);
+    expect(await approveAndQueue(id, "Jane Doe", [], NOW)).toMatchObject({ ok: false, error: { kind: "blocked", message: "Update your sender to 1.14.0 to send weekend notes (Settings → Sender)." } });
+    expect(t.calls).toEqual([]);
+  });
+});
