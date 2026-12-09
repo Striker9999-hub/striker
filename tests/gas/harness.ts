@@ -28,6 +28,7 @@ export interface Snapshot {
   sent: MailMessage[];
   triggers: string[];
   alerts: unknown[][];
+  dialogs: { title: string; html: string }[];
   menus: unknown[];
   logs: string[];
   gmailQueries: string[];
@@ -152,6 +153,101 @@ class FakeSheet {
 /** A well-formed web app URL for tests (never contacted). */
 export const TEST_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbTestDeployment0123456789abcdef/exec";
 
+interface FakeFile {
+  name: string;
+  type: string;
+  source: string;
+}
+
+/**
+ * script.googleapis.com as the sender's path A sees it. Off by default, like
+ * a fresh account ("Google Apps Script API" setting not turned on).
+ */
+export class FakeScriptApi {
+  static readonly SCRIPT_ID = "1TestScriptId0123456789abcdefghijklmnopqrstuvwx";
+  enabled = false;
+  /** Answer this status (and text) to the next calls instead, one per call. */
+  failures: { status: number; text: string }[] = [];
+  /** Fail the first call to this endpoint ("POST /versions"), once. */
+  failOnce = new Map<string, { status: number; text: string }>();
+  head: FakeFile[] = [
+    { name: "appsscript", type: "JSON", source: "{}" },
+    { name: "Code", type: "SERVER_JS", source: "// deployed sender" },
+  ];
+  versions: FakeFile[][] = [];
+  deployments: { deploymentId: string; deploymentConfig: { versionNumber: number }; entryPoints: unknown[] }[] = [];
+  calls: string[] = [];
+
+  /** A web app deployed by hand (before path A): serving `url` at version 1. */
+  deployedByHand(url: string): void {
+    this.versions.push(this.head.map((f) => ({ ...f })));
+    const id = /\/s\/([^/]+)\/exec$/.exec(url)![1]!;
+    this.deployments.push({ deploymentId: id, deploymentConfig: { versionNumber: 1 }, entryPoints: [this.entry(url)] });
+  }
+
+  private entry(url: string) {
+    return { entryPointType: "WEB_APP", webApp: { url } };
+  }
+
+  handle(url: string, method: string, payload: string | undefined, headers?: Record<string, string>): { status: number; text: string } {
+    const base = `https://script.googleapis.com/v1/projects/${FakeScriptApi.SCRIPT_ID}`;
+    if (!url.startsWith(base)) throw new Error(`unexpected fetch: ${url}`);
+    const path = url.slice(base.length);
+    this.calls.push(`${method.toUpperCase()} ${path}`);
+    if (headers?.Authorization !== "Bearer test-token") return { status: 401, text: "no token" };
+    if (!this.enabled) {
+      return { status: 403, text: JSON.stringify({ error: { code: 403, message: "User has not enabled the Apps Script API. Enable it by visiting https://script.google.com/home/usersettings then retry." } }) };
+    }
+    const key = `${method.toUpperCase()} ${path}`;
+    const once = this.failOnce.get(key);
+    if (once) {
+      this.failOnce.delete(key);
+      return once;
+    }
+    const fail = this.failures.shift();
+    if (fail) return fail;
+    const body = payload ? (JSON.parse(payload) as Record<string, unknown>) : {};
+    const ok = (v: unknown) => ({ status: 200, text: JSON.stringify(v) });
+    if (method === "get" && path === "/deployments") return ok({ deployments: this.deployments });
+    if (method === "post" && path === "/versions") {
+      this.versions.push(this.head.map((f) => ({ ...f })));
+      return ok({ versionNumber: this.versions.length });
+    }
+    if (method === "post" && path === "/deployments") {
+      const id = `AKfycbApiDeployment${String(this.deployments.length).padStart(20, "0")}`;
+      const d = {
+        deploymentId: id,
+        deploymentConfig: { versionNumber: Number(body.versionNumber) },
+        entryPoints: [this.entry(`https://script.google.com/macros/s/${id}/exec`)],
+      };
+      this.deployments.push(d);
+      return ok(d);
+    }
+    const put = /^\/deployments\/([^/?]+)$/.exec(path);
+    if (method === "put" && put) {
+      const d = this.deployments.find((x) => x.deploymentId === decodeURIComponent(put[1]!));
+      if (!d) return { status: 404, text: "no deployment" };
+      d.deploymentConfig = { versionNumber: Number((body.deploymentConfig as { versionNumber: number }).versionNumber) };
+      return ok(d);
+    }
+    const content = /^\/content(?:\?versionNumber=(\d+))?$/.exec(path);
+    if (content && method === "get") {
+      const files = content[1] ? this.versions[Number(content[1]) - 1] : this.head;
+      return files ? ok({ files: files.map((f) => ({ ...f, createTime: "2026-12-09T00:00:00Z" })) }) : { status: 404, text: "no version" };
+    }
+    if (content && method === "put") {
+      this.head = (body.files as FakeFile[]).map((f) => ({ ...f }));
+      return ok({ files: this.head });
+    }
+    return { status: 400, text: `unsupported ${method} ${path}` };
+  }
+
+  /** The version the (only or first) deployment serves. */
+  servedVersion(): number | undefined {
+    return this.deployments[0]?.deploymentConfig.versionNumber;
+  }
+}
+
 export class GasRuntime {
   now: number;
   random: () => number;
@@ -163,6 +259,10 @@ export class GasRuntime {
   inbox: MailMessage[] = [];
   triggers: string[] = [];
   alerts: unknown[][] = [];
+  /** Modal dialogs shown (HtmlService, since 1.15.0). */
+  dialogs: { title: string; html: string }[] = [];
+  /** The fake Apps Script API (script.googleapis.com) behind UrlFetchApp. */
+  scriptApi = new FakeScriptApi();
   menus: unknown[] = [];
   logs: string[] = [];
   gmailQueries: string[] = [];
@@ -278,6 +378,7 @@ export class GasRuntime {
       sent: this.sent.map((m) => ({ ...m })),
       triggers: [...this.triggers],
       alerts: this.alerts.map((a) => [...a]),
+      dialogs: this.dialogs.map((d) => ({ ...d })),
       menus: [...this.menus],
       logs: [...this.logs],
       gmailQueries: [...this.gmailQueries],
@@ -326,6 +427,7 @@ export class GasRuntime {
         host.alerts.push(args);
         return host.alertAnswer;
       },
+      showModalDialog: (page: { html: string }, title: string) => void host.dialogs.push({ title, html: page.html }),
       createMenu: (title: string) => {
         const items: unknown[] = [];
         const menu = {
@@ -345,6 +447,7 @@ export class GasRuntime {
         return s;
       },
       getSpreadsheetTimeZone: () => host.timeZone,
+      getName: () => "My Striker Sheet",
     };
     return {
       console: { log: (...a: unknown[]) => void host.logs.push(a.map(String).join(" ")) },
@@ -426,6 +529,8 @@ export class GasRuntime {
             throw new host.ctxError("Authorization is required to perform that action.");
           }
         },
+        getScriptId: () => FakeScriptApi.SCRIPT_ID,
+        getOAuthToken: () => "test-token",
         getProjectTriggers: () => host.triggers.map((h) => ({ getHandlerFunction: () => h, __h: h })),
         deleteTrigger: (t: { __h: string }) => {
           const i = host.triggers.indexOf(t.__h);
@@ -438,6 +543,18 @@ export class GasRuntime {
             }),
           }),
         }),
+      },
+      HtmlService: {
+        createHtmlOutput: (html: string) => {
+          const page = { html, setWidth: () => page, setHeight: () => page };
+          return page;
+        },
+      },
+      UrlFetchApp: {
+        fetch: (url: string, options: { method?: string; payload?: string; headers?: Record<string, string> }) => {
+          const r = host.scriptApi.handle(url, (options.method ?? "get").toLowerCase(), options.payload, options.headers);
+          return { getResponseCode: () => r.status, getContentText: () => r.text };
+        },
       },
       ContentService: {
         MimeType: { JSON: "JSON" },

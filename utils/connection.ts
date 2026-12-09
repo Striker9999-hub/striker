@@ -18,13 +18,15 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 export const MIN_SENDER_VERSION = "1.1.0";
 
 /** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
-export const LATEST_SENDER_VERSION = "1.14.0";
+export const LATEST_SENDER_VERSION = "1.15.0";
 
 /** First sender that accepts emails without the opt-out line (OPT_OUT_OFF). */
 export const OPT_OUT_OFF_SENDER = "1.12.0";
 
 /** First sender that sends warm weekend notes only in their Sat/Sun window (older ones would ignore it). */
 export const WEEKEND_NOTE_SENDER = "1.14.0";
+/** M11: updateSender and undoSenderUpdate (one-click updates from Settings). */
+export const ONE_CLICK_UPDATE_SENDER = "1.15.0";
 
 /**
  * The GitHub release with this sender's two files (Code.js, appsscript.json).
@@ -47,6 +49,7 @@ export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
   { version: "1.12.0", adds: "sending without the opt-out line" },
   { version: "1.13.0", adds: "saving an edited email without its opt-out line" },
   { version: "1.14.0", adds: "warm weekend notes" },
+  { version: "1.15.0", adds: "one-click sender updates" },
 ];
 
 /** True when a newer sender than the connected one comes with this extension. */

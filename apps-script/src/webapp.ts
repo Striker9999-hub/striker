@@ -12,7 +12,12 @@ import {
   type SendNowResult,
   type SenderStatus,
   type UndoSendNowResult,
+  type UndoSenderUpdateResult,
+  type UpdateSenderResult,
 } from "../../shared/types";
+import { bundleDigestInput, compareVersions } from "../../shared/setupHandoff";
+import { installBundle, restoreVersion } from "./deploy";
+import { bundleVersion } from "./logic/deploy";
 import { bouncedRecipients } from "./logic/bounces";
 import { type RowChange, editRow, removeRow, resolveRow, restoreRow, retryRow } from "./logic/manage";
 import { type OutcomeEntry, changeEntries, foldOutcomes, isOutcome } from "./logic/outcomes";
@@ -90,6 +95,8 @@ const ACTIONS: readonly ApiAction[] = [
   "deleteCampaign",
   "sendNow",
   "undoSendNow",
+  "updateSender",
+  "undoSenderUpdate",
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
@@ -202,6 +209,10 @@ export function handleRequest(body: string): ApiResponse {
         return sendNow(request.payload, now);
       case "undoSendNow":
         return undoSendNow(request.payload, now);
+      case "updateSender":
+        return updateSender(request.payload);
+      case "undoSenderUpdate":
+        return undoSenderUpdate();
       default:
         return { ok: false, error: "unknown_action" };
     }
@@ -590,7 +601,51 @@ export function getStatus(now: Date): SenderStatus {
     capFreesAt: capFrees === null ? null : new Date(capFrees).toISOString(),
     googleLimitUntil: googleLimitUntil === null ? null : new Date(googleLimitUntil).toISOString(),
     lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),
+    undoVersion: state.getUndo()?.senderVersion ?? null,
   };
+}
+
+/**
+ * 1.15.0 (M11): replaces the sender with the bundle the extension shipped,
+ * only when the user clicked Update. Checked first: the bundle's own version
+ * must be newer (never a downgrade) and match, and its SHA-256 must equal
+ * the hash the extension shipped with. The same deployment is kept, so the
+ * URL and connection code don't change; the old version stays saved for Undo.
+ * Runs under the lock, so never while an email is being sent.
+ */
+function updateSender(payload: unknown): ApiResponse<UpdateSenderResult> {
+  if (!isRecord(payload)) return { ok: false, error: "invalid_bundle" };
+  const { code, manifest, sha256, version } = payload;
+  if (typeof code !== "string" || typeof manifest !== "string" || typeof sha256 !== "string" || typeof version !== "string") {
+    return { ok: false, error: "invalid_bundle" };
+  }
+  if (code.length > 2_000_000 || manifest.length > 20_000 || bundleVersion(code) !== version) return { ok: false, error: "invalid_bundle" };
+  try {
+    JSON.parse(manifest);
+  } catch {
+    return { ok: false, error: "invalid_bundle" };
+  }
+  const order = compareVersions(version, SENDER_VERSION);
+  if (order === null) return { ok: false, error: "invalid_bundle" };
+  if (order < 0) return { ok: false, error: "downgrade" };
+  if (order === 0) return { ok: false, error: "same_version" };
+  if (sha256Hex(bundleDigestInput(code, manifest)) !== sha256.toLowerCase()) return { ok: false, error: "hash_mismatch" };
+  const installed = installBundle(code, manifest, `Striker sender ${version}`);
+  if (!installed.ok) return { ok: false, error: installed.error };
+  state.setUndo({ versionNumber: installed.previous, senderVersion: SENDER_VERSION });
+  console.log(`sender updated: ${SENDER_VERSION} -> ${version}`);
+  return { ok: true, data: { from: SENDER_VERSION, to: version } };
+}
+
+/** 1.15.0: puts back the version the last update replaced (its code and the deployment). */
+function undoSenderUpdate(): ApiResponse<UndoSenderUpdateResult> {
+  const undo = state.getUndo();
+  if (!undo) return { ok: false, error: "nothing_to_undo" };
+  const restored = restoreVersion(undo.versionNumber, `Striker sender ${undo.senderVersion} (undo)`);
+  if (!restored.ok) return { ok: false, error: restored.error };
+  state.setUndo(null);
+  console.log(`sender update undone: back to ${undo.senderVersion}`);
+  return { ok: true, data: { restored: undo.senderVersion } };
 }
 
 /**

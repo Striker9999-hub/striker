@@ -81,7 +81,10 @@ export type ApiAction =
   | "deleteCampaign"
   // Sender 1.8.0
   | "sendNow"
-  | "undoSendNow";
+  | "undoSendNow"
+  // Sender 1.15.0 (M11): one-click update and its undo
+  | "updateSender"
+  | "undoSenderUpdate";
 
 export interface ApiRequest {
   secret: string;
@@ -159,6 +162,8 @@ export interface SenderStatus {
   googleLimitUntil?: string | null;
   /** 1.10.0: the last full run of the 1-minute trigger (at least every 15 minutes while it works). */
   lastRunAt?: string | null;
+  /** 1.15.0: the sender version "Undo update" goes back to; null when there's nothing to undo. */
+  undoVersion?: string | null;
 }
 
 /** pushSettings reply: the settings read back from the Sheet after writing. */
@@ -362,4 +367,23 @@ export interface UndoSendNowResult {
   /** Ids that weren't waiting with Send now (already sent, or never marked). */
   notPending: string[];
   items: QueueItemView[];
+}
+
+/** 1.15.0 updateSender request: the bundle shipped inside the extension. */
+export interface UpdateSenderInput {
+  code: string;
+  manifest: string;
+  /** SHA-256 (hex) of bundleDigestInput(code, manifest), as the extension shipped it. */
+  sha256: string;
+  version: string;
+}
+
+export interface UpdateSenderResult {
+  from: string;
+  to: string;
+}
+
+export interface UndoSenderUpdateResult {
+  /** The sender version now running again. */
+  restored: string;
 }

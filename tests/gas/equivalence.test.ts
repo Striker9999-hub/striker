@@ -21,6 +21,8 @@ import { DEFAULT_OPT_OUT_LINE, LEGACY_OPT_OUT_LINES, OPT_OUT_OFF } from "@/share
 const OPT_OUT_LINE = LEGACY_OPT_OUT_LINES[0]!;
 import { buildGas } from "@/scripts/build-gas.mjs";
 import { GasRuntime, type SendBehaviour, TEST_WEBAPP_URL, prng } from "./harness";
+import { codeInDialog, setupDialogHtml } from "@/apps-script/src/logic/setupDialog";
+import { EXTENSION_IDS, bundleDigestInput } from "@/shared/setupHandoff";
 import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
@@ -608,8 +610,6 @@ describe("rebuilt Apps Script bundle", () => {
       "Google's daily limit reached, continues automatically",
       "authorization was revoked",
       "bounced",
-      "Striker connection code",
-      "Paste your web app URL first",
       "the /dev test URL",
       "isn't a web app URL",
       "isn't stored anywhere you can see",
@@ -617,6 +617,8 @@ describe("rebuilt Apps Script bundle", () => {
     ]) {
       expect(alerts).toContain(s);
     }
+    // 1.15.0: the code and the deploy-by-hand steps are in the Set up dialog.
+    expect(ref.final.dialogs.map((d) => d.title)).toEqual(expect.arrayContaining(["Striker connection code", "Striker: deploy the sender"]));
     for (const c of ["sent:test_email", "uncertain:test_email"]) expect(codes, c).toContain(c);
     expect(ref.final.sent.filter((m) => m.subject === "Striker test email").length).toBe(2);
   });
@@ -823,7 +825,8 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       const rt = fresh(rebuilt);
       rt.call("strikerSetup");
       expect(rt.props.has("SECRET")).toBe(false);
-      expect(lastAlert(rt)).toContain("Deploy → Manage deployments");
+      // 1.15.0: the API setting is off in a fresh account, so the dialog walks through deploying by hand.
+      expect(rt.dialogs.at(-1)!.html).toContain("Deploy → New deployment");
       expect(rt.triggers).toEqual(["strikerTick"]);
       expect(setting(rt, "WEBAPP_URL")).toBe("");
     });
@@ -846,11 +849,11 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.call("strikerSetup");
       rt.setSetting("WEBAPP_URL", `  ${TEST_WEBAPP_URL}\n`);
       rt.call("strikerSetup");
-      const alert = rt.alerts.at(-1)!;
-      expect(alert[0]).toBe("Striker connection code");
-      const code = String(alert[1]).split("\n")[0];
+      const dialog = rt.dialogs.at(-1)!;
+      expect(dialog.title).toBe("Striker connection code");
+      const code = codeInDialog(dialog.html)!;
       expect(parseConnectionCode(code)).toEqual({ url: TEST_WEBAPP_URL, secret: rt.props.get("SECRET") });
-      expect(String(alert[1])).not.toContain(rt.props.get("SECRET")!); // only inside the code
+      expect(dialog.html).not.toContain(rt.props.get("SECRET")!); // only inside the code
     });
 
     it("accepts a Google Workspace web app URL", () => {
@@ -859,7 +862,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.call("strikerSetup");
       rt.setSetting("WEBAPP_URL", ws);
       rt.call("strikerSetup");
-      expect(parseConnectionCode(String(rt.alerts.at(-1)![1]).split("\n")[0])).toEqual({
+      expect(parseConnectionCode(codeInDialog(rt.dialogs.at(-1)!.html)!)).toEqual({
         url: ws,
         secret: rt.props.get("SECRET"),
       });
@@ -892,7 +895,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("WEBAPP_URL", TEST_WEBAPP_URL);
       rt.call("strikerNewSecret");
       expect(rt.props.get("SECRET")).not.toBe(secret);
-      expect(parseConnectionCode(String(rt.alerts.at(-1)![1]).split("\n")[0])?.secret).toBe(rt.props.get("SECRET"));
+      expect(parseConnectionCode(codeInDialog(rt.dialogs.at(-1)!.html)!)?.secret).toBe(rt.props.get("SECRET"));
     });
   });
 
@@ -905,7 +908,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.14.0",
+        version: "1.15.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1156,7 +1159,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.14.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.15.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1304,7 +1307,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.14.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.15.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -2481,5 +2484,184 @@ describe("1.14.0: warm weekend notes", () => {
     // A weekend note's own row lists its window.
     call(rt, "addToQueue", { batchId: "b2", approvedAt, items: [note("w2")] });
     expect(call(rt, "listQueue").data.items.find((i: any) => i.id === "w2")).toMatchObject({ window: "weekend" });
+  });
+});
+
+describe("1.15.0: easy setup and updates", () => {
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const MON = Date.UTC(2026, 10, 16, 15, 0);
+  const fresh = (code: string) => new GasRuntime(code, { startMs: MON, seed: 15 });
+  const setting = (rt: GasRuntime, key: string) => rt.sheet("Settings")!.data.find((r) => r[0] === key)?.[1];
+  const manifest = '{"timeZone":"Etc/UTC"}';
+  function bundle(version: string, over: Partial<Record<"sha256" | "version" | "code", string>> = {}) {
+    const code = over.code ?? `// new sender\n  var SENDER_VERSION = "${version}";\n`;
+    const sha256 = over.sha256 ?? createHash("sha256").update(bundleDigestInput(code, manifest), "utf8").digest("hex");
+    return { code, manifest, sha256, version: over.version ?? version };
+  }
+  /** Set up by hand (path B, as 1.14.0 users did), then the API setting turned on. */
+  function handDeployed(): GasRuntime {
+    const rt = fresh(rebuilt);
+    rt.setUp();
+    rt.scriptApi.deployedByHand(TEST_WEBAPP_URL);
+    rt.scriptApi.enabled = true;
+    return rt;
+  }
+
+  describe("Set up (path A and path B)", () => {
+    it("deploys the web app itself and shows the code in a dialog; 1.14.0 asked for the URL", () => {
+      const rt = fresh(rebuilt);
+      rt.scriptApi.enabled = true;
+      rt.call("strikerSetup");
+      const url = setting(rt, "WEBAPP_URL")!;
+      expect(url).toMatch(/^https:\/\/script\.google\.com\/macros\/s\/AKfycbApiDeployment\d+\/exec$/);
+      expect(rt.scriptApi.calls).toEqual(["GET /deployments", "POST /versions", "POST /deployments"]);
+      expect(rt.props.get("DEPLOYMENT_ID")).toBe(rt.scriptApi.deployments[0]!.deploymentId);
+      const dialog = rt.dialogs.at(-1)!;
+      expect(dialog.title).toBe("Striker connection code");
+      expect(parseConnectionCode(codeInDialog(dialog.html)!)).toEqual({ url, secret: rt.props.get("SECRET") });
+      expect(dialog.html).toContain("Connect Striker");
+      expect(dialog.html).toContain(EXTENSION_IDS[0]);
+
+      const old = fresh(REFERENCE_RAW);
+      old.scriptApi.enabled = true;
+      old.call("strikerSetup");
+      expect(old.props.has("SECRET")).toBe(false);
+      expect(JSON.stringify(old.alerts.at(-1))).toContain("Paste your web app URL first");
+      expect(old.scriptApi.calls).toEqual([]);
+    });
+
+    it("running Set up again reuses the same deployment, so the URL stays", () => {
+      const rt = fresh(rebuilt);
+      rt.scriptApi.enabled = true;
+      rt.call("strikerSetup");
+      const url = setting(rt, "WEBAPP_URL");
+      rt.props.delete("SECRET");
+      rt.setSetting("WEBAPP_URL", "");
+      rt.call("strikerSetup");
+      expect(rt.scriptApi.deployments).toHaveLength(1);
+      expect(setting(rt, "WEBAPP_URL")).toBe(url);
+      expect(rt.scriptApi.servedVersion()).toBe(2);
+    });
+
+    it.each([
+      ["the API setting is off", (rt: GasRuntime) => void (rt.scriptApi.enabled = false), "setting is off"],
+      ["Google refuses", (rt: GasRuntime) => void rt.scriptApi.failures.push({ status: 403, text: "forbidden" }), "Google admin"],
+      ["the API fails", (rt: GasRuntime) => void rt.scriptApi.failures.push({ status: 500, text: "oops" }), "in a minute"],
+    ])("when %s, the dialog says so and walks through deploying by hand", (_l, arrange, words) => {
+      const rt = fresh(rebuilt);
+      rt.scriptApi.enabled = true;
+      arrange(rt);
+      rt.call("strikerSetup");
+      expect(rt.props.has("SECRET")).toBe(false);
+      const dialog = rt.dialogs.at(-1)!;
+      expect(dialog.title).toBe("Striker: deploy the sender");
+      expect(dialog.html).toContain(words);
+      expect(dialog.html).toContain("Who has access: <b>Anyone</b>");
+      expect(setting(rt, "WEBAPP_URL")).toBe("");
+    });
+
+    it("Save and connect checks the pasted URL, then creates the secret once", () => {
+      const rt = fresh(rebuilt);
+      rt.call("strikerSetup");
+      const save = (url: unknown) => (rt.call("strikerSaveWebAppUrl", url) as { result: { code?: string; error?: string } }).result;
+      expect(save("").error).toContain("Paste the web app URL");
+      expect(save(TEST_WEBAPP_URL.replace(/exec$/, "dev")).error).toContain("/dev test URL");
+      expect(save("https://example.com/x").error).toContain("isn't a web app URL");
+      expect(save(42).error).toContain("Paste the web app URL");
+      expect(rt.props.has("SECRET")).toBe(false);
+      const ok = save(`  ${TEST_WEBAPP_URL} `);
+      expect(parseConnectionCode(ok.code!)).toEqual({ url: TEST_WEBAPP_URL, secret: rt.props.get("SECRET") });
+      expect(setting(rt, "WEBAPP_URL")).toBe(TEST_WEBAPP_URL);
+      const secret = rt.props.get("SECRET");
+      expect(save(TEST_WEBAPP_URL).error).toContain("already connected");
+      expect(rt.props.get("SECRET")).toBe(secret);
+      expect(() => fresh(REFERENCE_RAW).call("strikerSaveWebAppUrl", TEST_WEBAPP_URL)).toThrow("no global function");
+    });
+
+    it("the dialog keeps the Sheet name and code as data, never as markup", () => {
+      const html = setupDialogHtml({ kind: "code", code: "striker1.abc", sheetName: "</script><img src=x onerror=alert(1)>", deployed: true });
+      expect(html).not.toContain("</script><img");
+      expect(html.match(/<\/script>/g)).toHaveLength(1);
+      expect(codeInDialog(html)).toBe("striker1.abc");
+    });
+
+    it("existing users are asked to allow the new permissions", () => {
+      const scopes = JSON.parse(readFileSync(resolve(__dirname, "../../apps-script/appsscript.json"), "utf8")).oauthScopes as string[];
+      for (const s of ["script.projects", "script.deployments", "script.external_request"]) {
+        expect(scopes).toContain(`https://www.googleapis.com/auth/${s}`);
+      }
+    });
+  });
+
+  describe("updateSender and undoSenderUpdate", () => {
+    it("replaces the code, keeps the same deployment and offers Undo; 1.14.0 doesn't know the action", () => {
+      const rt = handDeployed();
+      const before = rt.scriptApi.head.find((f) => f.name === "appsscript")!.source;
+      const r = call(rt, "updateSender", bundle("1.16.0"));
+      expect(r).toEqual({ ok: true, data: { from: "1.15.0", to: "1.16.0" } });
+      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toContain('SENDER_VERSION = "1.16.0"');
+      expect(rt.scriptApi.head.find((f) => f.name === "appsscript")!.source).toBe(manifest);
+      expect(before).not.toBe(manifest);
+      expect(rt.scriptApi.deployments).toHaveLength(1);
+      expect(rt.scriptApi.servedVersion()).toBe(2);
+      expect(call(rt, "getStatus").data.undoVersion).toBe("1.15.0");
+
+      const old = fresh(REFERENCE_RAW);
+      old.setUp();
+      expect(call(old, "updateSender", bundle("1.16.0"))).toEqual({ ok: false, error: "unknown_action" });
+    });
+
+    it("Undo puts back the old code and version; a second Undo has nothing to do", () => {
+      const rt = handDeployed();
+      call(rt, "updateSender", bundle("1.16.0"));
+      expect(call(rt, "undoSenderUpdate")).toEqual({ ok: true, data: { restored: "1.15.0" } });
+      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toBe("// deployed sender");
+      expect(rt.scriptApi.servedVersion()).toBe(1);
+      expect(call(rt, "getStatus").data.undoVersion).toBeNull();
+      expect(call(rt, "undoSenderUpdate")).toEqual({ ok: false, error: "nothing_to_undo" });
+    });
+
+    it.each([
+      ["a wrong hash", bundle("1.16.0", { sha256: "0".repeat(64) }), "hash_mismatch"],
+      ["an older version", bundle("1.14.0"), "downgrade"],
+      ["the same version", bundle("1.15.0"), "same_version"],
+      ["a version that doesn't match the code", bundle("1.16.0", { version: "1.17.0" }), "invalid_bundle"],
+      ["no version in the code", bundle("1.16.0", { code: "// nothing" }), "invalid_bundle"],
+      ["no bundle", undefined, "invalid_bundle"],
+    ])("refuses %s and changes nothing", (_l, payload, error) => {
+      const rt = handDeployed();
+      expect(call(rt, "updateSender", payload)).toEqual({ ok: false, error });
+      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toBe("// deployed sender");
+      expect(rt.scriptApi.servedVersion()).toBe(1);
+      expect(rt.props.has("UNDO_VERSION_NUMBER")).toBe(false);
+    });
+
+    it("refuses while an email is being sent, without the secret, and when the API setting is off", () => {
+      const rt = handDeployed();
+      rt.lockAvailable = false;
+      expect(call(rt, "updateSender", bundle("1.16.0"))).toEqual({ ok: false, error: "busy" });
+      rt.lockAvailable = true;
+      expect((rt.doPost({ secret: "0".repeat(64), action: "updateSender", payload: bundle("1.16.0") }) as Reply).response.error).toBe("unauthorized");
+      rt.scriptApi.enabled = false;
+      expect(call(rt, "updateSender", bundle("1.16.0"))).toEqual({ ok: false, error: "not_enabled" });
+      expect(rt.scriptApi.servedVersion()).toBe(1);
+    });
+
+    it("puts the old code back when saving the new version fails", () => {
+      const rt = handDeployed();
+      rt.scriptApi.failOnce.set("POST /versions", { status: 500, text: "oops" });
+      expect(call(rt, "updateSender", bundle("1.16.0"))).toEqual({ ok: false, error: "failed" });
+      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toBe("// deployed sender");
+      expect(rt.scriptApi.servedVersion()).toBe(1);
+      expect(call(rt, "getStatus").data.undoVersion).toBeNull();
+    });
+
+    it("refuses without a deployment it can find", () => {
+      const rt = fresh(rebuilt);
+      rt.setUp();
+      rt.scriptApi.enabled = true;
+      expect(call(rt, "updateSender", bundle("1.16.0"))).toEqual({ ok: false, error: "no_deployment" });
+    });
   });
 });

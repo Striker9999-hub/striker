@@ -9,15 +9,18 @@ import {
   MAX_DAILY_SENDS,
   MIN_GAP_MINUTES,
 } from "../../shared/limits";
-import { WEBAPP_URL_HELP, formatConnectionCode, webAppUrlProblem } from "../../shared/connection";
+import { WEBAPP_URL_HELP, type WebAppUrlProblem, formatConnectionCode, webAppUrlProblem } from "../../shared/connection";
 import { AUTHORIZATION_HELP, statusLine, uncertainWarning, watchdogWarning } from "../../shared/statusText";
 import { computeNextSendAt } from "./logic/gap";
 import { parseSettings } from "./logic/settings";
 import { tick } from "./scheduler";
 import { getStatus, handleRequest } from "./webapp";
 import { requireAllScopes } from "./auth";
-import { ensureSheets, readSettings } from "./sheet";
+import { deployWebApp } from "./deploy";
+import { type SetupDialog, setupDialogHtml } from "./logic/setupDialog";
+import { ensureSheets, readSettings, writeSettings } from "./sheet";
 import { generateSecret, getSecret, isPaused, pause, resume, wakeNow } from "./state";
+import { SENDER_VERSION } from "./version";
 
 export const limits = {
   MAX_DAILY_SENDS,
@@ -81,8 +84,46 @@ export function strikerSetup(): void {
     );
     return;
   }
+  // 1.15.0 (M11 path A): no URL yet, so Set up deploys the web app itself;
+  // if Google doesn't let it, the dialog walks through deploying by hand (path B).
+  if ((readSettings().WEBAPP_URL ?? "").trim() === "") {
+    const deployed = deployWebApp(`Striker sender ${SENDER_VERSION}`);
+    if (!deployed.ok) {
+      showDialog({ kind: "url", sheetName: sheetName(), problem: deployed.problem });
+      return;
+    }
+    writeSettings({ WEBAPP_URL: deployed.data.url });
+    showCode(deployed.data.url, generateSecret(), true);
+    return;
+  }
   const url = webAppUrlOrExplain();
   if (url !== null) showCode(url, generateSecret());
+}
+
+const PASTED_URL_HELP: Record<WebAppUrlProblem, string> = {
+  empty: "Paste the web app URL first.",
+  dev: "That's the /dev test URL. Copy the Web app URL instead: Deploy → Manage deployments; it ends in /exec.",
+  invalid: "That isn't a web app URL. It looks like https://script.google.com/macros/s/…/exec.",
+};
+
+/**
+ * 1.15.0 path B: the Set up dialog's "Save and connect" (google.script.run).
+ * Saves the pasted /exec URL and creates the secret; never rotates one.
+ */
+export function strikerSaveWebAppUrl(raw: unknown): { code: string } | { error: string } {
+  const url = typeof raw === "string" ? raw.trim() : "";
+  const problem = webAppUrlProblem(url);
+  if (problem !== null) return { error: PASTED_URL_HELP[problem] };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30_000);
+  try {
+    if (getSecret()) return { error: "Striker is already connected. To connect again, use Striker → Generate new secret." };
+    writeSettings({ WEBAPP_URL: url });
+    wakeNow();
+    return { code: formatConnectionCode(url, generateSecret()) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Refuses before rotating when WEBAPP_URL is unusable, so the old code keeps working. */
@@ -98,12 +139,19 @@ export function strikerNewSecret(): void {
   if (answer === ui.Button.OK) showCode(url, generateSecret());
 }
 
-function showCode(url: string, secret: string): void {
-  SpreadsheetApp.getUi().alert(
-    "Striker connection code",
-    `${formatConnectionCode(url, secret)}\n\nPaste this into the Striker extension. It will not be shown again.`,
-    SpreadsheetApp.getUi().ButtonSet.OK,
-  );
+function sheetName(): string {
+  return SpreadsheetApp.getActiveSpreadsheet().getName();
+}
+
+/** 1.15.0: the Set up dialog (connect button, code to copy, or path B). */
+function showDialog(view: SetupDialog): void {
+  const page = HtmlService.createHtmlOutput(setupDialogHtml(view)).setWidth(480).setHeight(460);
+  SpreadsheetApp.getUi().showModalDialog(page, view.kind === "code" ? "Striker connection code" : "Striker: deploy the sender");
+}
+
+/** Shown once: the code isn't stored anywhere the owner can see it again. */
+function showCode(url: string, secret: string, deployed = false): void {
+  showDialog({ kind: "code", code: formatConnectionCode(url, secret), sheetName: sheetName(), deployed });
 }
 
 /**

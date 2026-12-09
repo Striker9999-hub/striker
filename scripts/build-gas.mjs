@@ -23,6 +23,7 @@ export const GAS_ENTRY_POINTS = [
   "strikerNewSecret",
   "strikerPause",
   "strikerResume",
+  "strikerSaveWebAppUrl",
 ];
 
 const footer = GAS_ENTRY_POINTS.map((name) => `function ${name}(e) { return Striker.${name}(e); }`).join("\n");

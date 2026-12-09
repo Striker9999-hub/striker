@@ -15,6 +15,9 @@ const KEY = {
   lastRunAt: "LAST_RUN_AT",
   googleLimitUntil: "GOOGLE_LIMIT_UNTIL",
   archivedOn: "ARCHIVED_ON",
+  deploymentId: "DEPLOYMENT_ID",
+  undoVersionNumber: "UNDO_VERSION_NUMBER",
+  undoSenderVersion: "UNDO_SENDER_VERSION",
 } as const;
 
 const PAUSE_REASONS: readonly string[] = ["user", "quota", "auth", "bounces"] satisfies PauseReason[];
@@ -134,4 +137,29 @@ export function getArchivedOn(): string | null {
 
 export function setArchivedOn(day: string): void {
   props().setProperty(KEY.archivedOn, day);
+}
+
+/** 1.15.0: the web app deployment Set up created or found (path A). */
+export function getDeploymentId(): string | null {
+  return props().getProperty(KEY.deploymentId);
+}
+
+export function setDeploymentId(id: string): void {
+  props().setProperty(KEY.deploymentId, id);
+}
+
+/** 1.15.0: what "Undo update" goes back to: the saved Apps Script version and the sender version it holds. */
+export function getUndo(): { versionNumber: number; senderVersion: string } | null {
+  const n = readMs(KEY.undoVersionNumber);
+  const v = props().getProperty(KEY.undoSenderVersion);
+  return n !== null && v ? { versionNumber: n, senderVersion: v } : null;
+}
+
+export function setUndo(undo: { versionNumber: number; senderVersion: string } | null): void {
+  if (undo === null) {
+    props().deleteProperty(KEY.undoVersionNumber);
+    props().deleteProperty(KEY.undoSenderVersion);
+    return;
+  }
+  props().setProperties({ [KEY.undoVersionNumber]: String(undo.versionNumber), [KEY.undoSenderVersion]: undo.senderVersion });
 }
