@@ -17,7 +17,13 @@ export const CONTACT_FIELDS = [
 export type ContactField = (typeof CONTACT_FIELDS)[number];
 
 /** Raw cell values for one CSV row, by mapped field. */
-export type ContactInput = Partial<Record<ContactField, string>>;
+export type ContactInput = Partial<Record<ContactField, string>> & {
+  /** Columns kept as contact info: [header, value]. */
+  extra?: [string, string][];
+};
+
+/** Kept columns per contact, and their sizes. */
+export const EXTRA_LIMITS = { columns: 10, labelChars: 60, valueChars: 300 } as const;
 
 export type RejectCode = "no_email" | "multiple_emails" | "invalid_format" | "noreply" | "duplicate_in_file";
 
@@ -62,6 +68,8 @@ export interface ValidContact {
   ready?: ReadyEmail;
   /** The file had a Subject or a Body for this row, but not both: Striker writes this email. */
   readyMissing?: "subject" | "body";
+  /** Columns kept as contact info (flexible files): [header, value], never put in an email. */
+  extra?: [string, string][];
   /** IANA zone from the contact's own columns (§3.1); else the list default applies. */
   timeZone?: string;
   timeZoneSource?: TimeZoneSource;
@@ -210,10 +218,19 @@ export function normalizeBody(text: string): string {
     .trim();
 }
 
-/** Subject and Body cells → the ready-made email, or which half is missing. */
+/**
+ * Subject and Body cells → the ready-made email, or which half is missing.
+ * A body whose first line is "Subject: …" gives the subject (when the
+ * Subject cell is blank) and loses that line.
+ */
 export function readyEmailOf(input: ContactInput): { ready?: ReadyEmail; missing?: "subject" | "body" } {
-  const subject = (input.subject ?? "").replace(/\s+/g, " ").trim();
-  const body = normalizeBody(input.body ?? "");
+  let subject = (input.subject ?? "").replace(/\s+/g, " ").trim();
+  let body = normalizeBody(input.body ?? "");
+  const head = /^subject\s*:[ \t]*(.*)(?:\n|$)/i.exec(body);
+  if (head) {
+    if (!subject) subject = head[1]!.replace(/\s+/g, " ").trim();
+    body = normalizeBody(body.slice(head[0].length));
+  }
   if (subject && body) return { ready: { subject, body } };
   if (subject) return { missing: "body" };
   if (body) return { missing: "subject" };
@@ -276,6 +293,11 @@ export function validateContact(input: ContactInput): RowVerdict {
   const r = readyEmailOf(input);
   if (r.ready) contact.ready = r.ready;
   if (r.missing) contact.readyMissing = r.missing;
+  const extra = (input.extra ?? [])
+    .map(([k, v]): [string, string] => [k.replace(/\s+/g, " ").trim().slice(0, EXTRA_LIMITS.labelChars), v.replace(/\s+/g, " ").trim().slice(0, EXTRA_LIMITS.valueChars)])
+    .filter(([k, v]) => k && v)
+    .slice(0, EXTRA_LIMITS.columns);
+  if (extra.length) contact.extra = extra;
 
   const texts = [contact.firstName, contact.lastName, contact.fullName, contact.company, contact.title, contact.location];
   if (texts.some((t) => t !== undefined && FORMULA_START.test(t))) warn("formula_start");

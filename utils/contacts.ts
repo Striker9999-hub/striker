@@ -173,6 +173,10 @@ function parseContact(v: unknown): Contact | null {
   }
   if (isRecord(v.ready) && isString(v.ready.subject) && isString(v.ready.body) && v.ready.subject && v.ready.body) c.ready = { subject: v.ready.subject, body: v.ready.body, ...(v.ready.ownSignature === true ? { ownSignature: true as const } : {}) };
   else if (v.readyMissing === "subject" || v.readyMissing === "body") c.readyMissing = v.readyMissing;
+  if (Array.isArray(v.extra)) {
+    const extra = v.extra.filter((e): e is [string, string] => Array.isArray(e) && e.length === 2 && isString(e[0]) && isString(e[1]) && !!e[0] && !!e[1]).slice(0, 10);
+    if (extra.length) c.extra = extra.map(([k, x]) => [k, x]);
+  }
   if (c.sheet?.excluded) c.selected = false;
   return c;
 }
@@ -398,9 +402,14 @@ export async function renameList(listId: string, name: string): Promise<ContactL
 
 /** A list as CSV rows (header first), with the columns Striker imports. */
 export function listCsvRows(contacts: readonly Contact[]): string[][] {
+  // Kept columns (flexible files) follow, in the order first seen.
+  const extra = [...new Set(contacts.flatMap((c) => (c.extra ?? []).map(([k]) => k)))];
   return [
-    ["Email", "First name", "Last name", "Company", "Job title", "Location", "Time zone"],
-    ...contacts.map((c) => [c.emailRaw || c.email, c.firstName ?? "", c.lastName ?? (c.fullName && !c.firstName ? c.fullName : ""), c.company ?? "", c.title ?? "", c.location ?? "", c.timeZone ?? ""]),
+    ["Email", "First name", "Last name", "Company", "Job title", "Location", "Time zone", ...extra],
+    ...contacts.map((c) => {
+      const kept = new Map(c.extra ?? []);
+      return [c.emailRaw || c.email, c.firstName ?? "", c.lastName ?? (c.fullName && !c.firstName ? c.fullName : ""), c.company ?? "", c.title ?? "", c.location ?? "", c.timeZone ?? "", ...extra.map((k) => kept.get(k) ?? "")];
+    }),
   ];
 }
 

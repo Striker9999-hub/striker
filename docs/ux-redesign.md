@@ -623,3 +623,18 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    Write runs for the rest and Review lists the rows with only a subject or
    a body. All checks apply; stock phrases are a non-blocking warning.
    Approval is still required, and the opt-out line is always added.
+3. **Opt-out line optional:** not built. It conflicts with NFR05/NFR17
+   (the opt-out line can be reworded, never removed); waiting for the
+   user's decision.
+4. **Flexible files.** Code matching first: more synonyms (Topic → Subject;
+   Message / Content / Mail text → Body; Recipient / E-mail address →
+   Email), "Title" is the subject in a file with bodies, a body split over
+   columns ("Paragraph 1", "Paragraph 2") is joined in column order with
+   blank lines (role "Body (next part)"), other columns can be kept as
+   contact info (shown in Notes, exported). A body starting with
+   "Subject: …" gives the subject. When code isn't confident
+   (`detectMapping().confident`), the AI chain suggests a mapping from the
+   headers and 3 sample rows (`utils/columnSuggest.ts`), shown as a
+   suggestion. Match columns always shows the first finished email exactly
+   as sent (`utils/readyPreview.ts`) and the signature option; Next
+   confirms it, and Review approval is still required.

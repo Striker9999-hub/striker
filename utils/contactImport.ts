@@ -59,6 +59,8 @@ export function mergeContact(old: ValidContact, input: ContactInput): ValidConta
   // A ready-made email comes only from this file: an older file's email doesn't carry over.
   if (input.subject !== undefined) merged.subject = input.subject;
   if (input.body !== undefined) merged.body = input.body;
+  if (input.extra) merged.extra = input.extra;
+  else if (old.extra) merged.extra = old.extra;
   const newPlace = LOCATION_INPUTS.some((f) => filled(input[f]));
   if (newPlace) for (const f of LOCATION_INPUTS) if (filled(input[f])) merged[f] = input[f];
   const v = validateContact(merged);
@@ -127,7 +129,7 @@ export type StoredContact = { list: ContactList; contact: Contact };
  * computed against the stored lists too.
  */
 export function buildPreview(table: CsvTable, mapping: Mapping, stored: readonly StoredContact[] = []): Preview {
-  const inputs = table.rows.map((r) => applyMapping(mapping, r.cells));
+  const inputs = table.rows.map((r) => applyMapping(mapping, r.cells, table.headers));
   const validated = validateRows(table.rows.map((r, i) => ({ row: r.row, input: inputs[i]! })));
   const otherLists = listsByEmail(stored);
 

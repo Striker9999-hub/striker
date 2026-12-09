@@ -9,6 +9,9 @@ import { loadContacts, loadLists, saveNewList } from "@/utils/contacts";
 import { appUrl, ROUTES } from "@/utils/appNav";
 import { loadCurrentBatch, newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
 import { CODE, fakeTransport } from "../utils/fakeSender";
+import { suggestMapping } from "@/utils/columnSuggest";
+
+vi.mock("@/utils/columnSuggest", () => ({ suggestMapping: vi.fn(async () => ({ ok: false, message: "Couldn't get a suggestion from the AI: match the columns yourself." })) }));
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -124,10 +127,12 @@ describe("contacts page", () => {
     const user = userEvent.setup();
     const text = ["Email,First name,Company,Subject,Body", 'ann@acme.com,Ann,Acme,Hi from me,"Hi {first_name},', "", "Short note.", "", 'Best,"', "bo@beta.io,Bo,Beta,Hello Beta,\"Hi Bo,\n\nAnother.\n\nThanks,\""].join("\n");
     await choose(user, csvFile(text, "ready.csv"));
+    // Match columns shows the first email as it will be sent; the signature option is next to it.
+    expect(within(screen.getByLabelText("First email")).getByText(/Short note\./)).toBeTruthy();
+    await user.click(screen.getByLabelText("My bodies already include my signature"));
     await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
     const note = await screen.findByRole("note", { name: "Ready-made emails" });
     expect(within(note).getByText("2 ready-made emails found")).toBeTruthy();
-    await user.click(within(note).getByLabelText("My bodies already include my signature"));
     await user.click(screen.getByRole("button", { name: /^Next: Import 2/ }));
     const card = (await screen.findByRole("heading", { name: "Done" })).closest("section")!;
     await user.click(within(card).getByRole("button", { name: "Start a campaign with this list" }));
@@ -139,6 +144,22 @@ describe("contacts page", () => {
       ["Hi from me", "Hi Ann,\n\nShort note.\n\nBest,", "ready"],
       ["Hello Beta", "Hi Bo,\n\nAnother.\n\nThanks,", "ready"],
     ]);
+  });
+
+  it("asks the AI when the columns aren't clear, and shows its suggestion to confirm", async () => {
+    vi.mocked(suggestMapping).mockResolvedValueOnce({ ok: true, mapping: { email: 0, firstName: 1, subject: 2, body: 3, keep: [4] } });
+    const user = userEvent.setup();
+    const text = ["Who,Called,Heading,Words,Phone", 'ann@acme.com,Ann,Hello there,"Hi Ann,', "", "I saw your launch and wanted to ask a question about it.", "", 'Best,",555'].join("\n");
+    await choose(user, csvFile(text, "odd.csv"));
+    expect(await screen.findByRole("note", { name: "AI suggestion" })).toBeTruthy();
+    expect((screen.getByLabelText("Field for column Heading") as HTMLSelectElement).value).toBe("subject");
+    expect((screen.getByLabelText("Field for column Phone") as HTMLSelectElement).value).toBe("keep");
+    expect(within(screen.getByLabelText("First email")).getByText(/I saw your launch/)).toBeTruthy();
+    expect(vi.mocked(suggestMapping)).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: /^Next: Check/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next: Import 1/ }));
+    const [list] = await loadLists();
+    expect((await loadContacts(list!.id))[0]).toMatchObject({ extra: [["Phone", "555"]], ready: { subject: "Hello there" } });
   });
 
   it("offers the rejected rows as a CSV download", async () => {

@@ -9,7 +9,10 @@ import {
   rememberable,
   withRequired,
   setField,
+  roleOf,
+  setRole,
 } from "@/utils/columnMapping";
+import { readyEmailOf } from "@/utils/contactRules";
 
 describe("normalizeHeader", () => {
   it("ignores case, spaces, underscores, dashes and punctuation", () => {
@@ -26,6 +29,7 @@ describe("detectMapping", () => {
     expect(detectMapping(headers, [])).toEqual({
       mapping: { firstName: 0, lastName: 1, email: 2, company: 3, title: 4, website: 5, profileUrl: 6 },
       emailFromValues: false,
+      confident: true,
     });
   });
 
@@ -58,12 +62,12 @@ describe("detectMapping", () => {
       ["Ed", "ed@delta.net"],
       ["Flo", "not given"],
     ];
-    expect(detectMapping(["Who", "Reach at"], rows)).toEqual({ mapping: { email: 1 }, emailFromValues: true });
+    expect(detectMapping(["Who", "Reach at"], rows)).toEqual({ mapping: { email: 1 }, emailFromValues: true, confident: true });
   });
 
   it("needs at least 80 % addresses to suggest a column", () => {
     const rows = [["ann@acme.com"], ["bob@beta.io"], ["x"], ["y"]];
-    expect(detectMapping(["Col"], rows)).toEqual({ mapping: {}, emailFromValues: false });
+    expect(detectMapping(["Col"], rows)).toEqual({ mapping: {}, emailFromValues: false, confident: false });
   });
 
   it("lets the values override a header guess", () => {
@@ -139,5 +143,54 @@ describe("detectMapping: location and time zone columns", () => {
   });
   it("accepts province and person-prefixed headers", () => {
     expect(detectMapping(["Email", "Province", "Person Country", "TZ"], []).mapping).toEqual({ email: 0, region: 1, country: 2, timeZone: 3 });
+  });
+});
+
+describe("flexible files (11 Dec 2026)", () => {
+  it("knows other names for Subject, Body and Email, in any order", () => {
+    expect(detectMapping(["Topic", "Mail text", "Recipient"], []).mapping).toEqual({ subject: 0, body: 1, email: 2 });
+    expect(detectMapping(["Message", "E-mail address", "Content"], []).mapping).toMatchObject({ email: 1, body: 0, bodyMore: [2] });
+    expect(detectMapping(["Content", "Email"], []).mapping).toEqual({ body: 0, email: 1 });
+  });
+
+  it("reads Title as the subject only in a file with bodies", () => {
+    expect(detectMapping(["Email", "Title", "Body"], []).mapping).toEqual({ email: 0, subject: 1, body: 2 });
+    expect(detectMapping(["Email", "Title", "Body", "Position"], []).mapping).toEqual({ email: 0, subject: 1, body: 2, title: 3 });
+    expect(detectMapping(["Email", "Title"], []).mapping).toEqual({ email: 0, title: 1 });
+  });
+
+  it("joins a body split across columns in order, with blank lines", () => {
+    const headers = ["Email", "Subject", "Paragraph 1", "Paragraph 2", "Paragraph 3"];
+    const m = detectMapping(headers, []).mapping;
+    expect(m).toEqual({ email: 0, subject: 1, body: 2, bodyMore: [3, 4] });
+    expect(applyMapping(m, ["a@b.example", "Hi", "Hi Ann,", " I liked it. ", "Best,"], headers).body).toBe("Hi Ann,\n\nI liked it.\n\nBest,");
+  });
+
+  it("splits a body that starts with a Subject line", () => {
+    expect(readyEmailOf({ body: "Subject: Your robots\nHi Ann,\n\nBest," })).toEqual({ ready: { subject: "Your robots", body: "Hi Ann,\n\nBest," } });
+    expect(readyEmailOf({ subject: "Mine", body: "subject:  Other\n\nHi" })).toEqual({ ready: { subject: "Mine", body: "Hi" } });
+  });
+
+  it("keeps extra columns as contact info, or ignores them", () => {
+    let m = detectMapping(["Email", "Phone", "Notes"], []).mapping;
+    m = setRole(m, 1, "keep");
+    expect(roleOf(m, 1)).toBe("keep");
+    expect(roleOf(m, 2)).toBeNull();
+    expect(applyMapping(m, ["a@b.example", "555", "x"], ["Email", "Phone", "Notes"]).extra).toEqual([["Phone", "555"]]);
+    // A column has one role: making it a field drops "keep".
+    m = setRole(m, 1, "company");
+    expect(m).toEqual({ email: 0, company: 1 });
+    // Remembered by header name.
+    const saved = rememberable(setRole(m, 2, "keep"), ["Email", "Phone", "Notes"]);
+    expect(restoreMapping(saved, ["Notes", "Email", "Phone"])).toEqual({ email: 1, company: 2, keep: [0] });
+  });
+
+  it("isn't confident with long text it can't place or half an email", () => {
+    const long = "Hi Ann,\n\nI saw your launch and wanted to ask whether you are hiring engineers this spring.";
+    expect(detectMapping(["Email", "Blurb"], [["a@b.example", long]]).confident).toBe(false);
+    expect(detectMapping(["Email", "Subject"], [["a@b.example", "Hi"]]).confident).toBe(false);
+    expect(detectMapping(["Email", "Body"], [["a@b.example", "Subject: Hi\nHello"]]).confident).toBe(true);
+    expect(detectMapping(["Email", "Body"], [["a@b.example", "Hello"]]).confident).toBe(false);
+    expect(detectMapping(["Email", "Subject", "Body"], [["a@b.example", "Hi", long]]).confident).toBe(true);
   });
 });

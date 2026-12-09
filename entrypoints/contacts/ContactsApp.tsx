@@ -13,7 +13,12 @@ import { CONTACT_FIELDS, type ContactField, type ValidContact, groupByCompany, i
 import { countryMainLabel, ianaZone, localWindowText, zoneChoices, zoneCity, zoneLine } from "@/utils/timeZones";
 import { loadSendSettings } from "@/utils/settings";
 import type { SendWindow } from "@/shared/limits";
-import { FIELD_LABELS, type Mapping, detectMapping, fieldForColumn, headerSignature, setField, withRequired } from "@/utils/columnMapping";
+import { FIELD_LABELS, ROLE_LABELS, type ColumnRole, type Mapping, detectMapping, headerSignature, roleOf, setRole, withRequired } from "@/utils/columnMapping";
+import { suggestMapping } from "@/utils/columnSuggest";
+import { firstFinishedEmail } from "@/utils/readyPreview";
+import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
+import { loadGeminiKey } from "@/utils/settings";
+import type { EmailTemplate } from "@/utils/template";
 import {
   type Preview,
   type PreviewRow,
@@ -73,6 +78,12 @@ interface Draft {
   size: number;
   /** The file's own headers (a column added by an inline fix isn't remembered). */
   fileHeaders: string[];
+  /** Code matching was sure; otherwise the AI is asked once for a suggestion (flexible files). */
+  confident: boolean;
+  /** "asking" while the AI works; "suggested" when its mapping is shown; "failed" with a message. */
+  ai?: { state: "asking" } | { state: "suggested" } | { state: "failed"; message: string };
+  /** Import option for ready-made emails: the bodies already end with your signature. */
+  ownSignature: boolean;
 }
 
 type Stage = { kind: "lists" } | { kind: "map"; draft: Draft } | { kind: "preview"; draft: Draft; preview: Preview } | { kind: "done"; result: ImportResult; rejected: string[][] } | { kind: "list"; listId: string };
@@ -94,6 +105,24 @@ export function ContactsApp() {
     await refresh();
     if (deleted && stage.kind === "list" && stage.listId === deleted) setStage({ kind: "lists" });
   };
+
+  // Not sure about the columns: ask the AI once for a suggestion; the user confirms it (or changes it) like any other.
+  const mapDraft = stage.kind === "map" ? stage.draft : null;
+  useEffect(() => {
+    if (!mapDraft || mapDraft.confident || mapDraft.ai) return;
+    const { table, mapping } = mapDraft;
+    setStage({ kind: "map", draft: { ...mapDraft, ai: { state: "asking" } } });
+    void (async () => {
+      const failed = { ok: false as const, message: "Couldn't get a suggestion from the AI: match the columns yourself." };
+      const r = await suggestMapping(table.headers, table.rows.map((x) => x.cells), (await loadGeminiKey().catch(() => "")) || undefined).catch(() => failed);
+      setStage((now) => {
+        if (now.kind !== "map" || now.draft.table !== table || now.draft.ai?.state !== "asking") return now;
+        // A column the user already changed wins over the suggestion.
+        if (r.ok && now.draft.mapping === mapping) return { kind: "map", draft: { ...now.draft, mapping: r.mapping, emailFromValues: false, ai: { state: "suggested" } } };
+        return { kind: "map", draft: { ...now.draft, ai: r.ok ? { state: "suggested" } : { state: "failed", message: r.message } } };
+      });
+    })();
+  }, [mapDraft]);
 
   const goHome = () => {
     setError(null);
@@ -229,6 +258,8 @@ async function readDraft(file: File): Promise<{ ok: true; draft: Draft } | { ok:
       defaultTimeZone: "",
       size: file.size,
       fileHeaders: r.table.headers,
+      confident: !!remembered || detected.confident,
+      ownSignature: false,
     },
   };
 }
@@ -284,8 +315,14 @@ function MapColumns({
     if (!r.ok) return setError(r.error.message);
     setError(null);
     const detected = detectMapping(r.table.headers, r.table.rows.map((x) => x.cells));
-    onChange({ ...draft, table: r.table, mapping: detected.mapping, emailFromValues: detected.emailFromValues, fileHeaders: r.table.headers });
+    const { ai: _ai, ...rest } = draft;
+    onChange({ ...rest, table: r.table, mapping: detected.mapping, emailFromValues: detected.emailFromValues, fileHeaders: r.table.headers, confident: detected.confident });
   };
+  const writing = useWritingContext();
+  const finished = writing ? firstFinishedEmail(table, mapping, { ...writing, ownSignature: draft.ownSignature }) : null;
+  const readyRows = mapping.subject !== undefined || mapping.body !== undefined;
+
+
   const badZone = draft.defaultTimeZone.trim() !== "" && !ianaZone(draft.defaultTimeZone);
   const noName = mapping.firstName === undefined && mapping.fullName === undefined;
 
@@ -316,6 +353,17 @@ function MapColumns({
         </div>
       )}
       {error && <p className="error">{error}</p>}
+      {draft.ai?.state === "asking" && (
+        <p className="muted" role="status" aria-busy="true">
+          Some columns aren't clear: asking the AI to suggest a match…
+        </p>
+      )}
+      {draft.ai?.state === "suggested" && (
+        <div className="notice" role="note" aria-label="AI suggestion">
+          Suggested by the AI from your headers and first rows. Check it, and change any column below.
+        </div>
+      )}
+      {draft.ai?.state === "failed" && <p className="muted">{draft.ai.message}</p>}
       <table className="grid">
         <thead>
           <tr>
@@ -326,7 +374,7 @@ function MapColumns({
         </thead>
         <tbody>
           {table.headers.map((h, col) => {
-            const field = fieldForColumn(mapping, col);
+            const field = roleOf(mapping, col);
             return (
               <tr key={col}>
                 <th scope="row">{h}</th>
@@ -336,9 +384,7 @@ function MapColumns({
                     aria-label={`Field for column ${h}`}
                     value={field ?? ""}
                     onChange={(e) => {
-                      const f = e.target.value as ContactField | "";
-                      let next = field ? setField(mapping, field, null) : mapping;
-                      if (f) next = setField(next, f, col);
+                      const next = setRole(mapping, col, (e.target.value || null) as ColumnRole | null);
                       onChange({ ...draft, mapping: next, emailFromValues: draft.emailFromValues && next.email === mapping.email });
                     }}
                   >
@@ -349,6 +395,8 @@ function MapColumns({
                         {REQUIRED_FIELDS.includes(f) ? " (needed)" : ""}
                       </option>
                     ))}
+                    <option value="bodyMore">{ROLE_LABELS.bodyMore}</option>
+                    <option value="keep">{ROLE_LABELS.keep}</option>
                   </select>
                   {field === "email" && draft.emailFromValues && <span className="muted"> found from the values</span>}
                 </td>
@@ -361,6 +409,31 @@ function MapColumns({
       {noName && <p className="warning">No column goes to First name. You can type names in the next step; without one an email starts with “Hello,”.</p>}
       {mapping.fullName !== undefined && mapping.firstName === undefined && mapping.lastName === undefined && (
         <p className="muted">Full names are kept as written; Striker doesn't split them.</p>
+      )}
+      {readyRows && (
+        <section className="card" aria-labelledby="first-email-h">
+          <h3 id="first-email-h">First email, exactly as it will be sent</h3>
+          {finished ? (
+            <>
+              <p className="muted small">
+                Row {finished.row} · to {finished.to}
+              </p>
+              <p>
+                <strong>Subject:</strong> {finished.subject}
+              </p>
+              <pre className="preview" aria-label="First email">
+                {finished.body}
+              </pre>
+              {finished.problem && <p className="warning">{finished.problem}</p>}
+            </>
+          ) : (
+            <p className="muted">No row has both a subject and a body with these columns yet: rows without them get an email written by Striker.</p>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={draft.ownSignature} onChange={(e) => onChange({ ...draft, ownSignature: e.target.checked })} /> My bodies already include my signature
+          </label>
+          <p className="muted small">Nothing is sent from here: every email still waits for your approval in Review.</p>
+        </section>
       )}
       <details>
         <summary>Details</summary>
@@ -381,7 +454,7 @@ function MapColumns({
         next={{
           label: `Next: Check ${table.rows.length.toLocaleString("en-US")} ${table.rows.length === 1 ? "row" : "rows"}`,
           onClick: () => void onPreview(draft),
-          ...(mapping.email === undefined ? { blocked: "Choose the column with email addresses first." } : badZone ? { blocked: "The default time zone under Details isn't one Striker knows: pick one from the list or clear it." } : {}),
+          ...(draft.ai?.state === "asking" ? { blocked: "Waiting for the AI's suggestion…" } : mapping.email === undefined ? { blocked: "Choose the column with email addresses first." } : badZone ? { blocked: "The default time zone under Details isn't one Striker knows: pick one from the list or clear it." } : {}),
         }}
       />
     </section>
@@ -477,7 +550,6 @@ function PreviewStep({
   onImport: (preview: Preview, outcome: SheetCheckOutcome | null, ownSignature: boolean) => Promise<void>;
 }) {
   const [shown, setShown] = useState(PAGE);
-  const [ownSignature, setOwnSignature] = useState(false);
   const [busy, setBusy] = useState(false);
   const emails = useMemo(() => contactsToImport(base).map((c) => c.email), [base]);
   const { check, run } = useSheetCheck(emails);
@@ -538,11 +610,7 @@ function PreviewStep({
               {halfReady} {halfReady === 1 ? "row has" : "rows have"} only a subject or only a body: Striker writes {halfReady === 1 ? "that email" : "those emails"}, and Review says which.
             </p>
           )}
-          {readyCount > 0 && (
-            <label className="check">
-              <input type="checkbox" checked={ownSignature} onChange={(e) => setOwnSignature(e.target.checked)} /> My bodies already include my signature
-            </label>
-          )}
+          {readyCount > 0 && <p className="muted small">{draft.ownSignature ? "Your bodies already include your signature: Striker doesn't add it." : "Your signature is added after each body."}</p>}
         </div>
       )}
       <SheetCheckStatus check={check} onRetry={() => void run()} />
@@ -572,7 +640,7 @@ function PreviewStep({
           onClick: async () => {
             setBusy(true);
             try {
-              await onImport(preview, outcome, ownSignature && readyCount > 0);
+              await onImport(preview, outcome, draft.ownSignature && readyCount > 0);
             } finally {
               setBusy(false);
             }
@@ -1002,6 +1070,7 @@ function ListView({ listId, onBack }: { listId: string; onBack: () => void }) {
               ...c.warnings.map((w) => (w === "location_unclear" ? locationNote(c) : warningMessage(w))),
               ...c.info.filter((i) => i !== "personal_address").map((i) => infoMessage(i, c)),
               ...(others.get(c.email) ?? []).map((l) => `Also in list "${l.name}".`),
+              ...(c.extra ?? []).map(([k, v]) => `${k}: ${v}`),
             ];
             const company = companies.get(c.email);
             if (company) notes.push(`${company.size} contacts at ${company.label}.`);
@@ -1209,4 +1278,17 @@ function DefaultZonePicker({ value, onChange }: { value: string; onChange: (v: s
       {invalid && <p className="error">Choose a time zone from the list, like Europe/Berlin.</p>}
     </>
   );
+}
+
+/** Your signature, opt-out line and template fallbacks, for the first-email preview. */
+function useWritingContext(): { template: Pick<EmailTemplate, "fallbacks"> | null; signature: string; optOutLine?: string } | null {
+  const [ctx, setCtx] = useState<{ template: Pick<EmailTemplate, "fallbacks"> | null; signature: string; optOutLine?: string } | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const [prefs, template] = await Promise.all([loadPreferences(), loadTemplate()]);
+      const signature = await loadFirstEmailSignature(prefs);
+      setCtx({ template, signature, ...(prefs?.optOutLine ? { optOutLine: prefs.optOutLine } : {}) });
+    })().catch(() => setCtx({ template: null, signature: "" }));
+  }, []);
+  return ctx;
 }
