@@ -695,7 +695,9 @@ file's subject; switch to replies in the same thread when M8 is built.
    are never changed (their first emails stay as they were).
 2. **Who gets one** (`utils/followUps.ts`, facts from `listQueue`: every
    row including archived ones, and every outcome; cached, refreshed when
-   older than 5 minutes): a first email sent 3+ days ago, no other email
+   older than 5 minutes): a first email sent at least 2 business days
+   ago (Mon–Fri; Settings → Follow-ups, 2–14, changed 9 Dec 2026; a
+   Friday email's follow-up is due Tuesday), no other email
    sent or waiting, and no replied / positive / interview, opted out,
    bounced or Not now; do-not-contact still wins. Others are left out with
    a reason ("Follow-up from 11 Dec", "Replied", …).

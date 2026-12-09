@@ -1,7 +1,9 @@
 # M8 – Reply detection and follow-ups: design
 
-Status: **decided 7 Dec 2026**: F1–F16 as proposed, except F9 (3–14 days,
-default 3); plus the warm weekend note as the alternative second touch
+Status: **decided 7 Dec 2026**: F1–F16 as proposed, except F9
+(**changed 9 Dec 2026:** follow-up 1 after 2–14 business days, default 2;
+follow-up 2 at least 5 business days after follow-up 1; at most 3 emails
+per person, §12); plus the warm weekend note as the alternative second touch
 (§12, W-decisions). **Added 8 Dec 2026, design only:** "Reply with
 resume" (§13, R1–R15), **decided 8 Dec 2026** with the answers in §14;
 warm-note window and the unsent-weekend rule decided the same day (§12).
@@ -121,8 +123,10 @@ All of these must hold:
   and warm notes without an exclusion; the contact may get a new first
   email after its cooldown (FR27).
 - Not on the do-not-contact list (address or @domain).
-- At least **3 days** since the first email was sent (setting, F9: 3 to
-  14, default 3; it can't go below 3).
+- Follow-up 1: at least **2 business days** (Mon–Fri) since the first
+  email was sent (setting, F9: 2 to 14, default 2; a Friday email's
+  follow-up is due Tuesday). Follow-up 2: at least **5 business days**
+  after follow-up 1 (9 Dec 2026).
 - With **"Fridays only"** on, it is sent only on a Friday in the
   recipient's time zone, inside the usual window (F10).
 
@@ -257,7 +261,7 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 | F6 | Auto-replies | Flagged by headers and common subject phrases, not counted, and they hold the follow-up until you choose "It's a real reply" or "Ignore" (Ignore makes them eligible again). |
 | F7 | Original below the follow-up | Quoted in the body ("On <date>, <you> wrote:" + "> " lines), like a normal reply, so it shows in every mail program. |
 | F8 | One per contact | Never a second follow-up for the same address, including after Cancel, Remove or Skipped. A removed or cancelled follow-up can be restored, not re-drafted. |
-| F9 | Wait | **Decided (changed):** "Follow up after N days": 3–14, default 3, never below 3. Counted from the first email's sent time. |
+| F9 | Wait | **Changed 9 Dec 2026:** "Follow up after N business days" (Mon–Fri): 2–14, default 2, never below 2, counted from the first email's sent time. Follow-up 2 at least 5 business days after follow-up 1. At most 3 emails per person in total. |
 | F10 | Fridays only | Optional setting, off by default: follow-ups send only on Fridays (recipient's time zone), inside the window. |
 | F11 | AI line | Optional per batch, off by default: one sentence referencing the first email, with the contact's name and address removed before it goes to Gemini. |
 | F12 | Where follow-ups are drafted | "Follow-ups due" on the Campaign page creates a follow-up batch; review and approval on the Drafts page; batches never mix first emails and follow-ups. |
@@ -267,6 +271,13 @@ Queue, Outcomes and Exclusions. The extension only shows it.
 | F16 | Milestones | **Decided:** reply detection and follow-ups (with the warm weekend note, §12) are M8, built after M9 (UX redesign); cap ramp-up is M10. |
 
 ## 12. One second touch: follow-up or warm weekend note (user, 7 Dec 2026)
+
+> **Changed 9 Dec 2026:** up to two follow-ups (F9) and warm weekend notes
+> imported from a ready-made CSV (`docs/ux-redesign.md` §11.8) are allowed,
+> with **at most 3 emails per person in total**. Warm notes go out at least
+> 2 business days after the person's last email; a weekend that passes
+> unsent waits for the next weekend (or is cancelled by the user). The
+> rules below are the 7 Dec design and are kept where they don't clash.
 
 - **At most one second touch per contact:** either the business follow-up
   or the warm weekend note (FR29), never both. The "never twice" check

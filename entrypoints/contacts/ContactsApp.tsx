@@ -5,7 +5,7 @@ import { Avatar } from "@/components/Avatar";
 import { loadNotNowDays, NOT_NOW_DAYS } from "@/utils/notNow";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { startReadyBatch } from "@/screens/campaign/campaignData";
-import { FOLLOW_UP_MIN_DAYS, refreshFollowUpFacts } from "@/utils/followUps";
+import { FOLLOW_UP_DAYS, loadFollowUpDays, refreshFollowUpFacts } from "@/utils/followUps";
 import { campaignStep } from "@/utils/campaignPlan";
 import { followContacts, loadCurrentBatch, saveBatch, type DraftBatch } from "@/utils/draftStore";
 import { loadTemplate } from "@/utils/profileStore";
@@ -449,9 +449,7 @@ function MapColumns({
             <input type="checkbox" checked={draft.followUp} onChange={(e) => onChange({ ...draft, followUp: e.target.checked })} /> These are follow-ups to people I've already emailed
           </label>
           {draft.followUp && (
-            <p className="muted small">
-              Each goes out as a new email with its own subject, {FOLLOW_UP_MIN_DAYS} or more days after that person's first email. People who replied, opted out, bounced or are “Not now” are left out.
-            </p>
+            <FollowUpWaitNote />
           )}
           <p className="muted small">Nothing is sent from here: every email still waits for your approval in Review.</p>
         </section>
@@ -1318,4 +1316,17 @@ function useWritingContext(): { template: Pick<EmailTemplate, "fallbacks"> | nul
     })().catch(() => setCtx({ template: null, signature: "" }));
   }, []);
   return ctx;
+}
+
+/** The follow-up import hint, with the wait from Settings → Follow-ups. */
+function FollowUpWaitNote() {
+  const [days, setDays] = useState<number>(FOLLOW_UP_DAYS.default);
+  useEffect(() => {
+    void loadFollowUpDays().then(setDays);
+  }, []);
+  return (
+    <p className="muted small">
+      Each goes out as a new email with its own subject, at least {days} business days (Mon–Fri) after that person's first email{days === 2 ? ": a Friday email's follow-up is due Tuesday" : ""}. Change the wait in Settings → Follow-ups. People who replied, opted out, bounced or are “Not now” are left out.
+    </p>
+  );
 }

@@ -66,7 +66,7 @@ export interface ContactList {
   leftOut?: true;
   /** The file had ready-made emails (Subject and Body columns): how many, and whether their bodies already end with your signature. */
   readyMade?: { count: number; ownSignature?: true };
-  /** Imported as follow-ups to people already emailed (utils/followUps.ts): sent 3+ days after their first email. */
+  /** Imported as follow-ups to people already emailed (utils/followUps.ts): sent at least 2 business days (setting) after their first email. */
   followUp?: true;
 }
 

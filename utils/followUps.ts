@@ -2,9 +2,10 @@
  * Follow-up campaigns from a ready-made CSV (9 Dec 2026, built before M8).
  *
  * A list imported as follow-ups holds a second email per person already
- * emailed. Each goes out as a new email with the file's subject, 3+ days
- * after that person's first email, through the usual review, approval,
- * cap and window. Left out: no first email sent yet, too soon, replied,
+ * emailed. Each goes out as a new email with the file's subject, at least
+ * 2 business days (Mon–Fri; setting 2–14, 9 Dec 2026) after that person's
+ * first email (a Friday email's follow-up is due Tuesday), through the
+ * usual review, approval, cap and window. Left out: no first email sent yet, too soon, replied,
  * opted out, bounced, "Not now", do-not-contact, or already followed up.
  * When M8 is built these switch to replies in the same thread.
  *
@@ -16,9 +17,41 @@ import { normalizeEmail } from "@/shared/email";
 import type { ListQueueResult, Outcome } from "@/shared/types";
 import { senderCall } from "./campaign";
 
-export const FOLLOW_UP_MIN_DAYS = 3;
-const DAY_MS = 86_400_000;
+/** Business days (Mon–Fri) to wait after the first email. */
+export const FOLLOW_UP_DAYS = { min: 2, max: 14, default: 2 } as const;
 const KEY = "followUpFacts";
+
+export function clampFollowUpDays(v: unknown): number {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return FOLLOW_UP_DAYS.default;
+  return Math.min(FOLLOW_UP_DAYS.max, Math.max(FOLLOW_UP_DAYS.min, Math.round(n)));
+}
+
+export const followUpDaysItem = storage.defineItem<number>("local:followUpBusinessDays", { fallback: FOLLOW_UP_DAYS.default });
+
+export async function loadFollowUpDays(): Promise<number> {
+  return clampFollowUpDays(await followUpDaysItem.getValue());
+}
+
+export async function saveFollowUpDays(v: unknown): Promise<number> {
+  const days = clampFollowUpDays(v);
+  await followUpDaysItem.setValue(days);
+  return days;
+}
+
+/**
+ * `days` business days after `from`, same clock time, in this computer's
+ * time zone: Saturday and Sunday don't count (Fri + 2 → Tue, Sat + 2 → Tue).
+ */
+export function addBusinessDays(from: Date, days: number): Date {
+  const d = new Date(from.getTime());
+  for (let left = days; left > 0; ) {
+    d.setDate(d.getDate() + 1);
+    const wd = d.getDay();
+    if (wd !== 0 && wd !== 6) left--;
+  }
+  return d;
+}
 
 /** What the sender's queue says about one address. */
 export interface FollowUpFact {
@@ -55,7 +88,7 @@ export function factsFromQueue(r: ListQueueResult, now: Date): FollowUpFacts {
 }
 
 /** Whether one address may get its follow-up now. */
-export function followUpVerdict(facts: FollowUpFacts | null, email: string, now: Date): FollowUpVerdict {
+export function followUpVerdict(facts: FollowUpFacts | null, email: string, now: Date, days: number = FOLLOW_UP_DAYS.default): FollowUpVerdict {
   if (!facts) return { ok: false, reason: "not_checked" };
   const f = facts.byEmail[normalizeEmail(email)];
   const has = (o: Outcome) => !!f?.outcomes.includes(o);
@@ -65,7 +98,7 @@ export function followUpVerdict(facts: FollowUpFacts | null, email: string, now:
   if (has("not_now")) return { ok: false, reason: "not_now" };
   if (!f?.firstSentAt) return { ok: false, reason: "not_emailed" };
   if (f.rows > 1) return { ok: false, reason: "followed_up" };
-  const from = new Date(Date.parse(f.firstSentAt) + FOLLOW_UP_MIN_DAYS * DAY_MS);
+  const from = addBusinessDays(new Date(f.firstSentAt), clampFollowUpDays(days));
   if (now < from) return { ok: false, reason: "too_soon", from: from.toISOString() };
   return { ok: true, firstSentAt: f.firstSentAt };
 }

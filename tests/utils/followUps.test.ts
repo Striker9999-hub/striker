@@ -8,7 +8,7 @@ import type { ValidContact } from "@/utils/contactRules";
 import { approveAndQueue } from "@/utils/draftQueue";
 import { leftOutLabel, routeContacts } from "@/utils/draftRouting";
 import { loadBatch, newBatch, saveBatch, setCurrentBatch } from "@/utils/draftStore";
-import { factsFromQueue, followUpVerdict, loadFollowUpFacts } from "@/utils/followUps";
+import { addBusinessDays, clampFollowUpDays, factsFromQueue, followUpVerdict, loadFollowUpDays, loadFollowUpFacts, saveFollowUpDays } from "@/utils/followUps";
 import { CODE, fakeTransport, status } from "./fakeSender";
 
 const NOW = new Date("2026-12-09T10:00:00Z");
@@ -42,9 +42,26 @@ describe("who may get a follow-up", () => {
   );
   const v = (email: string) => followUpVerdict(facts, email, NOW);
 
-  it("needs a first email sent 3+ days ago and no answer of any kind", () => {
+  it("counts business days only: a Friday email's follow-up is due Tuesday", () => {
+    const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 10, 0);
+    expect(addBusinessDays(at(2026, 12, 4), 2)).toEqual(at(2026, 12, 8)); // Fri → Tue
+    expect(addBusinessDays(at(2026, 12, 5), 2)).toEqual(at(2026, 12, 8)); // Sat → Tue
+    expect(addBusinessDays(at(2026, 12, 9), 2)).toEqual(at(2026, 12, 11)); // Wed → Fri
+    expect(addBusinessDays(at(2026, 12, 10), 2)).toEqual(at(2026, 12, 14)); // Thu → Mon
+    expect([clampFollowUpDays(1), clampFollowUpDays(30), clampFollowUpDays("x"), clampFollowUpDays(5)]).toEqual([2, 14, 2, 5]);
+  });
+
+  it("keeps the wait as a setting, 2–14 business days, default 2", async () => {
+    expect(await loadFollowUpDays()).toBe(2);
+    expect(await saveFollowUpDays(20)).toBe(14);
+    expect(await loadFollowUpDays()).toBe(14);
+    // A longer wait leaves someone emailed 4 days ago waiting.
+    expect(followUpVerdict(facts, "due@x.example", NOW, 5)).toMatchObject({ ok: false, reason: "too_soon" });
+  });
+
+  it("needs a first email sent 2+ business days ago and no answer of any kind", () => {
     expect(v("due@x.example")).toEqual({ ok: true, firstSentAt: ago(4) });
-    expect(v("soon@x.example")).toEqual({ ok: false, reason: "too_soon", from: new Date(Date.parse(ago(1)) + 3 * DAY).toISOString() });
+    expect(v("soon@x.example")).toEqual({ ok: false, reason: "too_soon", from: addBusinessDays(new Date(ago(1)), 2).toISOString() });
     expect(v("twice@x.example")).toEqual({ ok: false, reason: "followed_up" });
     expect(v("later@x.example")).toEqual({ ok: false, reason: "followed_up" });
     expect(v("failed@x.example")).toEqual({ ok: false, reason: "not_emailed" });
@@ -72,7 +89,7 @@ describe("who may get a follow-up", () => {
     expect(by["due@x.example"]!.ready?.subject).toBe("Following up");
     const soon = by["soon@x.example"]!.route;
     expect(soon).toMatchObject({ kind: "left_out", reason: "too_soon" });
-    expect(soon.kind === "left_out" && leftOutLabel(soon, NOW)).toBe("Follow-up from 11 Dec");
+    expect(soon.kind === "left_out" && leftOutLabel(soon, NOW)).toBe("Follow-up from 10 Dec");
     expect(by["replied@x.example"]!.route).toEqual({ kind: "left_out", reason: "replied" });
     expect(by["dnc@x.example"]!.route).toEqual({ kind: "left_out", reason: "excluded" });
     expect(by["notext@x.example"]!.route).toEqual({ kind: "left_out", reason: "no_text" });

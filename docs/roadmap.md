@@ -613,8 +613,9 @@ trigger run time).
     permission is needed (spike S2 first). First emails, follow-ups and warm
     notes stay plain text with no attachments or images.
   - **Follow-ups from a ready-made CSV, built 9 Dec 2026 before M8**
-    (`docs/ux-redesign.md` §11.7): sent as new emails 3+ days after the
-    first; M8 switches them to replies in the same thread.
+    (`docs/ux-redesign.md` §11.7): sent as new emails at least 2 business
+    days after the first (setting 2–14, 9 Dec 2026); M8 switches them to
+    replies in the same thread.
   - **Warm notes, decided 8 Dec 2026:** Sat and Sun 10:00–16:00 in the
     recipient's time zone; a weekend that passes unsent becomes a normal
     follow-up (still one second touch per contact).

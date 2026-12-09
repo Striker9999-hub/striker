@@ -3,7 +3,7 @@ import { inCampaign, loadAllContacts, oncePerAddress, type Contact, type Contact
 import { batchLimit, routeContacts, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { loadCurrentBatch, newBatch, saveBatch, setCurrentBatch, loadTemplateUnresearched, loadUseTemplate, queuedContactTimes, type DraftBatch } from "@/utils/draftStore";
 import { loadNotNowDays } from "@/utils/notNow";
-import { loadFollowUpFacts, refreshFollowUpFacts, type FollowUpFacts } from "@/utils/followUps";
+import { loadFollowUpDays, loadFollowUpFacts, refreshFollowUpFacts, type FollowUpFacts } from "@/utils/followUps";
 import { loadBudget, loadUsage, type Usage } from "@/utils/geminiUsage";
 import { loadReadiness, loadTemplate, type Readiness } from "@/utils/profileStore";
 import { groupCompanies, type GroupableContact, type ResearchCompany, type WebsiteOverrides } from "@/utils/researchDomains";
@@ -63,10 +63,11 @@ export async function loadCampaignData(now = new Date()): Promise<CampaignData> 
   const queued = new Set(queuedAt.keys());
   const selected = oncePerAddress(all.filter(inCampaign));
   const followUps = selected.some((x) => x.list.followUp) ? await followUpFactsFor(now) : null;
+  const followUpDays = await loadFollowUpDays();
   const companies = groupCompanies(selected.map(toGroupable), overrides);
   const records: Record<string, CompanyResearch | null> = {};
   await Promise.all(companies.map(async (c) => (records[c.key] = await loadResearch(c.key))));
-  const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps });
+  const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps, followUpDays });
   const kept = await companiesWithKeptPages(companies);
   const locations = new Map(selected.map((x) => [`${x.list.id}:${x.contact.id}`, x.contact.location]));
   const lists = [...new Map(all.map((x) => [x.list.id, x.list])).values()];

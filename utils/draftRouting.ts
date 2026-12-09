@@ -144,14 +144,16 @@ export function routeContacts(input: {
   queuedAt?: ReadonlyMap<string, string>;
   /** The sender's queue facts for follow-up lists (null: not checked). */
   followUps?: FollowUpFacts | null;
+  /** Business days to wait after the first email (setting, 2–14). */
+  followUpDays?: number;
 }): RoutedCompany[] {
   const selected = oncePerAddress(input.contacts.filter(inCampaign));
   const byId = new Map(selected.map((x) => [x.contact.id, x.contact]));
   const followUpLists = new Set(selected.filter((x) => x.list.followUp).map((x) => x.list.id));
-  // Follow-ups: the file's email as written, only to people whose first email went out 3+ days ago and who haven't answered in any way.
+  // Follow-ups: the file's email as written, only to people whose first email went out at least the set number of business days ago and who haven't answered in any way.
   const followUpRoute = (listId: string, c: Contact, company: ResearchCompany): RoutedContact => {
     const routed: RoutedContact = { listId, contactId: c.id, email: c.email, fields: contactFields(c), company: { key: company.key, name: company.name, domain: company.domain }, route: { kind: "template", reason: "ready" } };
-    const verdict = followUpVerdict(input.followUps ?? null, c.email, input.now);
+    const verdict = followUpVerdict(input.followUps ?? null, c.email, input.now, input.followUpDays);
     if (c.sheet?.excluded) routed.route = { kind: "left_out", reason: "excluded" };
     else if (!verdict.ok) routed.route = { kind: "left_out", reason: verdict.reason, ...(verdict.from ? { from: verdict.from } : {}) };
     else if (input.queued.has(c.id)) routed.route = { kind: "left_out", reason: "queued" };

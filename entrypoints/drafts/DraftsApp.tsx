@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/ui";
 import { openApp, ROUTES } from "@/utils/appNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inCampaign, loadAllContacts, openContactsPage } from "@/utils/contacts";
-import { loadFollowUpFacts } from "@/utils/followUps";
+import { loadFollowUpDays, loadFollowUpFacts } from "@/utils/followUps";
 import { batchLimit, leftOutLabel, routeContacts, TEMPLATE_REASON_LABELS, type RoutedCompany, type RoutedContact } from "@/utils/draftRouting";
 import { runDrafting, runPersonalLines, toDraft, wantsLine, type DraftRunResult } from "@/utils/draftRun";
 import {
@@ -111,7 +111,7 @@ export function DraftsApp() {
     const firstPass = routeContacts({ contacts: all, overrides, records: {}, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays });
     await Promise.all(firstPass.map(async (c) => (records[c.company.key] = await loadResearch(c.company.key))));
     for (const d of batch?.drafts ?? []) if (!(d.company.key in records)) records[d.company.key] = await loadResearch(d.company.key);
-    const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps: await loadFollowUpFacts() });
+    const routed = routeContacts({ contacts: all, overrides, records, queued, queuedAt, useTemplate, now, templateUnresearched, notNowDays, followUps: await loadFollowUpFacts(), followUpDays: await loadFollowUpDays() });
     setData({
       key,
       readiness,

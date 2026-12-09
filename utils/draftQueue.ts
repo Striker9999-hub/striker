@@ -15,7 +15,7 @@ import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
 import { fromNameOfSignature } from "@/shared/fromName";
 import { leftOutLabel } from "./draftRouting";
-import { followUpVerdict, refreshFollowUpFacts } from "./followUps";
+import { followUpVerdict, loadFollowUpDays, refreshFollowUpFacts } from "./followUps";
 import { fixAllCaps } from "./nameCase";
 import { isApproved, loadBatch, saveBatch, setCurrentBatch, signatureFor, type DraftBatch } from "./draftStore";
 import { callSender, type SenderError } from "./sender";
@@ -112,9 +112,10 @@ export async function approveAndQueue(
     const facts = await refreshFollowUpFacts(now);
     if (!facts) return { ok: false, error: { kind: "blocked", message: "Couldn't check your sent emails, so the follow-ups weren't queued. Try again." } };
     const dropped = new Map<string, string>();
+    const days = await loadFollowUpDays();
     for (const d of sending) {
       if (!d.followUp) continue;
-      const v = followUpVerdict(facts, d.email, now);
+      const v = followUpVerdict(facts, d.email, now, days);
       if (!v.ok) dropped.set(d.id, leftOutLabel({ kind: "left_out", reason: v.reason, ...(v.from ? { from: v.from } : {}) }, now));
     }
     if (dropped.size) {

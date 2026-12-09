@@ -3,6 +3,7 @@ import { useUnsaved } from "@/hooks/useUnsaved";
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
 import { Section, SectionScope, useSectionSaved } from "@/components/Section";
 import { loadNotNowDays, NOT_NOW_DAYS, saveNotNowDays } from "@/utils/notNow";
+import { FOLLOW_UP_DAYS, loadFollowUpDays, saveFollowUpDays } from "@/utils/followUps";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   DEFAULT_WINDOW_END,
@@ -105,6 +106,9 @@ export function OptionsApp() {
           <NotNowSection />
         </SectionScope>
         <SectionScope>
+          <FollowUpSection />
+        </SectionScope>
+        <SectionScope>
           <GeminiBudgetSection />
         </SectionScope>
         <SectionScope>
@@ -183,6 +187,54 @@ export function NotNowSection() {
           const d = await saveNotNowDays(value);
           setValue(String(d));
           setSaved(`Saved: ${d} days.`);
+        }}
+      >
+        Save
+      </button>
+      {saved && (
+        <p role="status" className="status">
+          {saved}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/** Follow-up campaigns: business days to wait after the first email (default 2, 2–14). */
+export function FollowUpSection() {
+  const id = useId();
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => {
+    void loadFollowUpDays().then((d) => setValue(String(d)));
+  }, []);
+  if (value === null) return null;
+  return (
+    <Section title="Follow-ups">
+      <p className="muted">Business days to wait after someone's first email before their follow-up.</p>
+      <LearnMore>
+        <p>Only Monday to Friday count: with 2, a Friday email's follow-up is due Tuesday. People who replied, opted out, bounced or are Not now never get one.</p>
+      </LearnMore>
+      <label htmlFor={`${id}-d`}>
+        Business days before a follow-up ({FOLLOW_UP_DAYS.min}–{FOLLOW_UP_DAYS.max})
+      </label>
+      <input
+        id={`${id}-d`}
+        type="number"
+        min={FOLLOW_UP_DAYS.min}
+        max={FOLLOW_UP_DAYS.max}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setSaved(null);
+        }}
+      />
+      <button
+        type="button"
+        onClick={async () => {
+          const d = await saveFollowUpDays(value);
+          setValue(String(d));
+          setSaved(`Saved: ${d} business days.`);
         }}
       >
         Save
