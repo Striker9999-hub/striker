@@ -524,7 +524,25 @@ trigger run time).
 - [x] Deployed 9 Dec 2026 (clasp push, new web app version).
       `reference/Code.js` is now this bundle and `INTENDED_FIXES` is empty.
 
-## Planned
+## Sender 1.14.0 – warm weekend notes · built 9 Dec 2026, released with v1.0.0
+
+Rows queued with `window: "weekend"` go only Sat/Sun 10:00–16:00 in the
+recipient's zone; see `docs/ux-redesign.md` §11.9. Deploy pending.
+
+## v1.0.0 – first release · 9 Dec 2026
+
+Released on GitHub (extension 1.0.0 zip, sender 1.14.0 files). What works:
+research, drafts, review, safe sending, Send now, ready-made emails,
+follow-up campaigns and warm weekend notes. Known limits: manual setup,
+replies marked by hand, no automatic follow-ups yet. User guide pages
+published so far: index, quick start, setup, privacy, stopping.
+
+## Planned: v1.1 and later
+
+Moved to v1.1+ on 9 Dec 2026: **M8** (reply detection and automatic
+follow-ups), **M10** (cap ramp-up), the rest of **M11** (setup wizard,
+one-click sender update, polish), the in-app **Help panel**, and the
+**Chrome Web Store** listing.
 
 - **Sender 1.5.0 (deployed 7 Dec 2026):** every email is
   multipart (the plain text plus a paragraph-only HTML copy, NFR06); the From
@@ -592,8 +610,7 @@ trigger run time).
   deleting a campaign" in `tests/gas/equivalence.test.ts`. An "Archive"
   action doesn't exist yet.
 
-- **M8 – Reply detection and follow-ups (FR28, with FR29), decided, built
-  after M9:** `docs/m8-followups-design.md` (F1–F16; F9 changed to 3–14
+- **M8 – Reply detection and follow-ups (FR28, with FR29), v1.1+, decided:** `docs/m8-followups-design.md` (F1–F16; F9 changed to 3–14
   days, default 3; one second touch per contact: follow-up or warm weekend
   note, §12). Automatic
   "replied" from Striker's own threads (flag only), auto-replies flagged,
@@ -668,7 +685,8 @@ trigger run time).
   - a 5-company drafting-only test bench;
   - no clipboard reading.
 
-- **M11 – Easy setup and polish, decided 8 Dec 2026 (§6):** visual pass and
+- **M11 – Easy setup and polish, v1.1+ for what's left (wizard, updates,
+  Help panel, Web Store), decided 8 Dec 2026 (§6):** visual pass and
   must-fix polish **done 8 Dec 2026** as the concise, systematic UI
   (`docs/design-system.md`). That includes the tokens and the shared
   components (Button, Card, Chip, table, Dialog, EmptyState, Field, ⓘ), one
@@ -709,7 +727,7 @@ trigger run time).
   - Questions in §6; build order in §7 (visual pass and spikes E1–E3
     first).
 
-- **M10 – Cap ramp-up (NFR07)** (was M8): raise the daily cap from the starting value
+- **M10 – Cap ramp-up (NFR07), v1.1+** (was M8): raise the daily cap from the starting value
   recorded in M3 only while bounce and opt-out rates stay low. Needs the M7
   outcome data; the exact rule is still to be decided.
   - **Warm weekend notes built 9 Dec 2026** (sender 1.14.0, from a
