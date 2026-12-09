@@ -32,7 +32,7 @@ import { loadGeminiKey } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
 import { emptyReviewReasons } from "@/utils/reviewSummary";
 import { plural } from "./campaignData";
-import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
+import { optOutLineOf } from "@/utils/preferences";
 
 interface Data {
   batch: DraftBatch | null;
@@ -52,7 +52,7 @@ async function load(): Promise<Data> {
     batch,
     sender: prefs?.yourName ?? "You",
     signature: await loadFirstEmailSignature(prefs),
-    optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,
+    optOutLine: optOutLineOf(prefs),
     knownTerms: (profile?.skills ?? []).map((k) => k.name),
     template,
     key,

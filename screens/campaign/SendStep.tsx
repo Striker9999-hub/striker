@@ -4,7 +4,7 @@
  * approval, now at the step boundary). Then progress, replies and the
  * emails with their actions.
  */
-import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
+import { optOutLineOf } from "@/utils/preferences";
 import { useEffect, useState } from "react";
 import { Chip, EmptyState, Icon, StepFooter } from "@/components/ui";
 import { CampaignApp } from "@/entrypoints/campaign/CampaignApp";
@@ -44,7 +44,7 @@ export function SendStep({ id }: { id: string }) {
   useEffect(() => {
     if (id !== "current") return;
     void Promise.all([loadCurrentBatch(), loadSendSettings(), loadPreferences(), loadConfirmedProfile()]).then(async ([batch, settings, prefs, profile]) =>
-      setData({ batch, settings, signature: await loadFirstEmailSignature(prefs), optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE, knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
+      setData({ batch, settings, signature: await loadFirstEmailSignature(prefs), optOutLine: optOutLineOf(prefs), knownTerms: (profile?.skills ?? []).map((k) => k.name) }),
     );
     void checkSender().then((r) => setStatus(r?.ok ? r.data : null));
   }, [id]);

@@ -358,9 +358,9 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }]);
     render(<OptionsApp />);
     const note = await screen.findByRole("note", { name: "Sender update" });
-    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing and sending yourself a test of any email in Review.");
+    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review and sending without the opt-out line.");
     expect(within(note).getByText("How to update")).toBeTruthy();
-    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.11.0/);
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.12.0/);
   });
 
   it("disconnects from this browser only, after confirmation", async () => {

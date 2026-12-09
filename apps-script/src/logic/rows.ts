@@ -18,7 +18,7 @@ export const QUEUE_COLUMNS = [
   "updatedAt",
   "contentHash", // FR19: hash of the approved subject + body
   "fromName", // 1.5.0: From display name (the signature's first line); "" = the account's name
-  "optOutLine", // 1.7.0: the user's opt-out line for this email ("" = only the built-in lines); in the content hash
+  "optOutLine", // 1.7.0: the user's opt-out line for this email ("" = only the built-in lines; 1.12.0: "-" = turned off); in the content hash
   "sendNowAt", // 1.8.0: when the user chose Send now ("" = the normal schedule); applies on that day only
 ] as const;
 

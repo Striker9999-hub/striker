@@ -95,9 +95,11 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
   range with one random total a day, counted over any 24 hours since 1.10.0; ≥5-minute random gap; Mon–Fri 09:00–17:00)
   come only from `shared/limits.ts` and every input goes through
   `clampSendSettings`. No setting may raise the cap, shorten the gap, widen the
-  window, skip review, or remove the opt-out line (NFR05, NFR17). The user
-  may reword the opt-out line in Profile (sender 1.7.0), never empty it;
-  the sender accepts only that row's stored line or a built-in one.
+  window, or skip review (NFR05, NFR17). The opt-out line is on by default;
+  the user may reword it in Profile (sender 1.7.0, never empty) or turn it
+  off in Settings → Your email (user's decision, 9 Dec 2026; sender 1.12.0,
+  the email then carries `OPT_OUT_OFF`). Otherwise the sender accepts only
+  that row's stored line or a built-in one.
   The one user-chosen exception is Send now (FR33, sender 1.8.0): emails the
   user picks and confirms skip the window and the random gap, never the
   cap, the 5-minute minimum gap or any pre-send check.

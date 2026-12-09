@@ -17,6 +17,7 @@ import { FIELD_LABELS, ROLE_LABELS, type ColumnRole, type Mapping, detectMapping
 import { suggestMapping } from "@/utils/columnSuggest";
 import { firstFinishedEmail } from "@/utils/readyPreview";
 import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
+import { optOutLineOf } from "@/utils/preferences";
 import { loadGeminiKey } from "@/utils/settings";
 import type { EmailTemplate } from "@/utils/template";
 import {
@@ -1292,7 +1293,7 @@ function useWritingContext(): { template: Pick<EmailTemplate, "fallbacks"> | nul
     void (async () => {
       const [prefs, template] = await Promise.all([loadPreferences(), loadTemplate()]);
       const signature = await loadFirstEmailSignature(prefs);
-      setCtx({ template, signature, ...(prefs?.optOutLine ? { optOutLine: prefs.optOutLine } : {}) });
+      setCtx({ template, signature, optOutLine: optOutLineOf(prefs) });
     })().catch(() => setCtx({ template: null, signature: "" }));
   }, []);
   return ctx;

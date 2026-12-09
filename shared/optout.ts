@@ -5,7 +5,11 @@
  * DEFAULT_OPT_OUT_LINE). The extension sends it with each email; the sender
  * stores it on the Queue row (covered by the content hash) and refuses to
  * queue or send a body that has neither that line nor a built-in one on a
- * line of its own. The line can't be empty: no setting removes it.
+ * line of its own.
+ *
+ * Since sender 1.12.0 the user may turn the line off (Settings → Your email,
+ * on by default). The email then carries OPT_OUT_OFF as its line, which the
+ * sender stores and hashes like any line and which waives the check.
  */
 
 /** The default line (1.7.0): gentle, and a reply still stops further emails. */
@@ -23,6 +27,12 @@ export const LEGACY_OPT_OUT_LINES: readonly string[] = [
 ];
 
 export const MAX_OPT_OUT_LINE_LENGTH = 200;
+
+/**
+ * Sender 1.12.0: the email's opt-out line when the user turned the line off.
+ * Never a usable line (no words), so it can't be confused with one.
+ */
+export const OPT_OUT_OFF = "-";
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -73,6 +83,12 @@ export function isOptOutLine(line: string, custom = ""): boolean {
 export function hasOptOutLine(body: unknown, custom = ""): boolean {
   if (typeof body !== "string") return false;
   return body.split(/\r?\n/).some((l) => isOptOutLine(l, custom));
+}
+
+/** True when `body` is fine to queue: the line is turned off (OPT_OUT_OFF) or the body has an accepted line. */
+export function optOutSatisfied(body: unknown, line: unknown = ""): boolean {
+  if (line === OPT_OUT_OFF) return true;
+  return hasOptOutLine(body, typeof line === "string" ? line : "");
 }
 
 /** Returns `body` with the opt-out line (custom, else the default) appended on its own paragraph if missing. */

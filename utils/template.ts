@@ -145,7 +145,7 @@ export function checkTemplate(input: { subject: string; subjects?: readonly stri
   if (inSubject.fields.includes("personal_line")) errors.push("{personal_line} can't go in the subject; put it on its own line in the email.");
 
   if (body) {
-    if (hasOwnOptOut(body)) errors.push("Remove your own opt-out or unsubscribe line: Striker adds its fixed opt-out line to every email.");
+    if (hasOwnOptOut(body)) errors.push("Remove your own opt-out or unsubscribe line: Striker adds your opt-out line (Settings → Your email).");
     const links = linksInText(body);
     if (links.length > TEMPLATE_LIMITS.bodyLinks) errors.push(`The email has ${links.length} links; at most ${TEMPLATE_LIMITS.bodyLinks} are allowed, counting one in your signature.`);
     const filled = fillTemplate({ subject, body, fallbacks: {} }, EXAMPLE_CONTACT, "A personal line.");

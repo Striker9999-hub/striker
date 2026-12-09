@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
-import { OPT_OUT_LINE } from "@/shared/optout";
+import { OPT_OUT_LINE, OPT_OUT_OFF } from "@/shared/optout";
 import { clampSendSettings } from "@/shared/limits";
 import { connectSender } from "@/utils/connection";
 import { saveNewList, loadAllContacts } from "@/utils/contacts";
@@ -98,6 +98,21 @@ describe("approveAndQueue (D2, D13)", () => {
     const items = (t.calls[0]!.body as { payload: { items: Record<string, string>[] } }).payload.items;
     expect(items[0]).toMatchObject({ body: `Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${MINE}`, optOutLine: MINE });
     expect(items[0]!.body).not.toContain(OPT_OUT_LINE);
+  });
+
+  it("sends no line when it's turned off (sender 1.12.0), and refuses early with an older sender", async () => {
+    const b = await seedBatch();
+    const { savePreferences } = await import("@/utils/profileStore");
+    await savePreferences({ yourName: "Jane Doe", targetRoles: ["PM"], seniority: "senior", opportunityType: "both", locations: ["DE"], openToRelocation: false, remote: "any", availability: { kind: "now" }, signature: SIG, optOutLine: OPT_OUT_LINE, optOutOff: true });
+    fakeTransport([{ ok: true, data: status({ version: "1.11.0" }) }]);
+    await connectSender({ code: CODE });
+    expect(await approveAndQueue(b.id, SIG, [], NOW)).toMatchObject({ ok: false, error: { kind: "blocked", message: expect.stringMatching(/Update your sender to 1\.12\.0/) } });
+    fakeTransport([{ ok: true, data: status({ version: "1.12.0" }) }]);
+    await connectSender({ code: CODE });
+    const t = fakeTransport([{ ok: true, data: { added: 2, duplicates: [], rejected: [] } }]);
+    expect(await approveAndQueue(b.id, SIG, [], NOW)).toMatchObject({ ok: true, added: 2 });
+    const items = (t.calls[0]!.body as { payload: { items: Record<string, string>[] } }).payload.items;
+    expect(items[0]).toMatchObject({ body: "Hi Ann,\n\nI follow Acme.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev", optOutLine: OPT_OUT_OFF });
   });
 
   it("records approval, queues each email with signature, opt-out and time zone, and closes the batch", async () => {

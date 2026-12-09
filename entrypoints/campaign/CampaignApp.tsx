@@ -51,7 +51,7 @@ import { SendNowDialog } from "@/components/SendNowDialog";
 import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
 import { type SendNowEstimate, SEND_NOW_SENDER_VERSION, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
-import { hasOptOutLine } from "@/shared/optout";
+import { optOutSatisfied } from "@/shared/optout";
 import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
 import { loadNotNowDays, notNowText } from "@/utils/notNow";
 import type { SenderError } from "@/utils/sender";
@@ -661,7 +661,7 @@ function EditPanel(props: { item: QueueItemView; firstName: string; companyNames
   const line = item.optOutLine ?? "";
   const flags: EmailFlag[] =
     body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName }, companyNames: props.companyNames, ...(line ? { optOutLine: line } : {}) });
-  if (body !== null && body.trim() && !hasOptOutLine(body, line)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
+  if (body !== null && body.trim() && !optOutSatisfied(body, line)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
   const blocking = flags.filter((f) => f.severity === "block");
 
   const save = async () => {

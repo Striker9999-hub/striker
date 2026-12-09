@@ -623,9 +623,13 @@ Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
    Write runs for the rest and Review lists the rows with only a subject or
    a body. All checks apply; stock phrases are a non-blocking warning.
    Approval is still required, and the opt-out line is always added.
-3. **Opt-out line optional:** not built. It conflicts with NFR05/NFR17
-   (the opt-out line can be reworded, never removed); waiting for the
-   user's decision.
+3. **Opt-out line optional** (user's decision, 9 Dec 2026; sender 1.12.0).
+   Settings → Your email: "Add an opt-out line to every email", on by
+   default; off shows "Emails without an easy way to opt out get more spam
+   reports." and hides the line (kept for later). Emails then carry
+   `OPT_OUT_OFF`; an older sender is refused before queueing, with a hint
+   to update. Not built: the switch on the ready-made import and the
+   per-campaign override (not in the final request).
 4. **Flexible files.** Code matching first: more synonyms (Topic → Subject;
    Message / Content / Mail text → Body; Recipient / E-mail address →
    Email), "Title" is the subject in a file with bodies, a body split over

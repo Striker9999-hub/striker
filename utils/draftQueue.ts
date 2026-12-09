@@ -5,10 +5,11 @@
  * and reports ids it already has as duplicates, so queueing again after a
  * failure never adds an email twice.
  */
-import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
+import { optOutLineOf } from "./preferences";
+import { OPT_OUT_OFF } from "@/shared/optout";
 import { loadPreferences } from "./profileStore";
 import type { SendSettings } from "@/shared/limits";
-import { loadSender } from "./connection";
+import { isSenderVersionSupported, loadSender, OPT_OUT_OFF_SENDER } from "./connection";
 import { loadContacts, recipientTimeZone } from "./contacts";
 import { finalBody } from "./emailAssembly";
 import { blockedDrafts, batchFlags, toSend } from "./draftChecks";
@@ -90,11 +91,16 @@ export async function approveAndQueue(
   const sending = opts.onlyApproved ? toSend(batch).filter(isApproved) : toSend(batch);
   if (sending.length === 0) return { ok: false, error: { kind: "nothing", message: opts.onlyApproved ? "No approved emails to queue." : "No drafted emails to approve." } };
   const ids = new Set(sending.map((d) => d.id));
-  // Sender 1.7.0: the user's opt-out line from Profile, sent with each email.
-  const optOutLine = (await loadPreferences())?.optOutLine || DEFAULT_OPT_OUT_LINE;
+  // Sender 1.7.0: the user's opt-out line from Profile, sent with each email (1.12.0: OPT_OUT_OFF when turned off).
+  const optOutLine = optOutLineOf(await loadPreferences());
   if (blockedDrafts(batchFlags(batch, signature, knownTerms, optOutLine)).some((id) => ids.has(id))) return { ok: false, error: { kind: "blocked", message: "Fix the emails marked “Must fix” first." } };
   const sender = await loadSender();
   if (!sender) return { ok: false, error: { kind: "no_sender", message: "Connect your sender in Settings first." } };
+  // Older senders refuse emails without the opt-out line: say why before trying.
+  const version = sender.lastCheck?.version;
+  if (optOutLine === OPT_OUT_OFF && version && !isSenderVersionSupported(version, OPT_OUT_OFF_SENDER)) {
+    return { ok: false, error: { kind: "blocked", message: `Update your sender to ${OPT_OUT_OFF_SENDER} to send emails without the opt-out line, or turn the line back on in Settings → Your email.` } };
+  }
 
   const approvedAt = batch.approvedAt ?? now.toISOString();
   let current: DraftBatch = await saveBatch({ ...batch, approvedAt }, now);

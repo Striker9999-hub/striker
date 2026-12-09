@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPT_OUT_LINE, hasOptOutLine, withOptOutLine } from "@/shared/optout";
+import { OPT_OUT_LINE, OPT_OUT_OFF, hasOptOutLine, optOutLineProblem, optOutSatisfied, withOptOutLine } from "@/shared/optout";
 
 describe("hasOptOutLine", () => {
   it("finds the line anywhere, ignoring whitespace differences", () => {
@@ -60,5 +60,15 @@ describe("the user's own line (sender 1.7.0)", () => {
     const { withOptOutLine, DEFAULT_OPT_OUT_LINE } = await import("@/shared/optout");
     expect(withOptOutLine("Hi", MINE)).toBe(`Hi\n\n${MINE}`);
     expect(withOptOutLine("Hi", "")).toBe(`Hi\n\n${DEFAULT_OPT_OUT_LINE}`);
+  });
+});
+
+describe("the line turned off (sender 1.12.0)", () => {
+  it("OPT_OUT_OFF waives the check and can never be a real line", () => {
+    expect(optOutSatisfied("Hi,\n\nNo line here.", OPT_OUT_OFF)).toBe(true);
+    expect(optOutSatisfied("Hi,\n\nNo line here.", "")).toBe(false);
+    expect(optOutSatisfied(`Hi,\n\n${OPT_OUT_LINE}`)).toBe(true);
+    expect(optOutLineProblem(OPT_OUT_OFF)).not.toBeNull();
+    expect(hasOptOutLine("Hi,\n-", OPT_OUT_OFF)).toBe(false);
   });
 });

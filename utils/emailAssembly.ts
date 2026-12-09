@@ -6,7 +6,7 @@
  * user reviews and edits it. The signature and the fixed opt-out line are
  * added by finalBody, so neither can be edited away (NFR17).
  */
-import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, hasOptOutLine } from "@/shared/optout";
+import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, OPT_OUT_OFF, optOutSatisfied } from "@/shared/optout";
 import { bodyProblem } from "@/shared/textSafety";
 import { linksInText, PREFERENCE_LIMITS, SHORTENER_IN_TEXT } from "./preferences";
 import { checkSubject, SENDER_MAX_BODY, type SubjectFlag } from "./subjectChecks";
@@ -45,12 +45,14 @@ export function cleanText(text: string): string {
 /**
  * The body as queued: text, a blank line, the signature, then the opt-out
  * line on its own line (the user's, sender 1.7.0; else the default). It's
- * added unless that exact line is already there.
+ * added unless that exact line is already there. OPT_OUT_OFF (sender
+ * 1.12.0, the user turned the line off) adds none.
  */
 export function finalBody(text: string, signature: string, optOutLine: string = DEFAULT_OPT_OUT_LINE): string {
   const sig = cleanText(signature);
   const main = cleanText(text);
   const withSig = sig ? `${main}\n\n${sig}` : main;
+  if (optOutLine === OPT_OUT_OFF) return withSig;
   const line = cleanOptOutLine(optOutLine) || DEFAULT_OPT_OUT_LINE;
   const present = withSig.split("\n").some((l) => l.replace(/\s+/g, " ").trim() === line);
   return present ? withSig : `${withSig}\n\n${line}`;
@@ -108,7 +110,7 @@ export function checkDraft(d: DraftParts, knownTerms: readonly string[] = []): E
   const unsafe = bodyProblem(body);
   if (unsafe) block("unsafe_line", unsafe);
   if (body.length > SENDER_MAX_BODY) block("too_long", `The email is longer than ${SENDER_MAX_BODY.toLocaleString("en-US")} characters, which your sender refuses.`);
-  if (!hasOptOutLine(body, d.optOutLine)) block("missing_opt_out", "The opt-out line is missing.");
+  if (!optOutSatisfied(body, d.optOutLine ?? "")) block("missing_opt_out", "The opt-out line is missing.");
 
   const first = (d.contact.firstName ?? "").trim();
   const greeting = text.split("\n")[0] ?? "";

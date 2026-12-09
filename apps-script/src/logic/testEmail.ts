@@ -1,4 +1,4 @@
-import { hasOptOutLine, OPT_OUT_LINE } from "../../../shared/optout";
+import { OPT_OUT_LINE, optOutSatisfied } from "../../../shared/optout";
 import { bodyProblem, subjectProblem } from "../../../shared/textSafety";
 import { dayKey } from "./cap";
 import type { LogEntry } from "./rows";
@@ -71,7 +71,8 @@ export const MAX_TEST_BODY_LENGTH = 20_000;
  * still only to the account owner (the request can't choose the recipient,
  * so the web app can't relay to anyone else). It passes the same safety
  * checks as a queued email, the subject starts with "[Test]", and the
- * opt-out line is added if the body lacks one (NFR16). Null when the
+ * opt-out line is added if the body lacks one (NFR16), unless the user
+ * turned the line off (1.12.0, OPT_OUT_OFF). Null when the
  * payload isn't a usable email.
  */
 export function draftTestEmail(payload: unknown): { subject: string; body: string } | null {
@@ -80,9 +81,8 @@ export function draftTestEmail(payload: unknown): { subject: string; body: strin
   if (typeof subject !== "string" || subject.trim() === "" || subject.length > MAX_TEST_SUBJECT_LENGTH) return null;
   if (typeof body !== "string" || body.trim() === "" || body.length > MAX_TEST_BODY_LENGTH) return null;
   if (subjectProblem(subject) !== null || bodyProblem(body) !== null) return null;
-  const custom = typeof optOutLine === "string" ? optOutLine : "";
   return {
     subject: `[Test] ${subject.replace(/\s+/g, " ").trim()}`,
-    body: hasOptOutLine(body, custom) ? body : `${body.trimEnd()}\n\n${OPT_OUT_LINE}`,
+    body: optOutSatisfied(body, optOutLine) ? body : `${body.trimEnd()}\n\n${OPT_OUT_LINE}`,
   };
 }

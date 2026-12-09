@@ -42,7 +42,7 @@ import { contactPositions, orderItems, type ListOrder } from "@/utils/listOrder"
 import { ListOrderSelect } from "@/components/ListOrderSelect";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { loadNotNowDays } from "@/utils/notNow";
-import { DEFAULT_OPT_OUT_LINE } from "@/shared/optout";
+import { optOutLineOf } from "@/utils/preferences";
 
 interface Data {
   key: string;
@@ -125,7 +125,7 @@ export function DraftsApp() {
       hasContacts: all.some(inCampaign),
       sender: prefs?.yourName ?? "You",
       signature: prefs?.signature ?? "",
-      optOutLine: prefs?.optOutLine ?? DEFAULT_OPT_OUT_LINE,
+      optOutLine: optOutLineOf(prefs),
       knownTerms: (profile?.skills ?? []).map((k) => k.name),
       templateUnresearched,
       positions: contactPositions(all),

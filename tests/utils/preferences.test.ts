@@ -6,10 +6,12 @@ import {
   restorePreferences,
   signatureProblems,
   splitList,
+  optOutLineOf,
   toForm,
   validatePreferences,
   type PreferencesForm,
 } from "@/utils/preferences";
+import { DEFAULT_OPT_OUT_LINE, OPT_OUT_OFF } from "@/shared/optout";
 
 const TODAY = new Date("2026-12-06T12:00:00Z");
 
@@ -28,6 +30,7 @@ const FORM: PreferencesForm = {
   resumeUrl: "",
   signature: "Jane Doe\nProduct Manager · https://jane.dev\n",
   optOutLine: "  If the timing isn't right,  just let me know and I'll hold off for now. ",
+  optOutOn: true,
 };
 
 describe("cleanLink", () => {
@@ -115,6 +118,28 @@ describe("validatePreferences", () => {
   it("accepts a future start date and 'now'", () => {
     expect(validatePreferences({ ...FORM, availabilityKind: "from", availableFrom: "2027-01-15" }, TODAY)).toMatchObject({ ok: true, preferences: { availability: { kind: "from", date: "2027-01-15" } } });
     expect(validatePreferences({ ...FORM, availabilityKind: "now" }, TODAY)).toMatchObject({ ok: true, preferences: { availability: { kind: "now" } } });
+  });
+});
+
+describe("the opt-out line switch (sender 1.12.0)", () => {
+  it("is on by default; turned off it keeps the line for later and queues OPT_OUT_OFF", () => {
+    expect(toForm(null).optOutOn).toBe(true);
+    const on = validatePreferences(FORM, TODAY);
+    if (!on.ok) throw new Error("bad");
+    expect("optOutOff" in on.preferences).toBe(false);
+    expect(optOutLineOf(on.preferences)).toBe("If the timing isn't right, just let me know and I'll hold off for now.");
+    const off = validatePreferences({ ...FORM, optOutOn: false, optOutLine: "" }, TODAY);
+    if (!off.ok) throw new Error(JSON.stringify(off.errors));
+    expect(off.preferences).toMatchObject({ optOutOff: true, optOutLine: DEFAULT_OPT_OUT_LINE });
+    expect(optOutLineOf(off.preferences)).toBe(OPT_OUT_OFF);
+    const saved = { ...off.preferences, savedAt: "2026-12-09T12:00:00.000Z" };
+    expect(restorePreferences(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(toForm(saved).optOutOn).toBe(false);
+    expect(optOutLineOf(null)).toBe(DEFAULT_OPT_OUT_LINE);
+  });
+
+  it("still requires a usable line while it's on", () => {
+    expect(validatePreferences({ ...FORM, optOutLine: " " }, TODAY)).toMatchObject({ ok: false, errors: { optOutLine: "Write an opt-out line." } });
   });
 });
 

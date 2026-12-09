@@ -318,4 +318,19 @@ describe("preferences", () => {
     await screen.findByText("Preferences saved.");
     expect((await loadPreferences())?.optOutLine).toBe("If now isn't a good time, just reply and I won't write again.");
   });
+
+  it("the opt-out line can be turned off, with a note about spam reports (sender 1.12.0)", async () => {
+    const user = userEvent.setup();
+    render(<ProfileApp />);
+    const box = (await screen.findByLabelText("Add an opt-out line to every email")) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    await user.type(screen.getByLabelText("Your name"), "Jane Doe");
+    await user.type(screen.getByLabelText(/Signature/), "Jane Doe");
+    await user.click(box);
+    expect(screen.queryByLabelText(/Opt-out line/)).toBeNull();
+    expect(screen.getByRole("note").textContent).toBe("Emails without an easy way to opt out get more spam reports.");
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    await screen.findByText("Preferences saved.");
+    expect(await loadPreferences()).toMatchObject({ optOutOff: true, optOutLine: "If the timing isn't right, just let me know and I'll hold off for now." });
+  });
 });

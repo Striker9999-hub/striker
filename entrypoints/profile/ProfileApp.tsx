@@ -59,6 +59,7 @@ import {
   OPPORTUNITY_TYPES,
   REMOTE_OPTIONS,
   SENIORITIES,
+  OPT_OUT_OFF_NOTE,
   toForm,
   validatePreferences,
   type PreferencesForm,
@@ -1093,7 +1094,17 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
       <label htmlFor={`${id}-signature`}>Signature (plain text, up to 6 lines, at most 1 link)</label>
       <textarea id={`${id}-signature`} rows={4} value={form.signature} aria-describedby={describedBy("signature")} onChange={(e) => set({ signature: e.target.value })} />
       {err("signature")}
-      <label htmlFor={`${id}-optout`}>Opt-out line (on its own line after your signature, in every email)</label>
+      <label>
+        <input type="checkbox" checked={form.optOutOn} onChange={(e) => set({ optOutOn: e.target.checked })} /> Add an opt-out line to every email
+      </label>
+      {!form.optOutOn && (
+        <p className="warning" role="note">
+          {OPT_OUT_OFF_NOTE}
+        </p>
+      )}
+      {form.optOutOn && (
+        <>
+      <label htmlFor={`${id}-optout`}>Opt-out line (on its own line after your signature)</label>
       <input
         id={`${id}-optout`}
         type="text"
@@ -1106,7 +1117,7 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
         }}
       />
       <p className="muted" id={`${id}-optout-help`}>
-        It must tell the reader that a reply stops further emails. It can't be removed.{" "}
+        It should tell the reader that a reply stops further emails.{" "}
         {form.optOutLine.trim() !== DEFAULT_OPT_OUT_LINE && (
           <button type="button" className="link" onClick={() => set({ optOutLine: DEFAULT_OPT_OUT_LINE })}>
             Use the default
@@ -1118,6 +1129,8 @@ function PreferencesSection({ done, defaultName, onSaved }: { done: boolean; def
         <p className="warning" role="note">
           {optOutLineWarning(form.optOutLine)}
         </p>
+      )}
+        </>
       )}
       <button
         type="button"

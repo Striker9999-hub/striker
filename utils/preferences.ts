@@ -5,7 +5,7 @@
  * Pure.
  */
 
-import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, optOutLineProblem } from "@/shared/optout";
+import { cleanOptOutLine, DEFAULT_OPT_OUT_LINE, OPT_OUT_OFF, optOutLineProblem } from "@/shared/optout";
 
 export const SENIORITIES = [
   ["entry", "Entry level"],
@@ -48,8 +48,10 @@ export interface Preferences {
   portfolioUrl?: string;
   resumeUrl?: string;
   signature: string;
-  /** Sender 1.7.0: the line added after the signature of every email (FR18, NFR16). Never empty. */
+  /** Sender 1.7.0: the line added after the signature of every email (FR18, NFR16). Never empty, even when turned off. */
   optOutLine: string;
+  /** Sender 1.12.0: the user turned the opt-out line off (Settings → Your email). Missing = on. */
+  optOutOff?: true;
   savedAt: string;
 }
 
@@ -213,6 +215,8 @@ export interface PreferencesForm {
   resumeUrl: string;
   signature: string;
   optOutLine: string;
+  /** Add the opt-out line to every email (on by default). */
+  optOutOn: boolean;
 }
 
 export type PreferencesResult =
@@ -286,9 +290,11 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
   const sigProblems = signatureProblems(signature, yourName);
   if (sigProblems.length) errors.signature = sigProblems.join(" ");
 
-  const optOutProblem = optOutLineProblem(form.optOutLine);
+  // Turned off, the line is kept for later (the default when it isn't usable).
+  const optOutOn = form.optOutOn !== false;
+  const optOutProblem = optOutOn ? optOutLineProblem(form.optOutLine) : null;
   if (optOutProblem) errors.optOutLine = optOutProblem;
-  const optOutLine = cleanOptOutLine(form.optOutLine);
+  const optOutLine = cleanOptOutLine(form.optOutLine) || DEFAULT_OPT_OUT_LINE;
 
   if (Object.keys(errors).length) return { ok: false, errors };
   const preferences: Omit<Preferences, "savedAt"> = {
@@ -302,6 +308,7 @@ export function validatePreferences(form: PreferencesForm, today = new Date()): 
     signature,
     optOutLine,
   };
+  if (!optOutOn) preferences.optOutOff = true;
   if (seniority) preferences.seniority = seniority;
   if (portfolioUrl) preferences.portfolioUrl = portfolioUrl;
   if (resumeUrl) preferences.resumeUrl = resumeUrl;
@@ -326,8 +333,18 @@ export function toForm(p: Preferences | null, defaults: { yourName?: string } = 
     signature: p?.signature ?? (defaults.yourName ? defaults.yourName : ""),
     // Preferences saved before 1.7.0 have none: they get the default line.
     optOutLine: p?.optOutLine || DEFAULT_OPT_OUT_LINE,
+    optOutOn: p?.optOutOff !== true,
   };
 }
+
+/** The opt-out line each email is queued with: the user's (or the default), or OPT_OUT_OFF when turned off (sender 1.12.0). */
+export function optOutLineOf(p: Pick<Preferences, "optOutLine" | "optOutOff"> | null | undefined): string {
+  if (p?.optOutOff) return OPT_OUT_OFF;
+  return p?.optOutLine || DEFAULT_OPT_OUT_LINE;
+}
+
+/** Shown when the opt-out line is turned off. */
+export const OPT_OUT_OFF_NOTE = "Emails without an easy way to opt out get more spam reports.";
 
 /** Stored value → Preferences, or null when it no longer passes the rules. Past "from" dates are kept (they just mean "now"). */
 export function restorePreferences(raw: unknown): Preferences | null {

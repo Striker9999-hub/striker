@@ -505,6 +505,14 @@ trigger run time).
       update on older senders.
 - [ ] Deploy (copy Code.js, Deploy → Manage deployments → New version).
 
+## Sender 1.12.0 – opt-out line optional · built 9 Dec 2026, not yet deployed
+
+- [x] Settings → Your email: "Add an opt-out line to every email" (on by
+      default, a spam-report note when off). Emails queued with the line
+      off carry `OPT_OUT_OFF` ("-"); the sender stores and hashes it and
+      waives the opt-out check for that row only (queue, edit, send, test).
+- [ ] Deploy (copy Code.js, Deploy → Manage deployments → New version).
+
 ## Planned
 
 - **Sender 1.5.0 (deployed 7 Dec 2026):** every email is

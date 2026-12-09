@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasOptOutLine, OPT_OUT_LINE } from "@/shared/optout";
+import { hasOptOutLine, OPT_OUT_LINE, OPT_OUT_OFF } from "@/shared/optout";
 import { aiText, checkDraft, fillGreeting, finalBody, identicalBodies, NO_NAME_GREETING } from "@/utils/emailAssembly";
 
 const SIG = "Jane Doe\nhttps://jane.dev";
@@ -24,6 +24,11 @@ describe("finalBody", () => {
     expect(body).toBe(`Hi Ann,\n\nMiddle.\n\nBest regards,\n\nJane Doe\nhttps://jane.dev\n\n${OPT_OUT_LINE}`);
     expect(finalBody(body, "")).toBe(body);
     expect(hasOptOutLine(finalBody("x", ""))).toBe(true);
+  });
+
+  it("adds no line when the user turned it off (sender 1.12.0), and the check then passes", () => {
+    expect(finalBody("Hi Ann,\n\nMiddle.", SIG, OPT_OUT_OFF)).toBe("Hi Ann,\n\nMiddle.\n\nJane Doe\nhttps://jane.dev");
+    expect(codes({ optOutLine: OPT_OUT_OFF })).toEqual([]);
   });
 });
 
