@@ -1490,13 +1490,14 @@ var Striker = (() => {
   }
   function editRow(row, payload, now, digest) {
     if (!isPending(row.status)) return { error: "not_pending" };
-    const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine: row.optOutLine });
+    const optOutLine = payload.optOutLine === OPT_OUT_OFF ? OPT_OUT_OFF : row.optOutLine;
+    const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine });
     if (problem) return problem.message ? { error: problem.code, message: problem.message } : { error: problem.code };
     const subject = payload.subject.trim();
     const body = payload.body;
     const nowIso = now.toISOString();
     return {
-      row: { ...row, subject, body, contentHash: contentHash(subject, body, digest, row.optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+      row: { ...row, subject, body, optOutLine, contentHash: contentHash(subject, body, digest, optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
       log: { status: "queued", code: "edited" }
     };
   }
@@ -1695,7 +1696,7 @@ ${OPT_OUT_LINE}`
   }
 
   // apps-script/src/version.ts
-  var SENDER_VERSION = "1.12.0";
+  var SENDER_VERSION = "1.13.0";
 
   // apps-script/src/webapp.ts
   var ACTIONS = [
@@ -1798,7 +1799,7 @@ ${OPT_OUT_LINE}`
           return changeRow(request.payload, (row) => restoreRow(row, readExclusions(), now), now);
         case "editQueued": {
           const p = isRecord3(request.payload) ? request.payload : {};
-          return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body }, now, sha256Hex), now);
+          return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body, optOutLine: p.optOutLine }, now, sha256Hex), now);
         }
         case "retryFailed":
           return changeRow(request.payload, (row) => retryRow(row, now), now);

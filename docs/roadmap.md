@@ -512,16 +512,17 @@ trigger run time).
       off carry `OPT_OUT_OFF` ("-"); the sender stores and hashes it and
       waives the opt-out check for that row only (queue, edit, send, test).
 - [x] Deployed 9 Dec 2026 (clasp push, new web app version).
-      `reference/Code.js` is now this bundle and `INTENDED_FIXES` is empty.
+      `reference/Code.js` was this bundle until 1.13.0.
 
-## Sender 1.13.0 – edit without the opt-out line · built 9 Dec 2026, not yet deployed
+## Sender 1.13.0 – edit without the opt-out line · built and deployed 9 Dec 2026
 
 - [x] Editing a queued email: a missing opt-out line is a warning, not a
       block. Saving asks "Send the email to … without an opt-out line?";
       on yes, `editQueued` gets `optOutLine: OPT_OUT_OFF` and that one row
       is sent exactly as written. Other rows keep their line; the row keeps
       its place in the Queue. Without the marker an edit still needs the line.
-- [ ] Deploy (clasp push, Deploy → Manage deployments → New version).
+- [x] Deployed 9 Dec 2026 (clasp push, new web app version).
+      `reference/Code.js` is now this bundle and `INTENDED_FIXES` is empty.
 
 ## Planned
 

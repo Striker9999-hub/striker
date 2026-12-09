@@ -25,7 +25,7 @@ import { INTENDED_FIXES } from "./intended-fixes";
 
 const REFERENCE_RAW = readFileSync(resolve(__dirname, "../../reference/Code.js"), "utf8");
 
-// Intended differences from the deployed bundle (sender 1.12.0); see intended-fixes.ts.
+// Intended differences from the deployed bundle (sender 1.13.0); see intended-fixes.ts.
 
 function applyFixes(code: string): string {
   return INTENDED_FIXES.reduce((out, fix) => {
@@ -2373,7 +2373,7 @@ describe("1.12.0: the opt-out line turned off (deployed 9 Dec 2026, kept as regr
   });
 });
 
-describe("1.13.0: an edited email without its opt-out line", () => {
+describe("1.13.0: an edited email without its opt-out line (deployed 9 Dec 2026, kept as regression tests)", () => {
   const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
   type Reply = { response: { ok: boolean; data?: any; error?: string } };
   const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
@@ -2394,9 +2394,7 @@ describe("1.13.0: an edited email without its opt-out line", () => {
     return toOthers(rt);
   }
 
-  it("the 1.12.0 sender refused it; 1.13.0 saves it with OPT_OUT_OFF and sends it as written, in its place", () => {
-    const old = fresh(REFERENCE_RAW);
-    expect(call(old, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF }).error).toBe("missing_opt_out");
+  it("saves it with OPT_OUT_OFF and sends it as written, in its place", () => {
     const rt = fresh(rebuilt);
     expect(call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF }).ok).toBe(true);
     expect(rt.queueRows().map((r) => r.id)).toEqual(["a", "b", "c"]);
