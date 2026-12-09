@@ -578,3 +578,25 @@ sender**" next to it.
   inline fix).
 - The whole suite is run 10 times in a row. Any flaky or failing test is
   reported and fixed.
+
+Status (9 Dec 2026): built. `npm run e2e` (one run) and `npm run e2e:repeat`
+(10 runs in a row; the last 10 runs passed 120 of 120, no retries).
+
+- The sender is the real `apps-script/dist/Code.js` in the fake Google
+  runtime the unit tests use (`tests/gas/harness.ts`), behind the web app
+  URL through Playwright routing; websites (`*.example`) and Gemini/Groq are
+  fakes in `e2e/world.ts`. Every other request is blocked.
+- Chrome's site-access prompt can't be clicked by Playwright, so the tests
+  load a TEST-ONLY copy of the build (`scripts/e2e-test-build.mjs` →
+  `.e2e-test-build/`, gitignored, outside `.output/` where `wxt zip`
+  packages). It is renamed "Striker E2E TEST BUILD (never publish)", carries
+  a marker file, and is pre-granted only the reserved `.example` sites.
+  `tests/e2e/testBuild.test.ts` checks it never reaches a release path and
+  that the real manifest has no `host_permissions`.
+- Tests: the click-through (`e2e/flow.spec.ts`), the three error cases
+  (`e2e/errors.spec.ts`), back/forward and unsaved edits
+  (`e2e/navigation.spec.ts`).
+- Fixed on the way: thin research (one checked fact) now gets the personal
+  line by default and is labelled "Few facts", not "No facts found"; a send
+  that fails offers its own Try again; deleting a campaign no longer counts
+  log lines as emails.

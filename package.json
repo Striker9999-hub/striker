@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "build:gas": "node scripts/build-gas.mjs",
     "bench:ai": "vitest run --config vitest.bench.config.ts",
-    "e2e": "npm run build && npm run build:gas && playwright test"
+    "e2e": "npm run build && npm run build:gas && playwright test",
+    "e2e:repeat": "npm run build && npm run build:gas && node scripts/e2e-repeat.mjs 10"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
