@@ -514,6 +514,15 @@ trigger run time).
 - [x] Deployed 9 Dec 2026 (clasp push, new web app version).
       `reference/Code.js` is now this bundle and `INTENDED_FIXES` is empty.
 
+## Sender 1.13.0 – edit without the opt-out line · built 9 Dec 2026, not yet deployed
+
+- [x] Editing a queued email: a missing opt-out line is a warning, not a
+      block. Saving asks "Send the email to … without an opt-out line?";
+      on yes, `editQueued` gets `optOutLine: OPT_OUT_OFF` and that one row
+      is sent exactly as written. Other rows keep their line; the row keeps
+      its place in the Queue. Without the marker an edit still needs the line.
+- [ ] Deploy (clasp push, Deploy → Manage deployments → New version).
+
 ## Planned
 
 - **Sender 1.5.0 (deployed 7 Dec 2026):** every email is

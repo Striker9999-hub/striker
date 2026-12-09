@@ -214,7 +214,7 @@ const CONTENT_ERRORS: Record<string, string> = {
   invalid_body: "Write the email.",
   body_too_long: "The email is too long.",
   sheets_error_value: "The text looks like a spreadsheet error value.",
-  missing_opt_out: "Keep the opt-out line at the end of the email.",
+  missing_opt_out: "Keep the opt-out line at the end of the email, or update your sender to save it without one.",
   invalid_opt_out_line: "Your sender needs updating to send emails without the opt-out line. Update it, or turn the line back on in Settings → Your email.",
 };
 

@@ -51,7 +51,8 @@ import { SendNowDialog } from "@/components/SendNowDialog";
 import { estimateTodayFit, todayFitText } from "@/utils/todayFit";
 import { type SendNowEstimate, SEND_NOW_SENDER_VERSION, estimateSendNow, isPendingItem, sentNowMessage, supportsSendNow } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
-import { optOutSatisfied } from "@/shared/optout";
+import { OPT_OUT_OFF, optOutSatisfied } from "@/shared/optout";
+import { OPT_OUT_OFF_NOTE } from "@/utils/preferences";
 import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
 import { loadNotNowDays, notNowText } from "@/utils/notNow";
 import type { SenderError } from "@/utils/sender";
@@ -204,11 +205,11 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           firstName={data?.known[item.id]?.fields.firstName ?? ""}
           companyNames={[data?.known[item.id]?.company.name ?? "", data?.known[item.id]?.company.domain ?? ""].filter(Boolean)}
           onClose={close}
-          onSaved={async (subject, body) => {
+          onSaved={async (subject, body, optOutLine) => {
             close();
             const prefs = await loadPreferences();
             // Queued emails are first emails: their signature follows "Include links in first emails".
-            await updateLocalDraft(item.campaignId, item.id, subject, body, await loadFirstEmailSignature(prefs), item.optOutLine);
+            await updateLocalDraft(item.campaignId, item.id, subject, body, await loadFirstEmailSignature(prefs), optOutLine);
             setMessage(`Saved. The edited email to ${item.to} replaces the approved one.`);
             await refresh();
           }}
@@ -680,8 +681,9 @@ function CampaignSection(props: {
  * changes, C4). Saving re-approves this one email, so it runs the review
  * checks first; the sender checks again.
  */
-function EditPanel(props: { item: QueueItemView; firstName: string; companyNames: string[]; onClose: () => void; onSaved: (subject: string, body: string) => Promise<void> }) {
+function EditPanel(props: { item: QueueItemView; firstName: string; companyNames: string[]; onClose: () => void; onSaved: (subject: string, body: string, optOutLine?: string) => Promise<void> }) {
   const { item } = props;
+  const [ask, confirmDialog] = useConfirm();
   const [subject, setSubject] = useState(item.subject);
   const [body, setBody] = useState<string | null>(null);
   const [error, setError] = useState<SenderError | null>(null);
@@ -693,18 +695,28 @@ function EditPanel(props: { item: QueueItemView; firstName: string; companyNames
 
   // The body already holds the signature and opt-out line; checkDraft would add a missing opt-out line, so check it here.
   // Sender 1.7.0: the email's own opt-out line (the one it was approved with) counts, as do the built-in ones.
+  // Sender 1.13.0: removing it is allowed for this one email, after a confirm (a warning, never a block).
   const line = item.optOutLine ?? "";
   const flags: EmailFlag[] =
     body === null ? [] : checkDraft({ subject, text: body, signature: "", contact: { firstName: props.firstName }, companyNames: props.companyNames, ...(line ? { optOutLine: line } : {}) });
-  if (body !== null && body.trim() && !optOutSatisfied(body, line)) flags.push({ code: "missing_opt_out", severity: "block", message: "The opt-out line is missing.", where: "body" });
+  const noLine = body !== null && body.trim() !== "" && !optOutSatisfied(body, line);
+  if (noLine) flags.push({ code: "missing_opt_out", severity: "warn", message: `No opt-out line: this email will be sent without one. ${OPT_OUT_OFF_NOTE}`, where: "body" });
   const blocking = flags.filter((f) => f.severity === "block");
 
   const save = async () => {
     if (body === null || blocking.length) return;
+    if (noLine) {
+      const ok = await ask({
+        title: `Send the email to ${item.to} without an opt-out line?`,
+        body: `Only this email changes. ${OPT_OUT_OFF_NOTE}`,
+        confirmLabel: "Save without it",
+      });
+      if (!ok) return;
+    }
     setSaving(true);
     try {
-      const r = await senderCall("editQueued", { id: item.id, subject, body });
-      if (r.ok) await props.onSaved(r.data.subject, body);
+      const r = await senderCall("editQueued", { id: item.id, subject, body, ...(noLine ? { optOutLine: OPT_OUT_OFF } : {}) });
+      if (r.ok) await props.onSaved(r.data.subject, body, noLine ? OPT_OUT_OFF : item.optOutLine);
       else setError(r.error);
     } finally {
       setSaving(false);
@@ -713,6 +725,7 @@ function EditPanel(props: { item: QueueItemView; firstName: string; companyNames
 
   return (
     <div className="notice" role="group" aria-label={`Edit the email to ${item.to}`}>
+      {confirmDialog}
       <p>
         To: <strong>{item.to}</strong> <span className="muted">(the recipient can't be changed)</span>
       </p>

@@ -905,7 +905,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.12.0",
+        version: "1.13.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1156,7 +1156,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.12.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.13.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1304,7 +1304,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.12.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.13.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -2370,5 +2370,47 @@ describe("1.12.0: the opt-out line turned off (deployed 9 Dec 2026, kept as regr
     const rt = fresh(rebuilt);
     expect(call(rt, "sendTestEmail", { subject: "Hi", body: "Hi Ann,\n\nShort note.\n\nBest,\nJane", optOutLine: OPT_OUT_OFF }).ok).toBe(true);
     expect(rt.sent[0]!.body).not.toContain(DEFAULT_OPT_OUT_LINE);
+  });
+});
+
+describe("1.13.0: an edited email without its opt-out line", () => {
+  const approvedAt = new Date(MONDAY_8AM_NY).toISOString();
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const toOthers = (rt: GasRuntime) => rt.sent.filter((m) => m.to !== rt.me);
+  const NO_LINE = "Hi,\n\nEdited text, no line.\n\nBest,\nSam";
+  function fresh(code: string): GasRuntime {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 53 });
+    rt.setUp();
+    rt.setSetting("DEV_MODE", "FALSE");
+    call(rt, "addToQueue", { batchId: "b", approvedAt, items: [item("a", "a@x.example"), item("b", "b@x.example"), item("c", "c@x.example")] });
+    return rt;
+  }
+  function sendAll(rt: GasRuntime, n: number) {
+    for (let i = 0; i < 60 && toOthers(rt).length < n; i++) {
+      rt.now += MIN;
+      rt.call("strikerTick");
+    }
+    return toOthers(rt);
+  }
+
+  it("the 1.12.0 sender refused it; 1.13.0 saves it with OPT_OUT_OFF and sends it as written, in its place", () => {
+    const old = fresh(REFERENCE_RAW);
+    expect(call(old, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF }).error).toBe("missing_opt_out");
+    const rt = fresh(rebuilt);
+    expect(call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF }).ok).toBe(true);
+    expect(rt.queueRows().map((r) => r.id)).toEqual(["a", "b", "c"]);
+    const sent = sendAll(rt, 3);
+    expect(sent.map((m) => m.to)).toEqual(["a@x.example", "b@x.example", "c@x.example"]);
+    expect(sent[1]!.body).toBe(NO_LINE);
+    expect(sent[0]!.body).toContain(OPT_OUT_LINE);
+  });
+
+  it("without the marker an edit still needs the line, and only the edited row changes", () => {
+    const rt = fresh(rebuilt);
+    expect(call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE }).error).toBe("missing_opt_out");
+    expect(call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: "Some other line" }).error).toBe("missing_opt_out");
+    call(rt, "editQueued", { id: "b", subject: "New", body: NO_LINE, optOutLine: OPT_OUT_OFF });
+    expect(rt.queueRows().map((r) => r.optOutLine)).toEqual(["", "'-", ""]);
   });
 });

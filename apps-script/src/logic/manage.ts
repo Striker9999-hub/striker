@@ -1,3 +1,4 @@
+import { OPT_OUT_OFF } from "../../../shared/optout";
 import { STATUS_REASONS } from "../../../shared/types";
 import { isExcluded } from "./exclusions";
 import { type Digest, contentHash } from "./integrity";
@@ -29,17 +30,21 @@ export function restoreRow(row: QueueRow, exclusions: readonly string[], now: Da
 
 /**
  * Edit = re-approval of this one email (FR19): new subject and body, a new
- * content hash and approval time. The recipient never changes (C4).
+ * content hash and approval time. The recipient never changes (C4) and the
+ * row keeps its place in the Queue.
+ * 1.13.0: `optOutLine: OPT_OUT_OFF` sends this one email without the
+ * opt-out line (the user confirmed it); otherwise the row's line still applies.
  */
-export function editRow(row: QueueRow, payload: { subject?: unknown; body?: unknown }, now: Date, digest: Digest): RowChange {
+export function editRow(row: QueueRow, payload: { subject?: unknown; body?: unknown; optOutLine?: unknown }, now: Date, digest: Digest): RowChange {
   if (!isPending(row.status)) return { error: "not_pending" };
-  const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine: row.optOutLine });
+  const optOutLine = payload.optOutLine === OPT_OUT_OFF ? OPT_OUT_OFF : row.optOutLine;
+  const problem = contentProblem({ subject: payload.subject, body: payload.body, optOutLine });
   if (problem) return problem.message ? { error: problem.code, message: problem.message } : { error: problem.code };
   const subject = (payload.subject as string).trim();
   const body = payload.body as string;
   const nowIso = now.toISOString();
   return {
-    row: { ...row, subject, body, contentHash: contentHash(subject, body, digest, row.optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
+    row: { ...row, subject, body, optOutLine, contentHash: contentHash(subject, body, digest, optOutLine), approvedAt: nowIso, status: "queued", scheduledAt: "", updatedAt: nowIso },
     log: { status: "queued", code: "edited" },
   };
 }

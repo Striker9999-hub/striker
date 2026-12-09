@@ -184,7 +184,7 @@ export function handleRequest(body: string): ApiResponse {
         return changeRow(request.payload, (row) => restoreRow(row, readExclusions(), now), now);
       case "editQueued": {
         const p = isRecord(request.payload) ? request.payload : {};
-        return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body }, now, sha256Hex), now);
+        return changeRow(request.payload, (row) => editRow(row, { subject: p.subject, body: p.body, optOutLine: p.optOutLine }, now, sha256Hex), now);
       }
       case "retryFailed":
         return changeRow(request.payload, (row) => retryRow(row, now), now);

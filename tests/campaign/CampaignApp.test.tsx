@@ -262,7 +262,7 @@ describe("Campaign page (M7)", () => {
       fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS)]);
       render(<CampaignApp />);
       const update = await screen.findByRole("note", { name: "Sender update" });
-      expect(update.textContent).toContain("A sender update is ready. It adds deleting campaigns, your own opt-out line and Not now, Send now, a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review and sending without the opt-out line.");
+      expect(update.textContent).toContain("A sender update is ready. It adds deleting campaigns, your own opt-out line and Not now, Send now, a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line and saving an edited email without its opt-out line.");
       expect(within(update).getByRole("button", { name: "Update sender" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull();
     });
@@ -324,8 +324,9 @@ describe("Campaign page (M7)", () => {
       expect(box.value).toBe(BODY);
       await user.clear(box);
       await user.type(box, "Hi Ann,{enter}{enter}Short note.");
-      expect(screen.getByText("The opt-out line is missing.")).toBeTruthy();
-      expect((screen.getByRole("button", { name: "Save and approve" }) as HTMLButtonElement).disabled).toBe(true);
+      // Since sender 1.13.0 a missing line is a warning, never a block.
+      expect(screen.getByText(/No opt-out line: this email will be sent without one/).className).toBe("warning");
+      expect((screen.getByRole("button", { name: "Save and approve" }) as HTMLButtonElement).disabled).toBe(false);
       const edited = `Hi Ann,\n\nI follow Acme closely.\n\nBest regards,\n\nJane Doe\n\n${OPT_OUT_LINE}`;
       await user.clear(box);
       await user.click(box);
@@ -339,6 +340,28 @@ describe("Campaign page (M7)", () => {
       expect(t.calls.find((c) => c.body?.action === "editQueued")?.body).toMatchObject({ payload: { id: "q", subject: "New subject", body: edited } });
       const draft = (await loadBatch("c1"))!.drafts[0]!;
       expect(draft).toMatchObject({ subject: "New subject", text: "Hi Ann,\n\nI follow Acme closely.\n\nBest regards,", edited: true });
+    });
+
+    it("saves an edit without the opt-out line after a confirm, exactly as written (sender 1.13.0)", async () => {
+      const t = fakeTransport([{ ok: true, data: S14 }, { ok: true, data: { added: [] } }, list(ITEMS), { ok: true, data: { ...ITEMS[1], body: BODY } }]);
+      const user = userEvent.setup();
+      render(<CampaignApp />);
+      await user.click(await screen.findByRole("button", { name: "Edit: email to queued@x.co" }));
+      const box = (await screen.findByLabelText(/Email \(with your signature/)) as HTMLTextAreaElement;
+      const edited = "Hi Ann,\n\nShort note.\n\nJane";
+      await user.clear(box);
+      await user.click(box);
+      await user.paste(edited);
+      await user.click(screen.getByRole("button", { name: "Save and approve" }));
+      const dialog = await screen.findByRole("dialog", { name: "Send the email to queued@x.co without an opt-out line?" });
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(t.calls.some((c) => c.body?.action === "editQueued")).toBe(false);
+      expect(box.value).toBe(edited);
+      t.replies.push({ ok: true, data: { ...ITEMS[1] } }, { ok: true, data: S14 }, list(ITEMS));
+      await user.click(screen.getByRole("button", { name: "Save and approve" }));
+      await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save without it" }));
+      expect(await screen.findByText(/replaces the approved one/)).toBeTruthy();
+      expect(t.calls.find((c) => c.body?.action === "editQueued")?.body).toMatchObject({ payload: { id: "q", subject: "Hello", body: edited, optOutLine: "-" } });
     });
 
     it("retries a failed email that ran out of attempts, never an invalid recipient", async () => {

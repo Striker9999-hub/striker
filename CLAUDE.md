@@ -98,7 +98,8 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
   window, or skip review (NFR05, NFR17). The opt-out line is on by default;
   the user may reword it in Profile (sender 1.7.0, never empty) or turn it
   off in Settings → Your email (user's decision, 9 Dec 2026; sender 1.12.0,
-  the email then carries `OPT_OUT_OFF`). Otherwise the sender accepts only
+  the email then carries `OPT_OUT_OFF`; since 1.13.0 also one edited
+  queued email, after a confirm). Otherwise the sender accepts only
   that row's stored line or a built-in one.
   The one user-chosen exception is Send now (FR33, sender 1.8.0): emails the
   user picks and confirms skip the window and the random gap, never the

@@ -18,7 +18,7 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 export const MIN_SENDER_VERSION = "1.1.0";
 
 /** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
-export const LATEST_SENDER_VERSION = "1.12.0";
+export const LATEST_SENDER_VERSION = "1.13.0";
 
 /** First sender that accepts emails without the opt-out line (OPT_OUT_OFF). */
 export const OPT_OUT_OFF_SENDER = "1.12.0";
@@ -42,6 +42,7 @@ export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
   { version: "1.10.0", adds: "waiting out Google's daily limit instead of pausing" },
   { version: "1.11.0", adds: "sending yourself a test of any email in Review" },
   { version: "1.12.0", adds: "sending without the opt-out line" },
+  { version: "1.13.0", adds: "saving an edited email without its opt-out line" },
 ];
 
 /** True when a newer sender than the connected one comes with this extension. */
