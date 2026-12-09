@@ -556,9 +556,11 @@ published so far: index, quick start, setup, privacy, stopping.
   the extension (`public/sender/`, hash pinned in `utils/senderBundle.ts`).
   The manifest `key` pins the id `iecakieblnmcemfmpaklblnbmgmpnaij`
   (left out with `STRIKER_STORE=1`).
-- **Template Sheet:** `19kHTCaqQFpVA2o70Br7hXo5xWlKl5l-k08OujYycPT0` (bound
-  script `1QRC5Wn0frtLRpb235AHBnGhNPCv3_eOiynRWp1i-PZrkPooH58TgsRaU`, holds
-  1.15.1). Push each new sender into it too.
+- **Template Sheet:** `1KzwM1_kBO2x-q1jUHf8SjN184Zvdva4vif-Zv0-Bl8E`, owned
+  by the separate Striker Google account (bound script
+  `1OBIqEg2odZwvAssSkV6W_MkA59jB5YQOZ0us6Dy5H7Kl91j9KXP23USE`). Push each new
+  sender into it with `clasp push --user striker`. The first template (in
+  the personal account) is retired.
 - **Sender 1.16.0 (10 Dec 2026):** getStatus reports the Sheet's name and
   link; `renameSheet` names it. Wizard step 1 asks for the name (default
   "Striker"); once connected, a Sheet still called "Copy of Striker" gets

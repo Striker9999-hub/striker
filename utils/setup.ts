@@ -137,13 +137,16 @@ export async function recordStartingCap(dailySends: number, now = new Date()): P
 }
 
 /**
- * The template Sheet (its bound script, the sender, comes with every copy).
- * Shared "anyone with the link can view"; the sender is pushed into it with
- * clasp (script id 1QRC5Wn0frtLRpb235AHBnGhNPCv3_eOiynRWp1i-PZrkPooH58TgsRaU)
- * at each sender release. WXT_TEMPLATE_SHEET_ID overrides it for test builds.
+ * The template Sheet (its bound script, the sender, comes with every copy),
+ * owned by the separate Striker Google account so no personal account is
+ * shown. Shared "anyone with the link can view". The sender is pushed into
+ * it at each sender release with that account's clasp login
+ * (`clasp push --user striker`; script id
+ * 1OBIqEg2odZwvAssSkV6W_MkA59jB5YQOZ0us6Dy5H7Kl91j9KXP23USE).
+ * WXT_TEMPLATE_SHEET_ID overrides it for test builds.
  */
 export const TEMPLATE_SHEET_ID: string =
-  (import.meta.env?.WXT_TEMPLATE_SHEET_ID as string | undefined) ?? "19kHTCaqQFpVA2o70Br7hXo5xWlKl5l-k08OujYycPT0";
+  (import.meta.env?.WXT_TEMPLATE_SHEET_ID as string | undefined) ?? "1KzwM1_kBO2x-q1jUHf8SjN184Zvdva4vif-Zv0-Bl8E";
 
 export function templateCopyUrl(id = TEMPLATE_SHEET_ID): string | null {
   return /^[A-Za-z0-9_-]{25,}$/.test(id) ? `https://docs.google.com/spreadsheets/d/${id}/copy` : null;

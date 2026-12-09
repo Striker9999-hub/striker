@@ -72,7 +72,9 @@ Run all four before committing.
 Sender changes also reach `public/sender/` (build:gas writes it; the
 one-click update ships it) and the pinned `SENDER_BUNDLE_SHA256` in
 `utils/senderBundle.ts`, and should be pushed into the template Sheet's
-script (id in `utils/setup.ts`). Apps Script's parser rejects class fields:
+script (id in `utils/setup.ts`; owned by the Striker account, so push with
+`clasp push --user striker` from a folder whose .clasp.json holds that id,
+never the user's own sender folder). Apps Script's parser rejects class fields:
 build:gas lowers them; don't rely on newer syntax without a live push.
 
 A new sender version also updates `LATEST_SENDER_VERSION` and
