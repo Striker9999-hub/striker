@@ -187,7 +187,7 @@ describe("OptionsApp", () => {
     const start = screen.getByLabelText("Start");
     await user.clear(start);
     await user.type(start, "10:00");
-    await user.type(screen.getByLabelText("Fallback time zone"), "America/Chicago");
+    await user.selectOptions(screen.getByLabelText("Time zone for unknown locations"), "America/Chicago");
     await user.click(screen.getByRole("button", { name: "Save sending settings" }));
     await screen.findByText(/Saved in this browser\. Not yet sent to your sender/);
     await waitFor(() => expect(screen.getByRole("button", { name: "Sending limits" }).getAttribute("aria-expanded")).toBe("false"));
@@ -358,10 +358,10 @@ describe("OptionsApp: connection (M3)", () => {
     fakeTransport([{ ok: true, data: status({ version: "1.8.0" }) }]);
     render(<OptionsApp />);
     const note = await screen.findByRole("note", { name: "Sender update" });
-    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes, one-click sender updates, naming your Sheet in the setup wizard and help turning on the Google setting Set up needs.");
+    expect(note.textContent).toContain("A sender update is ready. It adds a daily range up to 70 emails, waiting out Google's daily limit instead of pausing, sending yourself a test of any email in Review, sending without the opt-out line, saving an edited email without its opt-out line, warm weekend notes, one-click sender updates, naming your Sheet in the setup wizard, help turning on the Google setting Set up needs and the Test mode switch in Settings.");
     // 1.8.0 can't update itself: the steps by hand, no Update button.
     expect(within(note).getByText("Update by hand")).toBeTruthy();
-    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.17.0/);
+    expect(note.textContent).toMatch(/You have 1.8.0; the new one is 1.18.0/);
     expect(within(note).queryByRole("button", { name: "Update sender" })).toBeNull();
   });
 
@@ -387,10 +387,10 @@ describe("OptionsApp: connection (M3)", () => {
     expect(within(form).getByRole("alert").textContent).toBe("Enter a name.");
     await user.type(input, "  Striker –  Sales ");
     await user.click(within(form).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Striker – Sales")).toBeTruthy();
+    expect((await screen.findAllByText("Striker – Sales")).length).toBeGreaterThan(0);
     expect(t.calls[1]!.body).toMatchObject({ action: "renameSheet", payload: { name: "Striker – Sales", always: true } });
     await user.click(screen.getByRole("button", { name: "Test connection" }));
-    expect(await screen.findByText("Renamed in Sheets")).toBeTruthy();
+    expect((await screen.findAllByText("Renamed in Sheets")).length).toBeGreaterThan(0);
   });
 
   it("offers Undo update after a one-click update, after a confirm (M11)", async () => {

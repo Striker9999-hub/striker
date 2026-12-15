@@ -18,7 +18,7 @@ import { type SenderError, type SenderResult, callSender, senderError } from "./
 export const MIN_SENDER_VERSION = "1.1.0";
 
 /** The sender bundled with this extension (apps-script/src/version.ts; a test keeps them equal). */
-export const LATEST_SENDER_VERSION = "1.17.0";
+export const LATEST_SENDER_VERSION = "1.18.0";
 
 /** First sender that accepts emails without the opt-out line (OPT_OUT_OFF). */
 export const OPT_OUT_OFF_SENDER = "1.12.0";
@@ -29,6 +29,8 @@ export const WEEKEND_NOTE_SENDER = "1.14.0";
 export const ONE_CLICK_UPDATE_SENDER = "1.15.1";
 /** renameSheet, and the Sheet's name and link in getStatus. */
 export const SHEET_NAME_SENDER = "1.16.0";
+/** The Test mode switch (setTestMode). */
+export const TEST_MODE_SENDER = "1.18.0";
 
 /**
  * The GitHub release with this sender's two files (Code.js, appsscript.json).
@@ -55,6 +57,7 @@ export const SENDER_CHANGES: readonly { version: string; adds: string }[] = [
   { version: "1.15.1", adds: "one-click sender updates" },
   { version: "1.16.0", adds: "naming your Sheet in the setup wizard" },
   { version: "1.17.0", adds: "help turning on the Google setting Set up needs" },
+  { version: "1.18.0", adds: "the Test mode switch in Settings" },
 ];
 
 /** True when a newer sender than the connected one comes with this extension. */

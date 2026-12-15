@@ -58,6 +58,12 @@ export interface SendSettingsInput {
   sendWindow?: unknown;
 }
 
+/**
+ * 1.18.0: FALLBACK_TZ on new Sheets, for contacts whose location is unknown
+ * (blank would mean the Sheet's own zone, often far from the recipients).
+ */
+export const DEFAULT_FALLBACK_TIME_ZONE = "America/New_York";
+
 export const DEFAULT_SEND_WINDOW: SendWindow = {
   days: DEFAULT_SEND_DAYS,
   start: DEFAULT_WINDOW_START,

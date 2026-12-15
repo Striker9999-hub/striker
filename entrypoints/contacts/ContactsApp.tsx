@@ -1231,7 +1231,7 @@ function useZoneContext(): ZoneContext | null {
   return ctx;
 }
 
-const ZONE_SOURCE_LABELS = { time_zone: "from the time zone column", location: "from the location", country_main: "the country's main time zone", list_default: "list default" } as const;
+const ZONE_SOURCE_LABELS = { time_zone: "from the time zone column", location: "from the location", country_main: "the country's main time zone", list_default: "list default", chosen: "chosen by you" } as const;
 
 const zoneSourceLabel = (contact: Pick<ValidContact, "timeZoneSource" | "location">): string =>
   contact.timeZoneSource === "country_main" ? countryMainLabel(contact.location) : ZONE_SOURCE_LABELS[contact.timeZoneSource ?? "location"];

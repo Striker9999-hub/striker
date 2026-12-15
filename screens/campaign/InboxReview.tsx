@@ -5,6 +5,7 @@
  * Previous/Next. A warning shows only when something is wrong, at the line
  * it's about, with a one-click fix. Everything else is behind "Details".
  */
+import { SendForRealAfterTest } from "@/components/TestModeSwitch";
 import { useUnsaved } from "@/hooks/useUnsaved";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -350,7 +351,8 @@ export function InboxReview(p: InboxReviewProps) {
           {test && test !== "sending" && test.ok && (
             <span role="status" className="status">
               {" "}
-              Test sent to {test.to}. It isn't approved or queued by this.
+              Test sent to {test.to}. It isn't approved or queued by this.{" "}
+              <SendForRealAfterTest />
             </span>
           )}
           {test && test !== "sending" && !test.ok && (

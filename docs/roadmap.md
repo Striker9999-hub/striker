@@ -579,6 +579,23 @@ published so far: index, quick start, setup, privacy, stopping.
   Apps Script API setting is asked for only when Set up finds it off:
   sender 1.17.0's dialog shows Open the setting and Try again
   (`strikerRetryDeploy`), with deploying by hand one click away.
+- **Time zones and test mode + sender 1.18.0 (16 Dec 2026, from a
+  week-long simulation of the real sender; now
+  `tests/gas/simulation.test.ts`: 40 emails, 8 zones incl. unknown,
+  minute by minute, every send inside the recipient's window):** new
+  Sheets set FALLBACK_TZ to America/New_York (blank still means the
+  Sheet's zone; existing Sheets keep theirs). Settings → Sending limits:
+  "Time zone for unknown locations" picker, warning when blank. "Remote"
+  is recognised (fallback, with a warning; "Remote – Germany" still reads
+  Germany); "SF Bay Area", "Bay Area", "Silicon Valley" → Los Angeles.
+  Recipients: "Location unknown: will be sent on <zone> hours" per
+  contact with a zone picker (saved on the contact, source "chosen").
+  Send & track: "Planned about Tue 09:00 New York · 22:00 your time"
+  (`utils/plannedSends.ts`, an estimate). Test mode switch in Settings →
+  Your sender (asks first, names the Sheet; `setTestMode` changes only
+  DEV_MODE, never through pushSettings); after a test email arrives,
+  "Turn off test mode and send for real" (asks first).
+- **Released v1.1.0** (16 Dec 2026) with sender 1.18.0.
 - **Pending:** deploy 1.15.1, then update to 1.16.0 with the one-click Update; share the template; the run on a fresh Google
   account (real screenshots replace the sketches); then v1.1.0.
 

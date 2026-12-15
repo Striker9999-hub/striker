@@ -143,12 +143,29 @@ describe("resolvePlace: unknown instead of a guess", () => {
     ["WA", "ambiguous"],
     ["NT", "ambiguous"],
     // Not places.
-    ["Remote", "unrecognized"],
     ["EMEA", "unrecognized"],
-    ["Worldwide", "unrecognized"],
     ["", "unrecognized"],
   ])("%j → %s", (text, reason) => {
     expect(resolvePlace(text)).toMatchObject({ ok: false, reason });
+  });
+});
+
+describe("remote roles and area names (1.18.0)", () => {
+  it.each(["Remote", "Fully remote", "Worldwide", "Anywhere", "Remote (Europe)", "WFH"])("%j → remote, so the fallback zone is used with a warning", (text) => {
+    expect(resolvePlace(text)).toEqual({ ok: false, reason: "remote", place: text });
+  });
+
+  it("a remote role that also names a place uses the place", () => {
+    expect(resolvePlace("Remote - Germany")).toMatchObject({ ok: true, zone: "Europe/Berlin" });
+    expect(resolvePlace("Remote, London, UK")).toMatchObject({ ok: true, zone: "Europe/London" });
+  });
+
+  it.each(["SF Bay Area", "Bay Area", "Greater Bay Area", "San Francisco Bay Area", "Silicon Valley", "East Bay", "South Bay"])("%j → Los Angeles", (text) => {
+    expect(resolvePlace(text)).toEqual({ ok: true, zone: "America/Los_Angeles", via: "place" });
+  });
+
+  it("says what to do about a remote contact", () => {
+    expect(zoneProblemMessage({ ok: false, reason: "remote", place: "Remote" })).toBe('"Remote" is a remote role with no place; pick a time zone for this contact.');
   });
 });
 

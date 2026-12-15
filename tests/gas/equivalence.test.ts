@@ -910,7 +910,7 @@ describe("M3 sender (deployed as 1.1.1, now 1.4.0; kept as regression tests)", (
       rt.setSetting("FALLBACK_TZ", "Europe/London");
       const data = call(rt, "getStatus").data!;
       expect(data).toMatchObject({
-        version: "1.17.0",
+        version: "1.18.0",
         needsAuthorization: false,
         sheetTimeZone: "America/New_York",
         allowlistCount: 2,
@@ -1161,7 +1161,7 @@ describe("1.2.0: getStatus reports lastTestEmailAt (deployed 3 Dec 2026, kept as
 
   it("reports the latest test email Gmail accepted, never an uncertain one", () => {
     const rt = fresh(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.17.0", lastTestEmailAt: null });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.18.0", lastTestEmailAt: null });
     const first = call(rt, "sendTestEmail").data!.sentAt;
     expect(call(rt, "getStatus").data!.lastTestEmailAt).toBe(first);
     rt.now += 2 * MIN;
@@ -1309,7 +1309,7 @@ describe("1.4.0: campaign controls and outcomes (M7, deployed 7 Dec 2026, kept a
 
   it("reports its version and ALERT_EMAIL, and sets up the Outcomes tab", () => {
     const rt = ready(rebuilt);
-    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.17.0", alertEmail: true });
+    expect(call(rt, "getStatus").data).toMatchObject({ version: "1.18.0", alertEmail: true });
     expect(rt.sheet("Settings")!.data.find((r) => r[0] === "ALERT_EMAIL")?.[1]).toBe("TRUE");
     expect(rt.sheet("Outcomes")!.data[0]).toEqual(["timestamp", "to", "campaignId", "outcome", "action", "source"]);
   });
@@ -2600,24 +2600,24 @@ describe("1.15.0: easy setup and updates", () => {
     it("replaces the code, keeps the same deployment and offers Undo; 1.14.0 doesn't know the action", () => {
       const rt = handDeployed();
       const before = rt.scriptApi.head.find((f) => f.name === "appsscript")!.source;
-      const r = call(rt, "updateSender", bundle("1.18.0"));
-      expect(r).toEqual({ ok: true, data: { from: "1.17.0", to: "1.18.0" } });
-      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toContain('SENDER_VERSION = "1.18.0"');
+      const r = call(rt, "updateSender", bundle("1.19.0"));
+      expect(r).toEqual({ ok: true, data: { from: "1.18.0", to: "1.19.0" } });
+      expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toContain('SENDER_VERSION = "1.19.0"');
       expect(rt.scriptApi.head.find((f) => f.name === "appsscript")!.source).toBe(manifest);
       expect(before).not.toBe(manifest);
       expect(rt.scriptApi.deployments).toHaveLength(1);
       expect(rt.scriptApi.servedVersion()).toBe(2);
-      expect(call(rt, "getStatus").data.undoVersion).toBe("1.17.0");
+      expect(call(rt, "getStatus").data.undoVersion).toBe("1.18.0");
 
       const old = fresh(REFERENCE_RAW);
       old.setUp();
-      expect(call(old, "updateSender", bundle("1.18.0"))).toEqual({ ok: false, error: "unknown_action" });
+      expect(call(old, "updateSender", bundle("1.19.0"))).toEqual({ ok: false, error: "unknown_action" });
     });
 
     it("Undo puts back the old code and version; a second Undo has nothing to do", () => {
       const rt = handDeployed();
-      call(rt, "updateSender", bundle("1.18.0"));
-      expect(call(rt, "undoSenderUpdate")).toEqual({ ok: true, data: { restored: "1.17.0" } });
+      call(rt, "updateSender", bundle("1.19.0"));
+      expect(call(rt, "undoSenderUpdate")).toEqual({ ok: true, data: { restored: "1.18.0" } });
       expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toBe("// deployed sender");
       expect(rt.scriptApi.servedVersion()).toBe(1);
       expect(call(rt, "getStatus").data.undoVersion).toBeNull();
@@ -2625,11 +2625,11 @@ describe("1.15.0: easy setup and updates", () => {
     });
 
     it.each([
-      ["a wrong hash", bundle("1.18.0", { sha256: "0".repeat(64) }), "hash_mismatch"],
+      ["a wrong hash", bundle("1.19.0", { sha256: "0".repeat(64) }), "hash_mismatch"],
       ["an older version", bundle("1.14.0"), "downgrade"],
-      ["the same version", bundle("1.17.0"), "same_version"],
-      ["a version that doesn't match the code", bundle("1.18.0", { version: "1.19.0" }), "invalid_bundle"],
-      ["no version in the code", bundle("1.18.0", { code: "// nothing" }), "invalid_bundle"],
+      ["the same version", bundle("1.18.0"), "same_version"],
+      ["a version that doesn't match the code", bundle("1.19.0", { version: "1.20.0" }), "invalid_bundle"],
+      ["no version in the code", bundle("1.19.0", { code: "// nothing" }), "invalid_bundle"],
       ["no bundle", undefined, "invalid_bundle"],
     ])("refuses %s and changes nothing", (_l, payload, error) => {
       const rt = handDeployed();
@@ -2642,18 +2642,18 @@ describe("1.15.0: easy setup and updates", () => {
     it("refuses while an email is being sent, without the secret, and when the API setting is off", () => {
       const rt = handDeployed();
       rt.lockAvailable = false;
-      expect(call(rt, "updateSender", bundle("1.18.0"))).toEqual({ ok: false, error: "busy" });
+      expect(call(rt, "updateSender", bundle("1.19.0"))).toEqual({ ok: false, error: "busy" });
       rt.lockAvailable = true;
-      expect((rt.doPost({ secret: "0".repeat(64), action: "updateSender", payload: bundle("1.18.0") }) as Reply).response.error).toBe("unauthorized");
+      expect((rt.doPost({ secret: "0".repeat(64), action: "updateSender", payload: bundle("1.19.0") }) as Reply).response.error).toBe("unauthorized");
       rt.scriptApi.enabled = false;
-      expect(call(rt, "updateSender", bundle("1.18.0"))).toEqual({ ok: false, error: "not_enabled" });
+      expect(call(rt, "updateSender", bundle("1.19.0"))).toEqual({ ok: false, error: "not_enabled" });
       expect(rt.scriptApi.servedVersion()).toBe(1);
     });
 
     it("puts the old code back when saving the new version fails", () => {
       const rt = handDeployed();
       rt.scriptApi.failOnce.set("POST /versions", { status: 500, text: "oops" });
-      expect(call(rt, "updateSender", bundle("1.18.0"))).toEqual({ ok: false, error: "failed" });
+      expect(call(rt, "updateSender", bundle("1.19.0"))).toEqual({ ok: false, error: "failed" });
       expect(rt.scriptApi.head.find((f) => f.name === "Code")!.source).toBe("// deployed sender");
       expect(rt.scriptApi.servedVersion()).toBe(1);
       expect(call(rt, "getStatus").data.undoVersion).toBeNull();
@@ -2663,7 +2663,7 @@ describe("1.15.0: easy setup and updates", () => {
       const rt = fresh(rebuilt);
       rt.setUp();
       rt.scriptApi.enabled = true;
-      expect(call(rt, "updateSender", bundle("1.18.0"))).toEqual({ ok: false, error: "no_deployment" });
+      expect(call(rt, "updateSender", bundle("1.19.0"))).toEqual({ ok: false, error: "no_deployment" });
     });
   });
 });
@@ -2759,5 +2759,56 @@ describe("1.17.0: Set up helps with the Apps Script API setting", () => {
     const html = setupDialogHtml({ kind: "code", code: "striker1.abc", sheetName: "Striker", deployed: true });
     expect(html).toContain("finishes setup by itself");
     expect(html).not.toContain("confirm");
+  });
+});
+
+describe("1.18.0: time zone for unknown locations and the Test mode switch", () => {
+  type Reply = { response: { ok: boolean; data?: any; error?: string } };
+  const call = (rt: GasRuntime, action: string, payload?: unknown) => (api(rt, action, payload) as Reply).response;
+  const fresh = (code: string) => {
+    const rt = new GasRuntime(code, { startMs: Date.UTC(2026, 10, 16, 15, 0), seed: 18 });
+    rt.setUp();
+    return rt;
+  };
+  const setting = (rt: GasRuntime, key: string) => rt.sheet("Settings")!.data.find((r) => r[0] === key)?.[1];
+
+  it("new Sheets use New York for unknown locations; 1.17.0 left it blank (the Sheet's zone)", () => {
+    expect(setting(fresh(rebuilt), "FALLBACK_TZ")).toBe("America/New_York");
+    expect(call(fresh(rebuilt), "getStatus").data.settings.sendWindow.fallbackTimeZone).toBe("America/New_York");
+    expect(setting(fresh(REFERENCE_RAW), "FALLBACK_TZ")).toBe("");
+  });
+
+  it("an existing Sheet keeps its blank FALLBACK_TZ after Set up / repair", () => {
+    const rt = fresh(rebuilt);
+    rt.setSetting("FALLBACK_TZ", "");
+    rt.call("strikerSetup");
+    expect(setting(rt, "FALLBACK_TZ")).toBe("");
+  });
+
+  it("setTestMode switches DEV_MODE and nothing else; 1.17.0 didn't know it", () => {
+    const rt = fresh(rebuilt);
+    rt.setSetting("DEV_ALLOWLIST", "me@example.com");
+    expect(call(rt, "setTestMode", { on: false })).toEqual({ ok: true, data: { devMode: false } });
+    expect(setting(rt, "DEV_MODE")).toBe("FALSE");
+    expect(call(rt, "getStatus").data.devMode).toBe(false);
+    expect(call(rt, "setTestMode", { on: true })).toEqual({ ok: true, data: { devMode: true } });
+    expect(setting(rt, "DEV_MODE")).toBe("TRUE");
+    expect(setting(rt, "DEV_ALLOWLIST")).toBe("me@example.com");
+    for (const bad of [undefined, {}, { on: "false" }, { on: 0 }]) expect(call(rt, "setTestMode", bad)).toEqual({ ok: false, error: "invalid_test_mode" });
+    expect(setting(rt, "DEV_MODE")).toBe("TRUE");
+    expect(call(fresh(REFERENCE_RAW), "setTestMode", { on: false })).toEqual({ ok: false, error: "unknown_action" });
+  });
+
+  it("setTestMode needs the secret like every action", () => {
+    const rt = fresh(rebuilt);
+    const r = rt.doPost({ secret: "wrong", action: "setTestMode", payload: { on: false } }) as Reply;
+    expect(r.response.ok).toBe(false);
+    expect(setting(rt, "DEV_MODE")).toBe("TRUE");
+  });
+
+  it("pushSettings still can't touch DEV_MODE", () => {
+    const rt = fresh(rebuilt);
+    call(rt, "pushSettings", { DEV_MODE: "FALSE", settings: { dailySends: 10 } });
+    expect(setting(rt, "DEV_MODE")).toBe("TRUE");
   });
 });

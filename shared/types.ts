@@ -86,7 +86,9 @@ export type ApiAction =
   | "updateSender"
   | "undoSenderUpdate"
   // Sender 1.16.0: the wizard names the user's copy of the Sheet
-  | "renameSheet";
+  | "renameSheet"
+  // 1.18.0
+  | "setTestMode";
 
 export interface ApiRequest {
   secret: string;
@@ -399,4 +401,9 @@ export interface RenameSheetResult {
   /** The Sheet's name now (the chosen one, or the one the user already gave it). */
   name: string;
   url: string;
+}
+
+/** 1.18.0 setTestMode: DEV_MODE as the Sheet now says. */
+export interface SetTestModeResult {
+  devMode: boolean;
 }

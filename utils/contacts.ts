@@ -16,8 +16,8 @@ import { ianaZone } from "./timeZones";
 
 const WARNINGS: readonly WarningCode[] = ["no_name", "no_company", "bad_website", "bad_profile_url", "shared_mailbox", "domain_mismatch", "formula_start", "location_unclear", "company_place"];
 const TEXT_FIELDS = ["firstName", "lastName", "fullName", "company", "title", "website", "profileUrl", "location"] as const;
-const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "country_main", "list_default"];
-const ISSUE_REASONS = ["several_zones", "ambiguous", "unrecognized", "invalid_time_zone"] as const;
+const ZONE_SOURCES: readonly TimeZoneSource[] = ["time_zone", "location", "country_main", "list_default", "chosen"];
+const ISSUE_REASONS = ["several_zones", "ambiguous", "unrecognized", "invalid_time_zone", "remote"] as const;
 const INFOS: readonly InfoCode[] = ["personal_address", "address_extracted"];
 
 export type PriorStatus = "sent" | "queued" | "uncertain";
@@ -441,6 +441,21 @@ export async function saveFirstName(listId: string, contactId: string, firstName
   const contacts = await loadContacts(listId);
   if (!contacts.some((c) => c.id === contactId)) return false;
   const next = contacts.map((c) => (c.id === contactId ? { ...c, firstName: name, warnings: c.warnings.filter((w) => w !== "no_name") } : c));
+  await write({ [contactsKey(listId)]: next });
+  return true;
+}
+
+/** Recipients' "Location unknown" fix (1.18.0): the zone the user picked, saved on the contact. */
+export async function setContactTimeZone(listId: string, contactId: string, zone: string): Promise<boolean> {
+  const tz = ianaZone(zone);
+  if (!tz) return false;
+  const contacts = await loadContacts(listId);
+  if (!contacts.some((c) => c.id === contactId)) return false;
+  const next = contacts.map((c) => {
+    if (c.id !== contactId) return c;
+    const { timeZoneIssue: _issue, ...rest } = c;
+    return { ...rest, timeZone: tz, timeZoneSource: "chosen" as const };
+  });
   await write({ [contactsKey(listId)]: next });
   return true;
 }

@@ -1,9 +1,13 @@
 /** Campaign step 1 (UX redesign §5.1): tick lists and people, see who gets an email and who's left out and why. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Chip, EmptyState, StepFooter } from "@/components/ui";
 import { Avatar } from "@/components/Avatar";
 import { ROUTES } from "@/utils/appNav";
-import { setListInCampaign, setSelected } from "@/utils/contacts";
+import { recipientTimeZone, setContactTimeZone, setListInCampaign, setSelected } from "@/utils/contacts";
+import { useSenderConnection } from "@/hooks/useSenderConnection";
+import { loadSendSettings } from "@/utils/settings";
+import { zoneCity } from "@/utils/timeZones";
+import { COMMON_ZONES } from "@/utils/tzData";
 import { leftOutLabel } from "@/utils/draftRouting";
 import { leftOut, loadCampaignData, plural, routedContacts, type CampaignData } from "./campaignData";
 
@@ -34,6 +38,11 @@ function ListBox({ name, count, selected, out, onChange }: { name: string; count
 
 export function ContactsStep() {
   const [data, setData] = useState<CampaignData | null>(null);
+  const { status } = useSenderConnection();
+  const [localFallback, setLocalFallback] = useState<string | null>(null);
+  useEffect(() => {
+    void loadSendSettings().then((s) => setLocalFallback(s.sendWindow.fallbackTimeZone));
+  }, []);
   const [shown, setShown] = useState(50);
   const refresh = useCallback(async () => setData(await loadCampaignData()), []);
   useEffect(() => {
@@ -66,6 +75,7 @@ export function ContactsStep() {
   const companies = data.routed.filter((rc) => rc.contacts.some((c) => !out.includes(c))).length;
   const routeOf = new Map(all.map((c) => [`${c.listId}:${c.contactId}`, c.route]));
   const people = data.all.filter((x) => !x.list.leftOut);
+  const fallback = status?.settings?.sendWindow.fallbackTimeZone ?? status?.sheetTimeZone ?? localFallback;
   const toggle = async (listId: string, ids: string[], on: boolean) => {
     await setSelected(listId, ids, on);
     await refresh();
@@ -133,6 +143,17 @@ export function ContactsStep() {
                     </span>
                   </span>
                   {out && <Chip tone={reason === "excluded" ? "red" : "yellow"}>{leftOutLabel(out)}</Chip>}
+                  {!out && !recipientTimeZone(contact) && (
+                    <UnknownLocation
+                      name={name || contact.email}
+                      remote={contact.timeZoneIssue?.reason === "remote"}
+                      fallback={fallback}
+                      onPick={async (zone) => {
+                        await setContactTimeZone(list.id, contact.id, zone);
+                        await refresh();
+                      }}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -158,4 +179,30 @@ export function ContactsStep() {
 
 function contactName(c: { firstName?: string; lastName?: string; fullName?: string }): string {
   return c.fullName?.trim() || [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+}
+
+/**
+ * 1.18.0: a contact with no known zone (blank, unrecognised or "Remote")
+ * gets the fallback zone's hours; say so, with a one-pick fix.
+ */
+function UnknownLocation({ name, remote, fallback, onPick }: { name: string; remote: boolean; fallback: string | null; onPick(zone: string): Promise<void> }) {
+  const id = useId();
+  return (
+    <span className="unknown-zone">
+      <Chip tone="yellow">
+        {remote ? "Remote" : "Location unknown"}: will be sent on {fallback ? `${zoneCity(fallback)} hours` : "your Sheet's hours"}
+      </Chip>{" "}
+      <label htmlFor={id} className="sr-only">
+        Time zone for {name}
+      </label>
+      <select id={id} value="" onChange={(e) => e.target.value && void onPick(e.target.value)}>
+        <option value="">Set time zone…</option>
+        {COMMON_ZONES.map((z) => (
+          <option key={z.zone} value={z.zone}>
+            {z.label}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
 }

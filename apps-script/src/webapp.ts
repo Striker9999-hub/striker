@@ -15,6 +15,7 @@ import {
   type UndoSenderUpdateResult,
   type UpdateSenderResult,
   type RenameSheetResult,
+  type SetTestModeResult,
 } from "../../shared/types";
 import { cleanSheetName, isUnrenamedCopy } from "./logic/sheetName";
 import { bundleDigestInput, compareVersions } from "../../shared/setupHandoff";
@@ -100,6 +101,7 @@ const ACTIONS: readonly ApiAction[] = [
   "updateSender",
   "undoSenderUpdate",
   "renameSheet",
+  "setTestMode",
 ];
 
 /** SendSettingsInput keys; pushSettings writes the send settings only when one is present. */
@@ -218,6 +220,8 @@ export function handleRequest(body: string): ApiResponse {
         return undoSenderUpdate();
       case "renameSheet":
         return renameSheet(request.payload);
+      case "setTestMode":
+        return setTestMode(request.payload);
       default:
         return { ok: false, error: "unknown_action" };
     }
@@ -626,6 +630,18 @@ function sheetFields(): { sheetName?: string; sheetUrl?: string } {
  * still "Copy of Striker", never a name the user already chose; from
  * Settings → Rename ({name, always: true}) whatever it's called now.
  */
+/**
+ * 1.18.0: the Test mode switch (the user confirmed in the extension). Only
+ * DEV_MODE changes; DEV_ALLOWLIST stays. Emails already skipped in test
+ * mode stay skipped.
+ */
+function setTestMode(payload: unknown): ApiResponse<SetTestModeResult> {
+  const on = isRecord(payload) ? payload.on : undefined;
+  if (typeof on !== "boolean") return { ok: false, error: "invalid_test_mode" };
+  writeSettings({ DEV_MODE: on ? "TRUE" : "FALSE" });
+  return { ok: true, data: { devMode: parseSettings(readSettings()).devMode } };
+}
+
 function renameSheet(payload: unknown): ApiResponse<RenameSheetResult> {
   const p = isRecord(payload) ? payload : {};
   const name = cleanSheetName(p.name);

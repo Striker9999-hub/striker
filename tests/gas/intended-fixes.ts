@@ -272,5 +272,40 @@ export const INTENDED_FIXES: readonly { name: string; from: string; to: string }
     "name": "1.17.0 (apps-script/src/main.ts): function strikerRetryDeploy(e) { return Striker.strikerRetryDeploy(e); }",
     "from": "function strikerPause(e) { return Striker.strikerPause(e); }\nfunction strikerResume(e) { return Striker.strikerResume(e); }\nfunction strikerSaveWebAppUrl(e) { return Striker.strikerSaveWebAppUrl(e); }\n",
     "to": "function strikerPause(e) { return Striker.strikerPause(e); }\nfunction strikerResume(e) { return Striker.strikerResume(e); }\nfunction strikerSaveWebAppUrl(e) { return Striker.strikerSaveWebAppUrl(e); }\nfunction strikerRetryDeploy(e) { return Striker.strikerRetryDeploy(e); }\n"
+  },
+  {
+    "name": "1.18.0 (shared/limits.ts): var DEFAULT_FALLBACK_TIME_ZONE = \"America/New_York\";",
+    "from": "  var DEFAULT_WINDOW_END = \"17:00\";\n  var WEEKEND_NOTE_WINDOW = { days: [0, 6], start: \"10:00\", end: \"16:00\" };\n  var WEEKEND_NOTE = \"weekend\";\n  var DEFAULT_SEND_WINDOW = {\n    days: DEFAULT_SEND_DAYS,\n    start: DEFAULT_WINDOW_START,\n",
+    "to": "  var DEFAULT_WINDOW_END = \"17:00\";\n  var WEEKEND_NOTE_WINDOW = { days: [0, 6], start: \"10:00\", end: \"16:00\" };\n  var WEEKEND_NOTE = \"weekend\";\n  var DEFAULT_FALLBACK_TIME_ZONE = \"America/New_York\";\n  var DEFAULT_SEND_WINDOW = {\n    days: DEFAULT_SEND_DAYS,\n    start: DEFAULT_WINDOW_START,\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/logic/settings.ts): [\"DEV_MODE\", \"TRUE\", \"While TRUE, only DEV_ALLOWLIST addresses receive mail. Set",
+    "from": "  // apps-script/src/logic/settings.ts\n  var DEFAULT_SETTINGS_ROWS = [\n    [\"WEBAPP_URL\", \"\", \"Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec).\"],\n    [\"DEV_MODE\", \"TRUE\", \"While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real.\"],\n    [\"DEV_ALLOWLIST\", \"\", \"Addresses you own, separated by commas.\"],\n    [\"DAILY_SENDS\", String(DEFAULT_DAILY_SENDS), `Most emails per day. Maximum ${MAX_DAILY_SENDS}.`],\n    [\"DAILY_SENDS_MIN\", String(DEFAULT_DAILY_SENDS), \"Fewest emails per day. Each day a random total between this and DAILY_SENDS is picked; the same number = a fixed total.\"],\n",
+    "to": "  // apps-script/src/logic/settings.ts\n  var DEFAULT_SETTINGS_ROWS = [\n    [\"WEBAPP_URL\", \"\", \"Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec).\"],\n    [\"DEV_MODE\", \"TRUE\", \"While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE (here, or with the Test mode switch in Striker → Settings) to send for real.\"],\n    [\"DEV_ALLOWLIST\", \"\", \"Addresses you own, separated by commas.\"],\n    [\"DAILY_SENDS\", String(DEFAULT_DAILY_SENDS), `Most emails per day. Maximum ${MAX_DAILY_SENDS}.`],\n    [\"DAILY_SENDS_MIN\", String(DEFAULT_DAILY_SENDS), \"Fewest emails per day. Each day a random total between this and DAILY_SENDS is picked; the same number = a fixed total.\"],\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/logic/settings.ts): [\"FALLBACK_TZ\", DEFAULT_FALLBACK_TIME_ZONE, \"Time zone for contacts whose locati",
+    "from": "    [\"WINDOW_DAYS\", DEFAULT_SEND_DAYS.join(\",\"), \"Days to send (1 = Monday ... 5 = Friday). Weekdays only.\"],\n    [\"WINDOW_START\", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],\n    [\"WINDOW_END\", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],\n    [\"FALLBACK_TZ\", \"\", \"Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone.\"],\n    [\"ALERT_EMAIL\", \"TRUE\", \"TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit.\"]\n  ];\n  function isAlertEmailOn(value) {\n",
+    "to": "    [\"WINDOW_DAYS\", DEFAULT_SEND_DAYS.join(\",\"), \"Days to send (1 = Monday ... 5 = Friday). Weekdays only.\"],\n    [\"WINDOW_START\", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],\n    [\"WINDOW_END\", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],\n    [\"FALLBACK_TZ\", DEFAULT_FALLBACK_TIME_ZONE, \"Time zone for contacts whose location is unknown, e.g. America/New_York. Blank = this Sheet's time zone.\"],\n    [\"ALERT_EMAIL\", \"TRUE\", \"TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit.\"]\n  ];\n  function isAlertEmailOn(value) {\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/version.ts): var SENDER_VERSION = \"1.18.0\";",
+    "from": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.17.0\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n",
+    "to": "  }\n\n  // apps-script/src/version.ts\n  var SENDER_VERSION = \"1.18.0\";\n\n  // apps-script/src/webapp.ts\n  var ACTIONS = [\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/webapp.ts): \"renameSheet\",",
+    "from": "    \"undoSendNow\",\n    \"updateSender\",\n    \"undoSenderUpdate\",\n    \"renameSheet\"\n  ];\n  var SEND_KEYS = [\"dailySends\", \"dailySendsMin\", \"gapRangeMinutes\", \"sendWindow\"];\n  var READ_ONLY = {\n",
+    "to": "    \"undoSendNow\",\n    \"updateSender\",\n    \"undoSenderUpdate\",\n    \"renameSheet\",\n    \"setTestMode\"\n  ];\n  var SEND_KEYS = [\"dailySends\", \"dailySendsMin\", \"gapRangeMinutes\", \"sendWindow\"];\n  var READ_ONLY = {\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/webapp.ts): case \"setTestMode\":",
+    "from": "          return undoSenderUpdate();\n        case \"renameSheet\":\n          return renameSheet(request.payload);\n        default:\n          return { ok: false, error: \"unknown_action\" };\n      }\n",
+    "to": "          return undoSenderUpdate();\n        case \"renameSheet\":\n          return renameSheet(request.payload);\n        case \"setTestMode\":\n          return setTestMode(request.payload);\n        default:\n          return { ok: false, error: \"unknown_action\" };\n      }\n"
+  },
+  {
+    "name": "1.18.0 (apps-script/src/webapp.ts): }",
+    "from": "    } catch {\n      return {};\n    }\n  }\n  function renameSheet(payload) {\n    const p = isRecord3(payload) ? payload : {};\n",
+    "to": "    } catch {\n      return {};\n    }\n  }\n  function setTestMode(payload) {\n    const on = isRecord3(payload) ? payload.on : void 0;\n    if (typeof on !== \"boolean\") return { ok: false, error: \"invalid_test_mode\" };\n    writeSettings({ DEV_MODE: on ? \"TRUE\" : \"FALSE\" });\n    return { ok: true, data: { devMode: parseSettings(readSettings()).devMode } };\n  }\n  function renameSheet(payload) {\n    const p = isRecord3(payload) ? payload : {};\n"
   }
 ];

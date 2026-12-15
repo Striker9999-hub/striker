@@ -3,7 +3,7 @@
  * one section per campaign with its emails, then stats.
  */
 import { formatDateTime } from "@/utils/dates";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
 import { Chip, EmptyState, InfoTip, PageHeader, ProgressBar } from "@/components/ui";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
@@ -59,6 +59,7 @@ import {
   isPendingItem,
   isSendingNow,
   loadSendNowRun,
+  recipientZone,
   rememberSendNow,
   sendNowLabel,
   sendNowProgress,
@@ -66,6 +67,7 @@ import {
   supportsSendNow,
 } from "@/utils/sendNow";
 import { type EmailFlag, checkDraft } from "@/utils/emailAssembly";
+import { planSendTimes, plannedLabel } from "@/utils/plannedSends";
 import { OPT_OUT_OFF, optOutSatisfied } from "@/shared/optout";
 import { OPT_OUT_OFF_NOTE } from "@/utils/preferences";
 import { loadFirstEmailSignature, loadPreferences } from "@/utils/profileStore";
@@ -338,6 +340,10 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
     return at ? notNowText({ notNowAt: at, latestAt: latestApproval(to) }, data?.notNowDays ?? 90, new Date()) : null;
   };
 
+  const planned = useMemo(
+    () => (status && data && supportsCampaigns(status) && !status.paused ? planSendTimes(data.items, status, new Date()) : new Map<string, number>()),
+    [status, data],
+  );
   const fitText = status && data && supportsCampaigns(status) ? todayFitText(estimateTodayFit(data.items, status, new Date()), new Date(), status.sheetTimeZone) : null;
   const grouped = data ? groupCampaigns(data.items) : [];
   const campaigns = only === undefined ? grouped : grouped.filter((c, i) => (only === "latest" ? i === 0 : c.id === only));
@@ -417,6 +423,8 @@ export function CampaignApp({ only, flash }: CampaignAppProps = {}) {
           onCancel={() => void onCancel(c)}
           notNowLabel={notNowLabel}
           progress={progress}
+          planned={planned}
+          zoneOf={(item) => recipientZone(item, status ?? null)}
           {...(supportsDelete(status) ? { onDelete: () => setDeleting(c) } : {})}
           {...(supportsSendNow(status) ? { sendNow: { selected, toggle, ask: askSendNow, paused: !!status?.paused } } : status ? { sendNowNeedsUpdate: true } : {})}
           renderPanel={renderPanel}
@@ -550,6 +558,9 @@ function CampaignSection(props: {
   notNowLabel: (to: string) => string | null;
   /** Where each Send now email stands ("#3 of 9, about 15 min left"). */
   progress: ReadonlyMap<string, SendNowPosition>;
+  /** 1.18.0: estimated send time per waiting email, shown in the recipient's time and yours. */
+  planned: ReadonlyMap<string, number>;
+  zoneOf: (item: QueueItemView) => string;
   /** Present when the sender has Send now (1.8.0). */
   sendNow?: {
     selected: ReadonlySet<string>;
@@ -685,6 +696,9 @@ function CampaignSection(props: {
                     ))}
                   </span>
                   {time && <span className="cell-sub">{time.label === "at" ? `at ${formatClock(time.at)}` : formatWhen(time.at)}</span>}
+                  {!props.progress.has(item.id) && time?.label !== "at" && props.planned.has(item.id) && (
+                    <span className="cell-sub">Planned about {plannedLabel(props.planned.get(item.id)!, props.zoneOf(item))}</span>
+                  )}
                   {reasonText(item) && <span className="cell-sub">{reasonText(item)}</span>}
                 </td>
                 <td className="actions">

@@ -13,7 +13,21 @@ export type ZoneResult =
   | { ok: true; zone: string; via: "time_zone" | "place" }
   /** The location named only a multi-zone country: its main zone (tzData mainZone). */
   | { ok: true; zone: string; via: "country_main"; country: string }
-  | { ok: false; reason: "several_zones" | "ambiguous" | "unrecognized" | "invalid_time_zone"; place?: string };
+  /** "remote": a remote job with no place that settles a zone (the fallback zone is used, with a warning). */
+  | { ok: false; reason: "several_zones" | "ambiguous" | "unrecognized" | "invalid_time_zone" | "remote"; place?: string };
+
+/** Common area names the place index can't read (normalised, as normalizePlace gives them). */
+const AREA_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["sf bay", "America/Los_Angeles"], // "SF Bay Area"
+  ["bay", "America/Los_Angeles"], // "Bay Area", "Greater Bay Area"
+  ["san francisco bay", "America/Los_Angeles"],
+  ["east bay", "America/Los_Angeles"],
+  ["south bay", "America/Los_Angeles"],
+  ["silicon valley", "America/Los_Angeles"],
+]);
+
+/** "Remote", "Remote - US", "Anywhere", "Work from home": words that name no place. */
+const REMOTE_WORDS = /\b(?:fully\s+|100%\s*)?(?:remote|anywhere|worldwide|work\s+from\s+home|wfh)\b/gi;
 
 /** Lower-case, no accents or dots, "saint" → "st", "Greater …"/"… Area" removed. */
 export function normalizePlace(text: string): string {
@@ -152,6 +166,19 @@ export function countryOf(text: string | undefined): string | null {
 /** Resolves place text (no IANA names; see resolveTimeZone). */
 export function resolvePlace(text: string | undefined): ZoneResult {
   const raw = (text ?? "").trim();
+  const alias = AREA_ALIASES.get(normalizePlace(raw));
+  if (alias) return { ok: true, zone: alias, via: "place" };
+  if (REMOTE_WORDS.test(raw)) {
+    REMOTE_WORDS.lastIndex = 0;
+    // "Remote, Germany" still says where; "Remote" or "Remote, US" doesn't.
+    const rest = raw.replace(REMOTE_WORDS, " ").replace(/[()[\]\-–—/]+/g, " ").replace(/^[\s,;|]+|[\s,;|]+$/g, "").trim();
+    const r = rest ? resolvePlace(rest) : null;
+    return r?.ok ? r : { ok: false, reason: "remote", place: raw };
+  }
+  return resolveKnownPlace(raw);
+}
+
+function resolveKnownPlace(raw: string): ZoneResult {
   const parts = placeParts(raw);
   if (parts.length === 0) return { ok: false, reason: "unrecognized" };
 
@@ -254,6 +281,8 @@ export function zoneProblemMessage(r: Extract<ZoneResult, { ok: false }>): strin
       return `Couldn't tell the time zone from ${p}.`;
     case "invalid_time_zone":
       return `${p} isn't a time zone name like Europe/Berlin.`;
+    case "remote":
+      return `${p} is a remote role with no place; pick a time zone for this contact.`;
   }
 }
 

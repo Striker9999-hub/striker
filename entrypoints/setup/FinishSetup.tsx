@@ -5,6 +5,7 @@
  */
 import { useEffect, useId, useState } from "react";
 import { SenderErrorMessage } from "@/components/SenderErrorMessage";
+import { SendForRealOffer } from "@/components/TestModeSwitch";
 import { Card, Field, PageHeader } from "@/components/ui";
 import { GEMINI_KEY_URL, GeminiKeySection } from "@/entrypoints/options/OptionsApp";
 import { type SenderConnection, useSenderConnection } from "@/hooks/useSenderConnection";
@@ -212,9 +213,12 @@ function TestEmail({ conn }: { conn: SenderConnection }) {
         </>
       )}
       {arrived === true && (
-        <p className="status" role="status">
-          Good: sending works.
-        </p>
+        <>
+          <p className="status" role="status">
+            Good: sending works.
+          </p>
+          <SendForRealOffer conn={conn} />
+        </>
       )}
       {arrived === false && (
         <div className="notice" role="note">

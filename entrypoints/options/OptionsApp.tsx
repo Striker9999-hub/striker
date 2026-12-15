@@ -1,4 +1,4 @@
-import { localWindowText } from "@/utils/timeZones";
+import { localWindowText, zoneChoices, zoneCity } from "@/utils/timeZones";
 import { useUnsaved } from "@/hooks/useUnsaved";
 import { BUDGET_LIMITS, effectiveBudget, forgetLearnedLimit, loadBudgetSetting, loadLearnedLimit, loadUsage, saveBudget, type LearnedLimit, type Usage } from "@/utils/geminiUsage";
 import { Section, SectionScope, useSectionSaved } from "@/components/Section";
@@ -563,7 +563,7 @@ function adjustments(form: SendForm, saved: SendSettings): string[] {
     );
   }
   if (form.fallbackTimeZone.trim() !== (saved.sendWindow.fallbackTimeZone ?? "")) {
-    out.push(`"${form.fallbackTimeZone.trim()}" isn't a recognised time zone; the Sheet's time zone will be used.`);
+    out.push(`"${form.fallbackTimeZone.trim()}" isn't a recognised time zone; your Sheet's own time zone will be used.`);
   }
   return out;
 }
@@ -577,6 +577,44 @@ function adjustments(form: SendForm, saved: SendSettings): string[] {
 export function paceSummary(s: SendSettings): string {
   const n = s.dailySendsMin === s.dailySends ? `${s.dailySends}` : `${s.dailySendsMin}–${s.dailySends}`;
   return `up to ${n} a day, ${localWindowText(s.sendWindow, "").trim()} recipient time`;
+}
+
+/**
+ * 1.18.0: where contacts with no known location (or "Remote") get their
+ * 09:00–17:00. Blank means the Sheet's own zone, which may be night for them.
+ */
+export function UnknownZoneField(props: {
+  id: string;
+  value: string;
+  sheetZone: string | null;
+  window: { days: readonly number[]; start: string; end: string };
+  onChange(zone: string): void;
+}) {
+  const { id, value, sheetZone, window, onChange } = props;
+  const choices = zoneChoices();
+  const listed = value === "" || choices.some((c) => c.zone === value);
+  return (
+    <div>
+      <label htmlFor={id}>Time zone for unknown locations</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-help`}>
+        <option value="">Your Sheet's time zone{sheetZone ? ` (${zoneCity(sheetZone)})` : ""}</option>
+        {!listed && <option value={value}>{value}</option>}
+        {choices.map((c) => (
+          <option key={c.zone} value={c.zone}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-help`} className="muted">
+        Contacts whose location is unknown or “Remote” get emails {localWindowText(window, value || sheetZone || "")}.
+      </p>
+      {value === "" && (
+        <p className="warning" role="note">
+          Your Sheet's time zone{sheetZone ? ` (${zoneCity(sheetZone)})` : ""} may be night where your contacts are. Pick the zone most of them are in.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function SendingSection({ conn }: { conn: SenderConnection }) {
@@ -788,21 +826,14 @@ function SendingSection({ conn }: { conn: SenderConnection }) {
               onChange={(e) => set({ end: e.target.value })}
             />
           </div>
-          <div>
-            <label htmlFor={`${id}-tz`}>Fallback time zone</label>
-            <input
-              id={`${id}-tz`}
-              type="text"
-              placeholder="e.g. Europe/London"
-              value={form.fallbackTimeZone}
-              onChange={(e) => set({ fallbackTimeZone: e.target.value })}
-              aria-describedby={`${id}-tzhelp`}
-            />
-          </div>
         </div>
-        <p id={`${id}-tzhelp`} className="muted">
-          For contacts without a time zone. Blank: your Sheet's.
-        </p>
+        <UnknownZoneField
+          id={`${id}-tz`}
+          value={form.fallbackTimeZone}
+          sheetZone={conn.status?.sheetTimeZone ?? null}
+          window={stored.sendWindow}
+          onChange={(fallbackTimeZone) => set({ fallbackTimeZone })}
+        />
         <button type="submit" className="primary" disabled={differs} aria-describedby={differs ? `${id}-choose` : undefined}>
           Save sending settings
         </button>

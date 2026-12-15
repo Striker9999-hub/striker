@@ -18,6 +18,7 @@ import { SHEET_NAME_SENDER, isSenderVersionSupported } from "@/utils/connection"
 import { type PendingConnection, WIZARD_PING, clearPendingConnection, loadPendingConnection, pendingConnectionItem } from "@/utils/handoff";
 import type { SenderError } from "@/utils/sender";
 import { callSender } from "@/utils/sender";
+import { hasStoredSendSettings, saveSendSettings } from "@/utils/settings";
 import {
   APPS_SCRIPT_API_SETTING_URL,
   DEFAULT_SHEET_NAME,
@@ -498,6 +499,9 @@ function Done({ conn, progress, onFinish }: { conn: SenderConnection; progress: 
     // NFR07: the starting pace is the Sheet's; changing it is in Settings, not here.
     const cap = conn.status?.settings.dailySends;
     if (cap && !(await startingCapItem.getValue())) await recordStartingCap(cap);
+    // A new setup starts from the Sheet's sending settings (1.18.0: New York for unknown locations).
+    const sheet = conn.status?.settings;
+    if (sheet && !(await hasStoredSendSettings())) await saveSendSettings(sheet);
     await onFinish();
   }
   if (isSetupComplete(progress)) {
@@ -525,7 +529,7 @@ function Done({ conn, progress, onFinish }: { conn: SenderConnection; progress: 
         signature and a test email.
       </p>
       <LearnMore summary="How to send for real">
-        <p>In your Sheet's Settings tab, set the row DEV_MODE to FALSE. Your test addresses are in the row DEV_ALLOWLIST. Striker never turns test mode off for you.</p>
+        <p>Use the Test mode switch in Settings → Your sender (it asks first), or set the row DEV_MODE to FALSE in your Sheet's Settings tab. Your test addresses are in the row DEV_ALLOWLIST.</p>
       </LearnMore>
       <button
         type="button"

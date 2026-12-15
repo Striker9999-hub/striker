@@ -10,6 +10,8 @@ import { pendingConnectionItem } from "@/utils/handoff";
 import { appUrl } from "@/utils/appNav";
 import { loadSetupProgress, setupProgressItem, startingCapItem, templateCopyUrl } from "@/utils/setup";
 import { CODE, fakeTransport, status } from "../utils/fakeSender";
+import { clampSendSettings } from "@/shared/limits";
+import { loadSendSettings } from "@/utils/settings";
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -122,16 +124,18 @@ describe("SetupApp (two-step wizard)", () => {
     }
   });
 
-  it("finishes with the Sheet's pace as the starting cap and goes Home", async () => {
+  it("finishes with the Sheet's pace and settings (New York for unknown locations) and goes Home", async () => {
     const user = userEvent.setup();
     fakeTransport([{ ok: true, data: status() }]);
     await connectSender({ code: CODE });
-    fakeTransport([{ ok: true, data: status() }]);
+    const sheet = clampSendSettings({ dailySends: 12, sendWindow: { fallbackTimeZone: "America/New_York" } });
+    fakeTransport([{ ok: true, data: status({ settings: sheet }) }]);
     await setupProgressItem.setValue({ step: "done", completed: ["copy", "connect"] });
     render(<SetupApp />);
     expect(await screen.findByText(/Striker is connected to your Sheet/)).toBeTruthy();
     await click(user, "Go to Home");
-    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: status().settings.dailySends });
+    expect(await startingCapItem.getValue()).toMatchObject({ dailySends: 12 });
+    expect(await loadSendSettings()).toEqual(sheet);
     expect((await loadSetupProgress()).completedAt).toBeTruthy();
     expect(await openTabs()).toContain(appUrl("/home"));
   });

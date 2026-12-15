@@ -84,7 +84,8 @@ export interface ValidContact {
 
 /** Where a contact's time zone came from (§3.3). The Sheet fallback is the absence of a zone. */
 /** country_main: the location named only a multi-zone country; its main zone is used (FR03). */
-export type TimeZoneSource = "time_zone" | "location" | "country_main" | "list_default";
+/** chosen (1.18.0): picked by the user in Recipients. */
+export type TimeZoneSource = "time_zone" | "location" | "country_main" | "list_default" | "chosen";
 
 export type RowVerdict = { ok: true; contact: ValidContact } | { ok: false; reject: Reject };
 

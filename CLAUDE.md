@@ -116,6 +116,9 @@ DOCX and PDF files are built in memory by `tests/helpers/fixtures.ts`.
   with `window: "weekend"` go only Sat/Sun 10:00–16:00 in the recipient's
   zone (`WEEKEND_NOTE_WINDOW`, fixed), under the same cap, gap and checks;
   never by Send now.
+- Test mode (DEV_MODE) changes only through `setTestMode` (sender 1.18.0),
+  sent after the user confirms in a dialog naming the Sheet; never through
+  pushSettings, never automatically.
 - Extension permissions stay `storage` + `sidePanel`; site access is requested
   per site at runtime (FR11) through `optional_host_permissions`
   (`utils/siteAccess.ts`), never as `host_permissions`.

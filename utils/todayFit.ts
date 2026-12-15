@@ -27,7 +27,7 @@ export interface TodayFit {
 
 type Status = Pick<SenderStatus, "sentToday" | "dailyCap" | "nextSendAt" | "settings" | "window" | "sheetTimeZone">;
 
-function makeClock(timeZone: string) {
+export function makeClock(timeZone: string) {
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return (at: number) => {
     const parts = fmt.formatToParts(at);

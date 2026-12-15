@@ -14,7 +14,7 @@ import { type SenderResult, callSender } from "./sender";
  * refuses the update unless the code it receives has this hash.
  * tests/utils/senderBundle.test.ts fails until it matches the build.
  */
-export const SENDER_BUNDLE_SHA256 = "62c841a8cbfdb79874094b686b49e182191dcbc412b53b1b69921e5dddd41415";
+export const SENDER_BUNDLE_SHA256 = "785a1a37519e46a1f0a747e4b07dcac05fd6d06a7a641253ee26ecd132e5b8cb";
 
 export const SENDER_BUNDLE_FILES = { code: "/sender/sender-code.txt", manifest: "/sender/appsscript.json" } as const;
 

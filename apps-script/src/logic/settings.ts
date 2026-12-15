@@ -1,5 +1,6 @@
 import {
   DEFAULT_DAILY_SENDS,
+  DEFAULT_FALLBACK_TIME_ZONE,
   DEFAULT_GAP_RANGE_MINUTES,
   DEFAULT_SEND_DAYS,
   DEFAULT_WINDOW_END,
@@ -11,7 +12,11 @@ import {
 } from "../../../shared/limits";
 import { isDevModeOn, parseAllowlist } from "./allowlist";
 
-/** The only keys pushSettings may write. Never DEV_MODE, DEV_ALLOWLIST or WEBAPP_URL (M3 §2.2). */
+/**
+ * The only keys pushSettings may write. Never DEV_MODE, DEV_ALLOWLIST or
+ * WEBAPP_URL (M3 §2.2); DEV_MODE changes only through setTestMode (1.18.0),
+ * which the extension sends after the user confirms.
+ */
 export const PUSHABLE_SETTING_KEYS = [
   "DAILY_SENDS",
   "GAP_MIN",
@@ -27,7 +32,7 @@ export type PushableSettingKey = (typeof PUSHABLE_SETTING_KEYS)[number];
 /** Rows written to the Settings tab on setup: [key, default, note]. */
 export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string, string])[] = [
   ["WEBAPP_URL", "", "Paste your web app URL here after deploying: Deploy → Manage deployments → Web app URL (ends in /exec)."],
-  ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE by hand to send for real."],
+  ["DEV_MODE", "TRUE", "While TRUE, only DEV_ALLOWLIST addresses receive mail. Set to FALSE (here, or with the Test mode switch in Striker → Settings) to send for real."],
   ["DEV_ALLOWLIST", "", "Addresses you own, separated by commas."],
   ["DAILY_SENDS", String(DEFAULT_DAILY_SENDS), `Most emails per day. Maximum ${MAX_DAILY_SENDS}.`],
   ["DAILY_SENDS_MIN", String(DEFAULT_DAILY_SENDS), "Fewest emails per day. Each day a random total between this and DAILY_SENDS is picked; the same number = a fixed total."],
@@ -36,7 +41,7 @@ export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string, string])
   ["WINDOW_DAYS", DEFAULT_SEND_DAYS.join(","), "Days to send (1 = Monday ... 5 = Friday). Weekdays only."],
   ["WINDOW_START", DEFAULT_WINDOW_START, `Earliest send time, HH:MM. Not before ${DEFAULT_WINDOW_START}.`],
   ["WINDOW_END", DEFAULT_WINDOW_END, `Sending stops at this time, HH:MM. Not after ${DEFAULT_WINDOW_END}.`],
-  ["FALLBACK_TZ", "", "Time zone when the recipient's is unknown, e.g. Europe/London. Blank = this Sheet's time zone."],
+  ["FALLBACK_TZ", DEFAULT_FALLBACK_TIME_ZONE, "Time zone for contacts whose location is unknown, e.g. America/New_York. Blank = this Sheet's time zone."],
   ["ALERT_EMAIL", "TRUE", "TRUE: email you (only you) when the sender pauses itself; at most one per pause, counts toward the daily limit."],
 ];
 

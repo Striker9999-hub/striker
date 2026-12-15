@@ -40,6 +40,11 @@ export async function loadSendSettings(): Promise<SendSettings> {
   return clampSendSettings(await sendSettingsItem.getValue());
 }
 
+/** False until sending settings were saved in this browser (the defaults are only a fallback). */
+export async function hasStoredSendSettings(): Promise<boolean> {
+  return (await browser.storage.local.get("sendSettings")).sendSettings !== undefined;
+}
+
 /** Clamps, saves and returns what was actually stored. */
 export async function saveSendSettings(input: unknown): Promise<SendSettings> {
   const safe = clampSendSettings(isRecord(input) ? input : {});

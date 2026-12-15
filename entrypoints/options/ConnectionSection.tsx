@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { TestModeSwitch } from "@/components/TestModeSwitch";
 import { type SenderError, callSender } from "@/utils/sender";
 import { MAX_SHEET_NAME, cleanSheetName } from "@/utils/setup";
 import { Section } from "@/components/Section";
@@ -90,7 +91,9 @@ export function ConnectionSection({ conn }: { conn: SenderConnection }) {
               {status.sentToday} of {status.dailyCap}
             </dd>
             <dt>Test mode</dt>
-            <dd>{status.devMode ? `On: only your ${status.allowlistCount === 1 ? "test address receives" : `${status.allowlistCount} test addresses receive`} email` : "Off"}</dd>
+            <dd>
+              <TestModeSwitch conn={conn} />
+            </dd>
             <dt>Sheet time zone</dt>
             <dd>{status.sheetTimeZone ?? "unknown"}</dd>
           </>

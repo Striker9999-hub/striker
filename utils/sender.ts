@@ -31,6 +31,7 @@ import type {
   UndoSenderUpdateResult,
   UpdateSenderResult,
   RenameSheetResult,
+  SetTestModeResult,
 } from "@/shared/types";
 
 export interface ActionData {
@@ -64,6 +65,8 @@ export interface ActionData {
   undoSenderUpdate: UndoSenderUpdateResult;
   // Sender 1.16.0.
   renameSheet: RenameSheetResult;
+  // Sender 1.18.0.
+  setTestMode: SetTestModeResult;
 }
 export type SenderAction = keyof ActionData;
 
@@ -139,6 +142,7 @@ export const TIMEOUTS_MS: Readonly<Record<SenderAction, number>> = {
   updateSender: 120_000,
   undoSenderUpdate: 120_000,
   renameSheet: 20_000,
+  setTestMode: 20_000,
 };
 
 /** Swappable in tests; production uses the real fetch and timers. */
@@ -185,6 +189,8 @@ const RETRY_DELAYS_MS: Record<SenderAction, readonly number[]> = {
   undoSenderUpdate: [],
   // Repeats safely: a second rename finds the Sheet already named.
   renameSheet: [2_000, 5_000],
+  // Repeats safely: setting the same value again changes nothing.
+  setTestMode: [2_000, 5_000],
 };
 const BUSY_RETRY_MS = 3_000;
 
@@ -252,6 +258,7 @@ const CONTENT_ERRORS: Record<string, string> = {
   invalid_opt_out_line: "Your sender needs updating to send emails without the opt-out line. Update it, or turn the line back on in Settings → Your email.",
   invalid_window: "Your sender doesn't know this sending window. Update it in Settings → Sender.",
   invalid_sheet_name: "Use a Sheet name of 1 to 100 characters.",
+  invalid_test_mode: "Striker sent an unclear test mode change. Nothing changed.",
 };
 
 const API_ERRORS: Record<string, SenderErrorKind> = {
